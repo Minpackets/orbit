@@ -10,7 +10,9 @@ export const RACERS = [
   { name: "Lagoon", color: 0x85dfff },
 ];
 export function catchRadius(effect) {
-  return effect === "magnet" ? 4.2 : 1.2;
+  // Fruit is picked up slightly generously (head ~0.5 + fruit ~0.5 with room to
+  // spare); obstacle hits keep their own, untuned margins.
+  return effect === "magnet" ? 4.2 : 1.5;
 }
 export function reward(base, effect) {
   return effect === "double" ? base * 2 : base;
