@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createProduce, stages, stageIndex } from './harvest.js';
 import { setupRooms } from './rooms.js';
 import { boostModels } from './boosts.js';
@@ -11,9 +15,9 @@ import './style.css';
 // World state and map definitions are independent of the renderer so a remote
 // player can later use the same SnakeState shape and spawn rules.
 const MAPS = {
-  reef: { title: 'Neon Reef', tag: 'NEON REEF', color: 0x0b242a, fog: 0x09191f, accent: 0x58d9ae, fruit: 0xf5b965, obstacles: 'coral' },
-  crystal: { title: 'Crystal Cavern', tag: 'CRYSTAL CAVERN', color: 0x161927, fog: 0x11131e, accent: 0xa99cec, fruit: 0x71dddb, obstacles: 'crystal' },
-  garden: { title: 'Cloud Garden', tag: 'CLOUD GARDEN', color: 0x172827, fog: 0x12211e, accent: 0xb0d893, fruit: 0xf3c979, obstacles: 'garden' },
+  reef: { title: 'Neon Reef', tag: 'NEON REEF', color: 0x0b242a, fog: 0x09191f, accent: 0x58d9ae, fruit: 0xf5b965, obstacles: 'coral', floorTint: 0xbfd8cd, wallTint: 0x8fa9a4, ceilTint: 0x4a5a5e, light: 0x9fe8cf },
+  crystal: { title: 'Crystal Cavern', tag: 'CRYSTAL CAVERN', color: 0x161927, fog: 0x11131e, accent: 0xa99cec, fruit: 0x71dddb, obstacles: 'crystal', floorTint: 0xc4c7dd, wallTint: 0x9d95b8, ceilTint: 0x534c66, light: 0xcdbdff },
+  garden: { title: 'Cloud Garden', tag: 'CLOUD GARDEN', color: 0x172827, fog: 0x12211e, accent: 0xb0d893, fruit: 0xf3c979, obstacles: 'garden', floorTint: 0xd2dcc3, wallTint: 0xa2b595, ceilTint: 0x556147, light: 0xd8ecc0 },
 };
 const WORLD_RADIUS = 40;
 const WORLD_HALF_HEIGHT = 13;
@@ -40,13 +44,24 @@ renderer.toneMappingExposure = 1.12;
 scene.background = new THREE.Color(MAPS.reef.color);
 scene.fog = new THREE.FogExp2(MAPS.reef.fog, 0.009);
 
+// Desktop-grade finish: MSAA HDR target plus restrained bloom so emissive
+// fixtures and pickup sparks read like real lights. Mobile keeps the direct path.
+let composer = null;
+if (!MOBILE) {
+  const hdrTarget = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+  composer = new EffectComposer(renderer, hdrTarget);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.3, 0.6, 0.8));
+  composer.addPass(new OutputPass());
+}
+
 const world = new THREE.Group();
 scene.add(world);
 const sound=createSound();
 const sparks=createPickupEffects(world,MOBILE);
-const ambient = new THREE.HemisphereLight(0xb9dbd4, 0x172322, 1.7);
+const ambient = new THREE.HemisphereLight(0xb9dbd4, 0x172322, 1.35);
 scene.add(ambient);
-const keyLight = new THREE.DirectionalLight(0xc3f5dc, 2.35);
+const keyLight = new THREE.DirectionalLight(0xc3f5dc, 1.9);
 keyLight.position.set(-12, 20, 10);
 scene.add(keyLight);
 
@@ -55,11 +70,26 @@ arenaFloor.rotation.x = -Math.PI / 2;
 arenaFloor.position.y = -WORLD_HALF_HEIGHT;
 world.add(arenaFloor);
 const arenaWall = new THREE.Mesh(
-  new THREE.CylinderGeometry(WORLD_RADIUS, WORLD_RADIUS, WORLD_HALF_HEIGHT * 2, 64, 1, true),
-  new THREE.MeshStandardMaterial({ color: 0x12353b, roughness: 0.78, metalness: 0.06, side: THREE.BackSide }),
+  new THREE.CylinderGeometry(WORLD_RADIUS, WORLD_RADIUS, WORLD_HALF_HEIGHT * 2, 64, 24, true),
+  new THREE.MeshStandardMaterial({ color: 0x829b9b, roughness: 0.7, metalness: 0.06, side: THREE.BackSide, vertexColors: true }),
 );
+// A vertical light gradient plus slow angular undulation breaks up the texture
+// tiling so the wall reads as architecture instead of a repeated strip.
+{
+  const pos = arenaWall.geometry.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const t = pos.getY(i) / WORLD_HALF_HEIGHT;                 // -1 bottom, 1 top
+    const band = 0.78 + 0.32 * Math.exp(-t * t * 2.4);         // brightest at mid-height
+    const angle = Math.atan2(pos.getZ(i), pos.getX(i));
+    const column = 0.93 + 0.1 * Math.sin(angle * 7.5 + 1.3);   // gentle unevenness
+    const shade = Math.min(1.05, band * column);
+    colors[i * 3] = colors[i * 3 + 1] = colors[i * 3 + 2] = shade;
+  }
+  arenaWall.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+}
 world.add(arenaWall);
-const arenaCeiling = new THREE.Mesh(new THREE.CircleGeometry(WORLD_RADIUS, 64), new THREE.MeshBasicMaterial({ color: 0x0c1a20, side: THREE.DoubleSide }));
+const arenaCeiling = new THREE.Mesh(new THREE.CircleGeometry(WORLD_RADIUS, 64), new THREE.MeshStandardMaterial({ color: 0x4a5a5e, roughness: 1, metalness: 0, side: THREE.DoubleSide }));
 arenaCeiling.rotation.x = -Math.PI / 2;
 arenaCeiling.position.y = WORLD_HALF_HEIGHT;
 world.add(arenaCeiling);
@@ -189,6 +219,44 @@ function resetTrail() {
 }
 resetTrail();
 
+// Atmosphere: emissive accent rings and wall beacons give the enclosure shape,
+// colored rim lights sculpt each map, and a soft glow trails the snake head.
+const glowMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+const addGlowRing = (radius, y, tube) => {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 6, Math.max(36, Math.round(radius * 5))), glowMaterial);
+  ring.rotation.x = Math.PI / 2; ring.position.y = y; world.add(ring);
+};
+addGlowRing(10, WORLD_HALF_HEIGHT - 0.25, 0.1);
+addGlowRing(20, WORLD_HALF_HEIGHT - 0.25, 0.1);
+addGlowRing(30, WORLD_HALF_HEIGHT - 0.25, 0.1);
+addGlowRing(WORLD_RADIUS - 0.7, -WORLD_HALF_HEIGHT + 0.35, 0.16);
+addGlowRing(WORLD_RADIUS - 0.7, 4.5, 0.07);
+addGlowRing(WORLD_RADIUS - 0.7, -6, 0.07);
+const beacons = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, WORLD_HALF_HEIGHT * 1.7, 0.18), glowMaterial, 16);
+{
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < 16; i++) {
+    const a = i * Math.PI / 8;
+    dummy.position.set(Math.cos(a) * (WORLD_RADIUS - 0.5), -1, Math.sin(a) * (WORLD_RADIUS - 0.5));
+    dummy.rotation.y = -a;
+    dummy.updateMatrix();
+    beacons.setMatrixAt(i, dummy.matrix);
+  }
+  beacons.instanceMatrix.needsUpdate = true;
+}
+beacons.frustumCulled = false;
+world.add(beacons);
+const rimLights = [0, 1, 2, 3].map(i => {
+  const light = new THREE.PointLight(0xffffff, 150, 65, 1.9);
+  const a = i * Math.PI / 2 + Math.PI / 4;
+  light.position.set(Math.cos(a) * 26, i % 2 ? 9 : -5, Math.sin(a) * 26);
+  scene.add(light);
+  return light;
+});
+const headLight = new THREE.PointLight(0xffffff, 10, 22, 2);
+headLight.position.copy(state.position);
+scene.add(headLight);
+
 function setScore(value) {
   score = value;
   document.querySelector('#score').textContent = String(score).padStart(3, '0');
@@ -258,17 +326,23 @@ function buildMap(key) {
   scene.fog.color.setHex(data.fog);
   scene.fog.density = race?.joined ? .021 : .028;
   arenaFloor.material.map = surface(key, 9, 9);
-  arenaWall.material.map = surface(key, 12, 1.5);
+  arenaWall.material.map = surface(key, 11, 2);
+  arenaCeiling.material.map = surface(key, 7, 7);
   if (!MOBILE) {
     arenaFloor.material.bumpMap = arenaFloor.material.map;
     arenaFloor.material.bumpScale = .16;
     arenaWall.material.bumpMap = arenaWall.material.map;
     arenaWall.material.bumpScale = .2;
+    arenaCeiling.material.bumpMap = arenaWall.material.bumpMap;
+    arenaCeiling.material.bumpScale = .3;
   }
-  arenaFloor.material.color.setHex(0xc3ddd1);
-  arenaWall.material.color.setHex(0x829b9b);
-  arenaWall.material.needsUpdate = arenaFloor.material.needsUpdate = true;
-  arenaCeiling.material.color.setHex(key === 'reef' ? 0x0c1a20 : key === 'crystal' ? 0x12131c : 0x111a17);
+  arenaFloor.material.color.setHex(data.floorTint);
+  arenaWall.material.color.setHex(data.wallTint);
+  arenaCeiling.material.color.setHex(data.ceilTint);
+  arenaWall.material.needsUpdate = arenaFloor.material.needsUpdate = arenaCeiling.material.needsUpdate = true;
+  glowMaterial.color.setHex(data.accent).multiplyScalar(2.2);
+  for (const light of rimLights) light.color.setHex(data.light);
+  headLight.color.setHex(data.light);
   arenaLines.material.color.setHex(data.accent);
   document.querySelector('#map-tag').textContent = data.tag;
   document.querySelectorAll('.map-option').forEach(button => button.classList.toggle('active', button.dataset.map === key));
@@ -817,6 +891,8 @@ function chase(dt) {
   aim.copy(state.position).addScaledVector(state.direction, 5.5);
   aim.y += .45;
   camera.lookAt(aim);
+  headLight.position.copy(state.position).addScaledVector(state.direction, 1.6);
+  headLight.position.y += 1.1;
 }
 
 function animate(time) {
@@ -853,7 +929,8 @@ function animate(time) {
   sound.scene(inPlay || mixer.open,currentMap,race?.playing ? 2 : Math.min(2,stageIndex(fruitEaten)));
   const animating=sparks.tick(moving || gameOver ? dt : 0,canvas.height);
   if (moving || (animating && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
-    renderer.render(scene,camera);
+    if (composer) composer.render();
+    else renderer.render(scene,camera);
     animate.lastDraw=time;
   }
 }
@@ -953,7 +1030,7 @@ document.querySelectorAll('.map-option').forEach(button => button.addEventListen
   currentMap = button.dataset.map;
   resetGame();
 }));
-window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); setRenderScale(); renderer.setSize(innerWidth, innerHeight); });
+window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); setRenderScale(); renderer.setSize(innerWidth, innerHeight); composer?.setSize(innerWidth, innerHeight); });
 
 const peers=new Map();
 const raceItems=new Map();
