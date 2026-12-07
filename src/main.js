@@ -10,13 +10,14 @@ import { boostModels } from './boosts.js';
 import { EFFECTS, RACERS, SHOALS, catchRadius, reward } from './race-rules.js';
 import { createSound } from './sound.js';
 import { createPickupEffects } from './pickup-effects.js';
+import { createAmbience, createWater, createTorches } from './particles.js';
 import './style.css';
 
 // World state and map definitions are independent of the renderer so a remote
 // player can later use the same SnakeState shape and spawn rules.
 const MAPS = {
   reef: { title: 'Neon Reef', tag: 'NEON REEF', color: 0x0b242a, fog: 0x09191f, accent: 0x58d9ae, fruit: 0xf5b965, obstacles: 'coral', floorTint: 0xbfd8cd, wallTint: 0x8fa9a4, ceilTint: 0x4a5a5e, light: 0x9fe8cf },
-  crystal: { title: 'Crystal Cavern', tag: 'CRYSTAL CAVERN', color: 0x161927, fog: 0x11131e, accent: 0xa99cec, fruit: 0x71dddb, obstacles: 'crystal', floorTint: 0xc4c7dd, wallTint: 0x9d95b8, ceilTint: 0x534c66, light: 0xcdbdff },
+  crystal: { title: 'Crystal Cavern', tag: 'CRYSTAL CAVERN', color: 0x0b0c14, fog: 0x090a10, accent: 0xa99cec, fruit: 0x71dddb, obstacles: 'crystal', floorTint: 0x7d819c, wallTint: 0x6a6580, ceilTint: 0x2c2838, light: 0x9d93c9, dark: true },
   garden: { title: 'Cloud Garden', tag: 'CLOUD GARDEN', color: 0x172827, fog: 0x12211e, accent: 0xb0d893, fruit: 0xf3c979, obstacles: 'garden', floorTint: 0xd2dcc3, wallTint: 0xa2b595, ceilTint: 0x556147, light: 0xd8ecc0 },
 };
 const WORLD_RADIUS = 40;
@@ -256,6 +257,9 @@ const rimLights = [0, 1, 2, 3].map(i => {
 const headLight = new THREE.PointLight(0xffffff, 10, 22, 2);
 headLight.position.copy(state.position);
 scene.add(headLight);
+const ambience = createAmbience(world, MOBILE);
+const water = createWater(world, -WORLD_HALF_HEIGHT + 2.5);
+const torches = createTorches(world, scene, WORLD_RADIUS, -3, 6);
 
 function setScore(value) {
   score = value;
@@ -341,8 +345,23 @@ function buildMap(key) {
   arenaCeiling.material.color.setHex(data.ceilTint);
   arenaWall.material.needsUpdate = arenaFloor.material.needsUpdate = arenaCeiling.material.needsUpdate = true;
   glowMaterial.color.setHex(data.accent).multiplyScalar(2.2);
-  for (const light of rimLights) light.color.setHex(data.light);
-  headLight.color.setHex(data.light);
+  for (const light of rimLights) { light.color.setHex(data.light); light.intensity = data.dark ? 14 : 150; }
+  headLight.color.setHex(data.dark ? 0xffa156 : data.light);
+  headLight.intensity = data.dark ? 110 : 10;
+  headLight.distance = data.dark ? 34 : 22;
+  ambient.intensity = data.dark ? 0.3 : 1.35;
+  keyLight.intensity = data.dark ? 0.4 : 1.9;
+  scene.fog.density = race?.joined ? .021 : data.dark ? .036 : .028;
+  torches.setActive(!!data.dark);
+  ambience.setMap(key);
+  water.mesh.visible = !data.dark && key === 'reef';
+  // In the dark map the fruit has to find itself: give the produce an
+  // emissive lift so silhouettes read against the black cavern.
+  for (const model of produce) for (const part of model.children) {
+    const material = part.material;
+    if (material.vertexColors) material.emissive.setHex(data.dark ? 0x24301e : 0x000000);
+    else { material.emissive.copy(material.color).multiplyScalar(data.dark ? 0.34 : 0); }
+  }
   arenaLines.material.color.setHex(data.accent);
   document.querySelector('#map-tag').textContent = data.tag;
   document.querySelectorAll('.map-option').forEach(button => button.classList.toggle('active', button.dataset.map === key));
@@ -929,6 +948,12 @@ function animate(time) {
   sound.scene(inPlay || mixer.open,currentMap,race?.playing ? 2 : Math.min(2,stageIndex(fruitEaten)));
   const animating=sparks.tick(moving || gameOver ? dt : 0,canvas.height);
   if (moving || (animating && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
+    ambience.update(dt);
+    water.update(time / 1000);
+    torches.animate(time / 1000);
+    headLight.intensity = MAPS[currentMap].dark
+      ? 110 * (0.88 + 0.08 * Math.sin(time * 0.011) + 0.06 * Math.sin(time * 0.037 + 2))
+      : 10;
     if (composer) composer.render();
     else renderer.render(scene,camera);
     animate.lastDraw=time;
@@ -1153,13 +1178,13 @@ race=setupRooms({
 });
 document.querySelector('#length').textContent = String(state.length).padStart(2, '0');
 refreshStage();
-buildMap('reef');
+{ const wanted = new URLSearchParams(location.search).get('map'); buildMap(wanted in MAPS ? wanted : 'reef'); } // accepts ?map=crystal/garden deep links;
 camera.position.copy(state.position).addScaledVector(state.direction,-7.5);
 camera.position.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
 camera.position.y += 2.6;
 updateSnake(0,0);
 setPaused(true);
-document.querySelector('.message-eyebrow').textContent = 'Neon Reef';
+document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
 document.querySelector('.message-card h1').textContent = 'Orbit Snake';
 document.querySelector('.message-card p').textContent = 'Collect the fruit. After three catches, angry chompers start patrolling the harvest.';
 document.querySelector('#resume-button').textContent = 'Start run →';

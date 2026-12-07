@@ -1,0 +1,162 @@
+import * as THREE from 'three';
+
+// Soft round sprite for all point effects, generated once so the build stays
+// asset-free.
+const softSprite = (() => {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.55, 'rgba(255,255,255,0.32)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(canvas);
+})();
+
+// Drifting motes give every map weather: bubbles rise on the reef, dust falls
+// in the cavern, pollen hangs in the garden.
+const AMBIENCE = {
+  reef:    { color: 0xbdf5ff, rise: 0.9,  drift: 0.55, size: 0.34, opacity: 0.45 },
+  crystal: { color: 0xbcaef2, rise: -0.16, drift: 0.18, size: 0.2,  opacity: 0.4 },
+  garden:  { color: 0xffe9a8, rise: 0.24, drift: 0.4,  size: 0.3,  opacity: 0.55 },
+};
+
+export function createAmbience(world, mobile) {
+  const COUNT = mobile ? 260 : 520;
+  const positions = new Float32Array(COUNT * 3);
+  const seeds = new Float32Array(COUNT);
+  for (let i = 0; i < COUNT; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const radius = Math.sqrt(Math.random()) * 37;
+    positions[i * 3] = Math.cos(angle) * radius;
+    positions[i * 3 + 1] = Math.random() * 26 - 13;
+    positions[i * 3 + 2] = Math.sin(angle) * radius;
+    seeds[i] = Math.random() * Math.PI * 2;
+  }
+  const geometry = new THREE.BufferGeometry();
+  const attribute = new THREE.BufferAttribute(positions, 3);
+  attribute.setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('position', attribute);
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 60);
+  const material = new THREE.PointsMaterial({
+    map: softSprite, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, size: 0.32, sizeAttenuation: true,
+  });
+  const points = new THREE.Points(geometry, material);
+  points.frustumCulled = false;
+  world.add(points);
+  let cfg = AMBIENCE.reef;
+  let time = 0;
+  return {
+    setMap(key) {
+      cfg = AMBIENCE[key] || AMBIENCE.reef;
+      material.color.setHex(cfg.color);
+      material.size = cfg.size;
+      material.opacity = cfg.opacity;
+    },
+    update(dt) {
+      time += Math.min(dt, 0.1);
+      const p = attribute.array;
+      for (let i = 0; i < COUNT; i++) {
+        const j = i * 3;
+        p[j] += Math.sin(time * 0.7 + seeds[i]) * cfg.drift * dt;
+        p[j + 1] += cfg.rise * dt * (0.75 + 0.5 * Math.sin(seeds[i] * 3 + time));
+        p[j + 2] += Math.cos(time * 0.55 + seeds[i] * 1.7) * cfg.drift * dt;
+        if (p[j + 1] > 13.4) p[j + 1] = -13.4;
+        else if (p[j + 1] < -13.4) p[j + 1] = 13.4;
+        const d2 = p[j] * p[j] + p[j + 2] * p[j + 2];
+        if (d2 > 37 * 37) { const k = 37 / Math.sqrt(d2); p[j] *= k; p[j + 2] *= k; }
+      }
+      attribute.needsUpdate = true;
+    },
+  };
+}
+
+// A thin translucent sheet that ripples near the reef floor, catching light
+// the way surface caustics do without any real refraction cost.
+export function createWater(world, y) {
+  const RADIUS = 38.2;
+  const geometry = new THREE.PlaneGeometry(78, 78, 42, 42);
+  geometry.rotateX(-Math.PI / 2);
+  const attribute = geometry.attributes.position;
+  attribute.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < attribute.count; i++) {
+    const x = attribute.getX(i), z = attribute.getZ(i);
+    const r = Math.hypot(x, z);
+    if (r > RADIUS) { attribute.setX(i, x * RADIUS / r); attribute.setZ(i, z * RADIUS / r); }
+  }
+  const material = new THREE.MeshBasicMaterial({
+    color: 0x86e6c4, transparent: true, opacity: 0.09, depthWrite: false,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.y = y;
+  mesh.visible = false;
+  mesh.frustumCulled = false;
+  world.add(mesh);
+  return {
+    mesh,
+    update(t) {
+      if (!mesh.visible) return;
+      const p = attribute.array;
+      for (let i = 0; i < p.length; i += 3) {
+        const x = p[i], z = p[i + 2];
+        p[i + 1] = 0.55 * Math.sin(x * 0.34 + t * 1.05)
+          + 0.45 * Math.sin(z * 0.27 - t * 0.86)
+          + 0.32 * Math.sin((x + z) * 0.19 + t * 1.7);
+      }
+      attribute.needsUpdate = true;
+    },
+  };
+}
+
+// Warm flame + light pair for torch-lit maps.
+export function createTorches(world, scene, radius, y, count) {
+  const flameMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffb060, transparent: true, opacity: 0.82, depthWrite: false,
+    blending: THREE.AdditiveBlending, toneMapped: false,
+  });
+  const group = new THREE.Group();
+  group.visible = false;
+  world.add(group);
+  const flames = [], lights = [];
+  for (let i = 0; i < count; i++) {
+    const angle = i * Math.PI * 2 / count + 0.4;
+    const spot = new THREE.Vector3(Math.cos(angle) * (radius - 2.2), y, Math.sin(angle) * (radius - 2.2));
+    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 6), flameMaterial);
+    bowl.position.copy(spot).setY(spot.y - 0.28);
+    bowl.scale.set(1, 0.55, 1);
+    group.add(bowl);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.5, 7), flameMaterial);
+    flame.position.copy(spot).setY(spot.y + 0.5);
+    flame.userData.seed = i * 2.4;
+    group.add(flame);
+    flames.push(flame);
+    // Only every other torch gets a real light; flame brightness does the rest.
+    if (i % 2 === 0) {
+      const light = new THREE.PointLight(0xffa050, 0, 30, 1.8);
+      light.position.copy(spot).setY(spot.y + 0.8);
+      light.visible = false;
+      scene.add(light);
+      lights.push(light);
+    }
+  }
+  const flicker = (t, seed) => 0.84 + 0.1 * Math.sin(t * 11.3 + seed) + 0.06 * Math.sin(t * 37.7 + seed * 2.6);
+  return {
+    group,
+    setActive(on) {
+      group.visible = on;
+      for (const light of lights) light.visible = on;
+    },
+    animate(t) {
+      if (!group.visible) return;
+      for (const flame of flames) {
+        const f = flicker(t, flame.userData.seed);
+        flame.scale.set(0.72 + 0.3 * f, 0.55 + 0.65 * f, 0.72 + 0.3 * f);
+      }
+      lights.forEach((light, i) => { light.intensity = 60 * flicker(t, i * 3.1); });
+    },
+  };
+}

@@ -6,6 +6,10 @@ A 3D snake game for the browser, built with [three.js](https://threejs.org/) and
 
 Steer the snake, eat, grow, and chain boosts across shifting arenas.
 
+Three rooms to play in: the **Neon Reef** with rising bubbles and a rippling
+tide sheet, the **Crystal Cavern** — pitch dark, lit only by flickering torches
+and your own glow — and the **Cloud Garden** with drifting pollen.
+
 ## Controls
 
 | Key | Action |
