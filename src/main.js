@@ -417,10 +417,57 @@ function updateSoloBoost(dt) {
   }else if(!effectTime)placeSoloBoost();
   effectHud(soloEffect,effectTime);
 }
-const mineGeometry = new THREE.IcosahedronGeometry(.83, 0);
-const warningGeometry = new THREE.TorusGeometry(1.08, .065, 6, 32);
-const mineMaterial = new THREE.MeshStandardMaterial({ color: 0x61343c, flatShading: true, roughness: .56 });
+const chompBodyGeo = new THREE.SphereGeometry(.72, 9, 7);
+const chompJawGeo = new THREE.SphereGeometry(.5, 8, 6);
+const chompToothGeo = new THREE.ConeGeometry(.055, .17, 6);
+const chompCollarGeo = new THREE.TorusGeometry(.98, .06, 6, 24);
+const chompEyeGeo = new THREE.SphereGeometry(.14, 8, 6);
+const chompPupilGeo = new THREE.SphereGeometry(.06, 6, 5);
+const chompBrowGeo = new THREE.BoxGeometry(.3, .05, .07);
+const mineMaterial = new THREE.MeshStandardMaterial({ color: 0x97403a, flatShading: true, roughness: .52 });
 const warningMaterial = new THREE.MeshBasicMaterial({ color: 0xff603d });
+const mawMaterial = new THREE.MeshBasicMaterial({ color: 0x280d10 });
+const toothMaterial = new THREE.MeshStandardMaterial({ color: 0xf2edda, roughness: .4 });
+function createChomper() {
+  const root = new THREE.Group();
+  const body = new THREE.Mesh(chompBodyGeo, mineMaterial);
+  body.scale.set(1, .92, 1.04);
+  root.add(body);
+  const collar = new THREE.Mesh(chompCollarGeo, warningMaterial);
+  collar.rotation.x = Math.PI / 2; collar.position.y = .16;
+  root.add(collar);
+  const maw = new THREE.Mesh(chompJawGeo, mawMaterial);
+  maw.scale.set(.86, .6, .6); maw.position.set(0, -.02, -.3);
+  root.add(maw);
+  const jawTop = new THREE.Group(); jawTop.position.set(0, .2, -.34); root.add(jawTop);
+  const jawBottom = new THREE.Group(); jawBottom.position.set(0, -.14, -.34); root.add(jawBottom);
+  const top = new THREE.Mesh(chompJawGeo, mineMaterial);
+  top.scale.set(.8, .22, .62); top.position.z = -.16;
+  jawTop.add(top);
+  const bottom = new THREE.Mesh(chompJawGeo, mineMaterial);
+  bottom.scale.set(.74, .2, .58); bottom.position.set(0, -.04, -.16);
+  jawBottom.add(bottom);
+  for (const x of [-.2, 0, .2]) {
+    const upper = new THREE.Mesh(chompToothGeo, toothMaterial);
+    upper.rotation.x = Math.PI; upper.position.set(x, -.1, -.4);
+    jawTop.add(upper);
+    const lower = new THREE.Mesh(chompToothGeo, toothMaterial);
+    lower.position.set(x, .08, -.4);
+    jawBottom.add(lower);
+  }
+  for (const side of [-1, 1]) {
+    const eye = new THREE.Mesh(chompEyeGeo, eyeWhiteMaterial);
+    eye.position.set(side * .26, .5, -.46);
+    root.add(eye);
+    const pupil = new THREE.Mesh(chompPupilGeo, pupilMaterial);
+    pupil.position.set(side * .22, .5, -.58);
+    root.add(pupil);
+    const brow = new THREE.Mesh(chompBrowGeo, pupilMaterial);
+    brow.position.set(side * .24, .66, -.5); brow.rotation.z = side * -.5;
+    root.add(brow);
+  }
+  return { root, body, jawTop, jawBottom };
+}
 let runTime = 0;
 const levelText = document.querySelector('#level');
 const progressText = document.querySelector('#progress');
@@ -464,28 +511,52 @@ function spawnFruit(starter = false) {
 }
 
 function addPatrol(target) {
-  const mine = new THREE.Group();
-  mine.add(new THREE.Mesh(mineGeometry,mineMaterial),new THREE.Mesh(warningGeometry,warningMaterial));
+  const chomper = createChomper();
+  const mine = chomper.root;
   const anchor = target.position.clone();
   // Patrol alongside the pickup, leaving a clear approach from the opposite side.
   anchor.x += anchor.x > 0 ? -4 : 4;
   mine.userData.anchor = anchor;
   mine.userData.start = runTime;
+  mine.userData.t = Math.random() * Math.PI * 2;
+  mine.userData.seed = Math.random() * Math.PI * 2;
+  mine.userData.chomp = Math.random() * Math.PI * 2;
+  mine.userData.anger = 0;
+  mine.userData.prev = anchor.clone();
+  mine.userData.jawTop = chomper.jawTop;
+  mine.userData.jawBottom = chomper.jawBottom;
+  mine.userData.body = chomper.body;
   mine.position.copy(anchor);
   world.add(mine);
   hazards.push(mine);
 }
 
+const patrolPull = new THREE.Vector3();
+const shortestTurn = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 function updatePatrols(dt) {
   runTime += dt;
   const sweep = stages[stageIndex(fruitEaten)].sweep;
   for (const mine of hazards) {
-    const age = runTime - mine.userData.start;
-    mine.userData.phase = (mine.userData.phase || 0) + dt * sweep;
-    mine.position.copy(mine.userData.anchor);
-    mine.position.z += 3.6 * Math.sin(mine.userData.phase);
-    mine.rotation.y += dt;
-    mine.rotation.z = .55;
+    const u = mine.userData;
+    const age = runTime - u.start;
+    const dist = mine.position.distanceTo(state.position);
+    u.anger = clamp(1 - dist / 9, 0, 1);
+    u.t += dt * (0.5 + sweep * 2.4) * (1 + u.anger);
+    mine.position.set(
+      u.anchor.x + 2.9 * Math.sin(u.t * 0.8 + u.seed),
+      u.anchor.y + 0.42 * Math.sin(u.t * 2.1 + u.seed * 1.7),
+      u.anchor.z + 3.4 * Math.sin(u.t + u.seed),
+    );
+    // Angry chompers lean in toward the head, but far too slow to catch it.
+    if (u.anger > 0) mine.position.addScaledVector(patrolPull.subVectors(state.position, mine.position), u.anger * 0.9 * dt);
+    const vx = mine.position.x - u.prev.x, vz = mine.position.z - u.prev.z;
+    if (vx * vx + vz * vz > 1e-5) mine.rotation.y += shortestTurn(Math.atan2(-vx, -vz) - mine.rotation.y) * Math.min(1, dt * 6);
+    u.prev.copy(mine.position);
+    u.chomp += dt * (5 + u.anger * 9);
+    const bite = reducedMotion.matches ? 0.5 : 0.5 + 0.5 * Math.sin(u.chomp);
+    u.jawBottom.rotation.x = -(0.04 + (0.5 + u.anger * 0.15) * bite);
+    u.jawTop.rotation.x = 0.06 * bite;
+    u.body.scale.y = 0.92 - 0.08 * bite;
     mine.scale.setScalar(Math.min(1, age / 1.5));
     if (age > 1.5 && mine.position.distanceToSquared(state.position) < 1.65 ** 2) return true;
   }
@@ -694,7 +765,7 @@ function updateSnake(dt, elapsed) {
       if (hazards.length < stages[index].hazards) addPatrol(fruitMeshes.at(-1));
       harvestFeedback(fruit.position,fruit.userData.name.toLowerCase(),state,true);
       if(index>previousStage)sound.cue('stage');
-      showToast(index > previousStage ? 'Stage ' + (index+1) + ' · Avoid the red patrols' : fruit.userData.name + '  +' + points);
+      showToast(index > previousStage ? 'Stage ' + (index+1) + ' · The chompers are awake' : fruit.userData.name + '  +' + points);
       break;
     }
   }
@@ -709,7 +780,7 @@ function updateSnake(dt, elapsed) {
   });
   if (outsideArena) endRun('Arena boundary');
   else if (hitObstacle) endRun('Terrain collision');
-  else if (updatePatrols(dt)) endRun('Patrol collision');
+  else if (updatePatrols(dt)) endRun('Chomped by a patrol');
   else if (hitsSelf()) endRun('Self collision');
 }
 
@@ -1013,6 +1084,6 @@ updateSnake(0,0);
 setPaused(true);
 document.querySelector('.message-eyebrow').textContent = 'Neon Reef';
 document.querySelector('.message-card h1').textContent = 'Orbit Snake';
-document.querySelector('.message-card p').textContent = 'Collect the fruit. After three catches, red patrols start crossing your route.';
+document.querySelector('.message-card p').textContent = 'Collect the fruit. After three catches, angry chompers start patrolling the harvest.';
 document.querySelector('#resume-button').textContent = 'Start run →';
 animate(0);
