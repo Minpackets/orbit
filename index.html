@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#080e14" />
+    <title>Orbit Snake</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game" aria-label="3D snake game"></canvas>
+      <div class="vignette"></div>
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Orbit Snake home">
+          <span class="brand-mark"><span></span><span></span><span></span></span>
+          <span>ORBIT<span class="brand-light">SNAKE</span></span>
+        </a>
+        <div class="top-center"><span class="live-dot"></span><span id="mode">SOLO RUN</span><span class="divider">/</span><span id="map-tag">NEON REEF</span></div>
+        <div class="top-actions"><button class="room-button" data-open-race>Race room</button><button id="maps-toggle" aria-controls="maps" aria-expanded="false">Maps</button>
+          <button class="icon-button" id="sound-button" data-open-audio aria-label="Audio settings" title="Audio settings"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
+          <button class="icon-button" id="pause-button" aria-label="Pause game" title="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+        </div>
+      </header>
+
+      <aside class="left-rail">
+        <div class="rail-label">YOUR RUN</div>
+        <div class="score-card glass">
+          <div class="score-caption">SCORE</div><div class="score-number" id="score">000</div>
+          <div class="score-line"><span>BEST</span><span id="best">000</span></div>
+        </div>
+        <div class="length-card glass"><div class="length-icon">↗</div><div><div class="score-caption">LENGTH</div><strong id="length">05</strong><span class="length-unit"> segments</span></div></div>
+        <div class="map-picker" id="maps">
+          <div class="rail-label">EXPLORE MAPS</div>
+          <button class="map-option active" data-map="reef"><span class="map-thumb reef-thumb"></span><span><strong>Neon Reef</strong><small>Reef habitat</small></span><span class="map-check">↗</span></button>
+          <button class="map-option" data-map="crystal"><span class="map-thumb crystal-thumb"></span><span><strong>Crystal Cavern</strong><small>Shifting terrain</small></span><span class="map-check">↗</span></button>
+          <button class="map-option" data-map="garden"><span class="map-thumb garden-thumb"></span><span><strong>Cloud Garden</strong><small>Forest canopy</small></span><span class="map-check">↗</span></button>
+        </div>
+      </aside>
+
+      <div id="bearing" aria-label="Nearest fruit"></div>
+      <div class="right-status">
+        <div class="status-pill glass"><span class="status-ring"></span><span id="status-text">IN MOTION</span></div>
+        <div class="stage-display"><strong id="level">Stage 1</strong><small id="progress">3 to advance</small></div>
+        <div class="speed-label">CRUISE SPEED <strong id="speed">1.0×</strong></div>
+      </div>
+
+      <div class="center-message" id="message" aria-live="polite">
+        <div class="message-card glass"><div class="message-eyebrow">RUN PAUSED</div><h1>Take a breath.</h1><p>Your orbit is waiting.</p><button id="resume-button" class="primary-button">RESUME RUN <span>→</span></button><button class="room-button menu-race" data-open-race>Multiplayer</button><button class="audio-link" data-open-audio>Audio settings</button></div>
+      </div>
+
+      <dialog id="audio-mixer" aria-labelledby="audio-heading">
+        <h2 id="audio-heading">Audio settings</h2>
+        <label for="volume-music">Music <output id="value-music" for="volume-music"></output></label>
+        <input type="range" id="volume-music" min="0" max="100" step="1">
+        <label for="volume-effects">Sound effects <output id="value-effects" for="volume-effects"></output></label>
+        <input type="range" id="volume-effects" min="0" max="100" step="1">
+        <form method="dialog"><button class="primary-button" autofocus>Done</button></form>
+      </dialog>
+      <div id="standings" hidden aria-label="Live standings"></div>
+      <div id="active-power" hidden></div>
+      <dialog id="race-dialog">
+        <div class="message-eyebrow">MULTIPLAYER</div><h2>Harvest race</h2>
+        <p>First to 100 points wins. Fly through fruit and power-ups. Hitting terrain or the boundary costs 10 points.</p>
+        <div class="power-guide"><span>⌒ &nbsp;Magnet · 10s</span><span>◆ &nbsp;Double points · 8s</span></div><section id="race-entry">
+          <button class="primary-button" id="create-room">Create room</button>
+          <form id="join-form"><label for="room-input">Room code</label><div><input id="room-input" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="A1B2C3"><button id="join-room">Join</button></div></form>
+        </section>
+        <section id="race-lobby" hidden><small>ROOM CODE</small><strong id="room-code"></strong><button id="copy-invite">Copy invite</button><p id="room-members"></p><button class="primary-button" id="race-start">Start race</button></section>
+        <p id="room-info" role="status"></p><button id="back-race" hidden>Back to race</button><button id="exit-room">Return to solo</button>
+      </dialog>
+      <div class="bottom-bar">
+        <div class="control-hint"><span class="keycap">W</span><span class="keycap">A</span><span class="keycap">S</span><span class="keycap">D</span><span class="hint-copy">to steer</span><span class="hint-separator"></span><span class="mouse-glyph">⌖</span><span class="hint-copy">move mouse to steer</span></div>
+        <div class="bottom-right"><span class="fruit-legend"><i></i> HARVEST</span><button id="restart-button" class="restart-button"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"/></svg> NEW RUN</button></div>
+      </div>
+
+      <div class="touch-controls" id="touch-controls"><div class="joystick" id="joystick"><div class="joy-ring"></div><div class="joy-knob" id="joy-knob"></div></div><div class="touch-note">DRAG TO STEER</div></div>
+      <div class="toast" id="toast"></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

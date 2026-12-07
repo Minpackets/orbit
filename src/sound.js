@@ -1,0 +1,264 @@
+// The score uses the audio clock so plucks and percussion stay in time during a slow frame.
+const arrangements = {
+  reef: { root: 50, bpm: 106, hook: [0, 4, 7, 9, 7, 4, 2, 4], swing: 0.14 },
+  crystal: { root: 54, bpm: 98, hook: [7, 11, 14, 9, 7, 4, 2, 7], swing: 0.04 },
+  garden: { root: 48, bpm: 114, hook: [4, 7, 9, 12, 9, 7, 4, 2], swing: 0.2 },
+};
+const harmony = [
+  [0, 4, 7, 11],
+  [-3, 0, 4, 7],
+  [-5, 0, 4, 7],
+  [-7, -3, 0, 2],
+];
+const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
+const storageKey = "orbitSnakeMix";
+const defaults = { music: 42, effects: 75 };
+function preferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    return Object.fromEntries(
+      Object.entries(defaults).map(([key, value]) => [
+        key,
+        Number.isFinite(saved?.[key])
+          ? Math.max(0, Math.min(100, saved[key]))
+          : value,
+      ]),
+    );
+  } catch {
+    return { ...defaults };
+  }
+}
+
+export function createSound() {
+  const mix = preferences();
+  let ctx,
+    music,
+    effects,
+    groove,
+    noise,
+    timer,
+    nextBeat = 0,
+    step = 0;
+  let playing = false,
+    map = "reef",
+    intensity = 0;
+  const level = (key) => (mix[key] / 100) ** 1.5;
+  function unlock() {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) return;
+    if (!ctx) {
+      ctx = new Audio({ latencyHint: "interactive" });
+      ctx.onstatechange = transport;
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -13;
+      limiter.ratio.value = 5;
+      limiter.connect(ctx.destination);
+      music = ctx.createGain();
+      effects = ctx.createGain();
+      groove = ctx.createGain();
+      groove.connect(music);
+      music.connect(limiter);
+      effects.connect(limiter);
+      music.gain.value = level("music");
+      effects.gain.value = level("effects");
+      noise = ctx.createBuffer(
+        1,
+        Math.ceil(ctx.sampleRate * 0.24),
+        ctx.sampleRate,
+      );
+      const samples = noise.getChannelData(0);
+      for (let i = 0; i < samples.length; i++)
+        samples[i] = Math.random() * 2 - 1;
+    }
+    if (ctx.state !== "running")
+      ctx
+        .resume()
+        .then(transport)
+        .catch(() => {});
+    transport();
+  }
+  for (const event of ["pointerup", "keydown", "click"])
+    document.addEventListener(
+      event,
+      () => {
+        if (!ctx || ctx.state !== "running") unlock();
+      },
+      { capture: true },
+    );
+  function envelope(bus, time, duration, volume, attack = 0.006) {
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.exponentialRampToValueAtTime(volume, time + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+    gain.connect(bus);
+    return gain;
+  }
+  function note(
+    bus,
+    time,
+    midi,
+    duration,
+    volume,
+    type = "sine",
+    slide = 0,
+    attack = 0.006,
+  ) {
+    const osc = ctx.createOscillator(),
+      gain = envelope(bus, time, duration, volume, attack);
+    osc.type = type;
+    osc.frequency.setValueAtTime(hz(midi), time);
+    if (slide)
+      osc.frequency.exponentialRampToValueAtTime(
+        hz(midi + slide),
+        time + duration * 0.8,
+      );
+    osc.connect(gain);
+    osc.start(time);
+    osc.stop(time + duration + 0.015);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+  }
+  function brush(bus, time, duration, volume, cutoff) {
+    const source = ctx.createBufferSource(),
+      filter = ctx.createBiquadFilter();
+    const gain = envelope(bus, time, duration, volume, 0.002);
+    source.buffer = noise;
+    filter.type = "highpass";
+    filter.frequency.value = cutoff;
+    source.connect(filter);
+    filter.connect(gain);
+    source.start(time);
+    source.stop(time + duration);
+    source.onended = () => {
+      source.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+  }
+  function barStep(time) {
+    const { root, hook, swing } = arrangements[map];
+    const bar = Math.floor(step / 8) % 8,
+      eighth = step % 8,
+      chord = harmony[bar % 4];
+    const off = time + (eighth % 2 ? swing * 0.12 : 0);
+    if (eighth === 0 || eighth === 4) {
+      note(groove, time, 45, 0.19, 0.26, "sine", -18);
+      note(
+        groove,
+        time + 0.018,
+        root + chord[0] - 12 + (eighth === 4 ? 7 : 0),
+        0.42,
+        0.19,
+        "triangle",
+      );
+    }
+    if (eighth === 0 || eighth === 5)
+      for (const interval of chord.slice(1)) {
+        note(groove, off, root + interval, 0.72, 0.048, "sine", 0, 0.024);
+      }
+    if (eighth === 2 || eighth === 6) brush(groove, time, 0.105, 0.095, 1500);
+    if (eighth % 2 || intensity >= 2) brush(groove, off, 0.045, 0.055, 5900);
+    if ([0, 3, 5].includes(eighth) || (eighth === 7 && bar % 2)) {
+      const pitch = root + 12 + hook[(eighth + bar * 3) % 8];
+      note(groove, off, pitch, 0.34, 0.12, "triangle");
+      note(groove, off + 0.11, pitch + 12, 0.2, 0.022);
+    }
+    if (intensity && eighth === 7)
+      note(groove, off, root + chord[0], 0.14, 0.085, "triangle");
+    step = (step + 1) % 64;
+  }
+  function schedule() {
+    if (ctx.state !== "running") return;
+    const now = ctx.currentTime;
+    if (nextBeat < now) nextBeat = now + 0.02;
+    while (nextBeat < now + 0.16) {
+      barStep(nextBeat);
+      nextBeat += 30 / (arrangements[map].bpm + intensity * 4);
+    }
+  }
+  function transport() {
+    if (!ctx) return;
+    const on =
+      playing && !document.hidden && mix.music > 0 && ctx.state === "running";
+    if (on && !timer) {
+      groove.gain.setTargetAtTime(1, ctx.currentTime, 0.035);
+      nextBeat = ctx.currentTime + 0.035;
+      schedule();
+      timer = setInterval(schedule, 55);
+    } else if (!on && timer) {
+      clearInterval(timer);
+      timer = null;
+      groove.gain.setTargetAtTime(0, ctx.currentTime, 0.025);
+    }
+  }
+  document.addEventListener("visibilitychange", () => {
+    transport();
+    if (document.hidden) ctx?.suspend().catch(() => {});
+    else if (ctx)
+      ctx
+        .resume()
+        .then(transport)
+        .catch(() => {});
+  });
+  function cue(kind) {
+    if (!ctx || ctx.state !== "running" || document.hidden || !mix.effects)
+      return;
+    const t = ctx.currentTime + (kind === "stage" ? 0.28 : 0.008),
+      root = arrangements[map].root;
+    const play = (offset, pitch, length, volume, type = "sine", slide = 0) =>
+      note(effects, t + offset, root + pitch, length, volume, type, slide);
+    if (["apple", "pear", "mandarin"].includes(kind)) {
+      const pitch = { apple: 19, pear: 16, mandarin: 21 }[kind];
+      brush(effects, t, 0.052, 0.19, 1900);
+      play(0, 1, 0.1, 0.28, "sine", -10);
+      play(0.045, pitch, 0.17, 0.23, "triangle", 2);
+      play(0.12, pitch + 5, 0.27, 0.18);
+      // A softer second note follows the visible swell down the body.
+      play(0.23, 12, 0.25, 0.15, "sine", 7);
+    } else if (kind === "collision") {
+      brush(effects, t, 0.21, 0.25, 480);
+      play(0, 0, 0.28, 0.34, "triangle", -18);
+    } else {
+      const phrase = {
+        magnet: [0, 7, 19],
+        double: [12, 16, 19, 24],
+        stage: [7, 12, 16, 19],
+        win: [12, 16, 19, 24, 28],
+        finish: [19, 16, 12],
+        start: [0, 7, 12],
+      }[kind];
+      phrase?.forEach((pitch, i) =>
+        play(i * 0.085, pitch, 0.26, i === 0 ? 0.2 : 0.16, "triangle"),
+      );
+    }
+  }
+  return {
+    mix,
+    unlock,
+    cue,
+    scene(active, habitat, difficulty) {
+      if (playing === active && map === habitat && intensity === difficulty)
+        return;
+      if (map !== habitat) step = 0;
+      playing = active;
+      map = habitat;
+      intensity = difficulty;
+      transport();
+    },
+    volume(key, value) {
+      mix[key] = value;
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(mix));
+      } catch {}
+      if (ctx)
+        (key === "music" ? music : effects).gain.setTargetAtTime(
+          level(key),
+          ctx.currentTime,
+          0.025,
+        );
+      transport();
+    },
+  };
+}

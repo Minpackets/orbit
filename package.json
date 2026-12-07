@@ -1,0 +1,20 @@
+{
+  "name": "orbit-snake",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "start": "node server/start.js"
+  },
+  "dependencies": {
+    "sirv": "^3.0.2",
+    "three": "^0.172.0",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "vite": "^6.0.5"
+  }
+}

@@ -1,0 +1,36 @@
+export const GOAL = 100;
+export const EFFECTS = {
+  magnet: { name: "Fruit magnet", duration: 10, color: 0x64e0ff },
+  double: { name: "Double harvest", duration: 8, color: 0xffbf52 },
+};
+export const RACERS = [
+  { name: "Jade", color: 0x9af1af },
+  { name: "Amber", color: 0xffbd6c },
+  { name: "Iris", color: 0xc4a0ff },
+  { name: "Lagoon", color: 0x85dfff },
+];
+export function catchRadius(effect) {
+  return effect === "magnet" ? 4.2 : 1.2;
+}
+export function reward(base, effect) {
+  return effect === "double" ? base * 2 : base;
+}
+
+// Shoals sit below the racing lanes. The same dimensions drive scenery and collision.
+export const SHOALS = Array.from({ length: 12 }, (_, i) => {
+  const angle = (i * Math.PI) / 6,
+    radius = i % 2 ? 27 : 21;
+  return {
+    x: radius * Math.cos(angle),
+    z: radius * Math.sin(angle),
+    height: 4 + (i % 3),
+    radius: 1.65,
+  };
+});
+export function touchesShoal(p, margin) {
+  return SHOALS.some(
+    (s) =>
+      p.y < -13 + s.height + margin &&
+      Math.hypot(p.x - s.x, p.z - s.z) < s.radius + margin,
+  );
+}
