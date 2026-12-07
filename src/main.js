@@ -20,6 +20,7 @@ const WORLD_HALF_HEIGHT = 13;
 const SEGMENT_SPACING = 0.62;
 const START_LENGTH = 5;
 const MAX_LENGTH = 72;
+const GROWTH_PER_FRUIT = 4;
 const MOBILE = matchMedia('(max-width: 760px), (pointer: coarse)').matches;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -572,8 +573,8 @@ function updateSteering(dt) {
   const up = bodyWorldUp;
   const right = bodyRight.crossVectors(state.direction, up).normalize();
   if (right.lengthSq() < 0.01) right.set(1, 0, 0);
-  const yaw = -x * 1.48 * dt;
-  const pitch = -y * 1.05 * dt;
+  const yaw = -x * 2.35 * dt;
+  const pitch = -y * 1.7 * dt;
   state.direction.applyAxisAngle(up, yaw).applyAxisAngle(right, pitch).normalize();
   if (!MOBILE && !mouse.active) steering.x *= Math.exp(-dt * 3.4), steering.y *= Math.exp(-dt * 3.4);
 }
@@ -681,7 +682,7 @@ function updateSnake(dt, elapsed) {
     if (fruit.position.distanceTo(state.position) < catchRadius(soloEffect)) {
       world.remove(fruit);
       fruitMeshes = fruitMeshes.filter(item => item !== fruit);
-      state.length = Math.min(MAX_LENGTH, state.length + 2);
+      state.length = Math.min(MAX_LENGTH, state.length + GROWTH_PER_FRUIT);
       const previousStage = stageIndex(fruitEaten);
       const points = reward(stages[previousStage].points,soloEffect);
       setScore(score + points);
@@ -709,6 +710,25 @@ function updateSnake(dt, elapsed) {
   if (outsideArena) endRun('Arena boundary');
   else if (hitObstacle) endRun('Terrain collision');
   else if (updatePatrols(dt)) endRun('Patrol collision');
+  else if (hitsSelf()) endRun('Self collision');
+}
+
+// The head must not clip the body just behind it: tighter turns plus a longer
+// snake mean real loops, and grazing arcs deserve a grace margin.
+const SELF_HIT_RADIUS_SQ = 0.62 ** 2;
+const SELF_MIN_ARC = 1.9;
+function hitsSelf() {
+  if (state.length < 12) return false;
+  const maxArc = (state.length - 1) * SEGMENT_SPACING + 0.64;
+  let arc = 0;
+  let prev = state.position;
+  for (const point of state.trail) {
+    arc += prev.distanceTo(point);
+    prev = point;
+    if (arc > maxArc) return false;
+    if (arc >= SELF_MIN_ARC && point.distanceToSquared(state.position) < SELF_HIT_RADIUS_SQ) return true;
+  }
+  return false;
 }
 
 const cameraOffset = new THREE.Vector3();
@@ -776,13 +796,16 @@ function setMouseSteering(event) {
 canvas.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') mouse.active = true; });
 canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') mouse.active = false; });
 window.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') setMouseSteering(e); });
-canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') { mouse.active = true; setMouseSteering(e); } });
+canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') { e.preventDefault(); mouse.active = true; setMouseSteering(e); } });
 window.addEventListener('keydown', e => {
   if(mixer.open || document.querySelector('#race-dialog').open || e.target.tagName==='INPUT')return;
   const key = e.key.toLowerCase();
   if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)) e.preventDefault();
   keyboard.add(key);
+  if (key === 'f') toggleFullscreen();
   if (!race?.joined && (key === ' ' || key === 'escape')) setPaused(!paused);
+  if (!race?.joined && key === 'p') setPaused(!paused);
+  if (!race?.joined && key === 'r' && (gameOver || !paused)) resetGame();
 });
 window.addEventListener('keyup', e => keyboard.delete(e.key.toLowerCase()));
 
@@ -806,6 +829,32 @@ joystick.addEventListener('pointerup', releaseJoy); joystick.addEventListener('p
 document.querySelector('#pause-button').addEventListener('click', () => setPaused(!paused));
 document.querySelector('#resume-button').addEventListener('click', () => {sound.unlock(); sound.cue('start');gameOver ? resetGame() : setPaused(false);});
 document.querySelector('#restart-button').addEventListener('click', resetGame);
+
+// Fullscreen with the game surface locked down: while in (or entering)
+// fullscreen the browser keeps the pointer inside the page and the
+// selectstart guard below stops drag-selection of HUD text.
+const fullscreenButton = document.querySelector('#fullscreen-button');
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {
+    fullscreenButton.title = 'Fullscreen is not available in this frame';
+  });
+}
+fullscreenButton.addEventListener('click', toggleFullscreen);
+document.addEventListener('fullscreenchange', () => {
+  const on = !!document.fullscreenElement;
+  fullscreenButton.classList.toggle('is-fullscreen', on);
+  fullscreenButton.title = on ? 'Exit fullscreen (Esc)' : 'Fullscreen';
+  fullscreenButton.setAttribute('aria-label', on ? 'Exit fullscreen' : 'Enter fullscreen');
+});
+// Keep drags on the game surface from starting a text selection or a ghost image.
+const inDialog = node => node && typeof node.closest === 'function' && node.closest('dialog');
+document.addEventListener('selectstart', e => {
+  if (!inDialog(e.target)) e.preventDefault();
+});
+document.addEventListener('dragstart', e => {
+  if (!inDialog(e.target)) e.preventDefault();
+});
 const mixer=document.querySelector('#audio-mixer');
 function openMixer() {
   sound.unlock();keyboard.clear();releaseJoy();steering.x=steering.y=0;

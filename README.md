@@ -10,10 +10,12 @@ Steer the snake, eat, grow, and chain boosts across shifting arenas.
 
 | Key | Action |
 | --- | --- |
-| Arrow keys / WASD | Steer |
-| Shift | Boost |
-| P | Pause |
-| R | Restart |
+| Arrow keys / WASD / mouse | Steer |
+| Space / P | Pause · resume |
+| R | Restart the run |
+| F | Toggle fullscreen (locks the page against text selection) |
+
+Note: browsers reserve `Esc` to leave fullscreen, so use `Space` or `P` to pause while fullscreened.
 
 ## Development
 
