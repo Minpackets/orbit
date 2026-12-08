@@ -43,7 +43,7 @@ npm run build      # static build in dist/
 
 **Harvest Race** ends at 100 points. Collisions cost 10 points and send you back to your starting lane.
 
-Each player uses one tab. If the first connection stalls, the browsers retry automatically. Keep the host’s tab open and in the foreground during the race. On GitHub Pages the host’s browser runs the room. PeerJS Cloud helps the browsers establish a direct WebRTC connection. For networks that block direct connections, use the dedicated WebSocket server below.
+Each player uses one tab. If the first connection stalls, the browsers retry automatically; after about half a minute the dialog says so plainly instead of waiting forever. Keep the host’s tab open and in the foreground during the race. On GitHub Pages the host’s browser runs the room. PeerJS Cloud helps the browsers establish a direct WebRTC connection. Networks that block peer-to-peer UDP entirely (some mobile carriers and corporate VPNs) can’t form rooms this way — for those, use the dedicated WebSocket server below.
 
 ## Run a dedicated race server
 

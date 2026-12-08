@@ -14,7 +14,9 @@ export function connectPeerRoom(request, receive, disconnected, status) {
   const peer = new Peer(hosting ? hostId : "orbit-guest-" + attemptId, {
     secure: true,
     config: { iceServers: [
-      { urls: "stun:stun.l.google.com:19302" },
+      // STUN only: every free public TURN pool (peerjs', openrelay's) has
+      // shut down, and pointing at a dead relay would stall gathering.
+      { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
       { urls: "stun:stun.cloudflare.com:3478" },
     ] },
   });
@@ -32,7 +34,7 @@ export function connectPeerRoom(request, receive, disconnected, status) {
     return timer;
   }
   const deadline = later(() => fail(hosting
-    ? "Could not open a room. Try creating one again." : connectionFailed), 35000);
+    ? "Could not open a room. Try creating one again." : connectionFailed), 30000);
 
   function close() {
     if (closed) return;
@@ -107,7 +109,7 @@ export function connectPeerRoom(request, receive, disconnected, status) {
       metadata: { protocol: 3, attemptId, playerId: request.playerId },
     });
     guestChannel(outbound);
-    if (attempts === 1) later(dial, 14000);
+    if (attempts === 1) later(dial, 10000);
   }
   function hostChannel(channel, metadata) {
     function admit() {
@@ -130,7 +132,11 @@ export function connectPeerRoom(request, receive, disconnected, status) {
   peer.on("open", () => {
     if (closed) return;
     if (started) {
-      if (!hosting && !guest && !outbound) dial();
+      // A signaling reconnect must restart a stalled first attempt: the old
+      // guard required !outbound, but a queued connect never opens without
+      // working signaling, so the guest sat dead in the water until the
+      // deadline. dial() itself caps attempts and skips live channels.
+      if (!hosting && !guest) dial();
       return;
     }
     started = true;
@@ -159,10 +165,10 @@ export function connectPeerRoom(request, receive, disconnected, status) {
         const reply = peer.connect(channel.peer, { reliable: true, serialization: "json",
           metadata: { replyTo: meta.attemptId } });
         hostChannel(reply, meta);
-        later(() => { if (!reply.open) reply.close(); }, 16000);
-      }, 5000);
+        later(() => { if (!reply.open) reply.close(); }, 12000);
+      }, 2500);
     }
-    later(() => { if (!channel.open) channel.close(); }, 22000);
+    later(() => { if (!channel.open) channel.close(); }, 18000);
   });
   peer.on("error", error => {
     if (error.type === "peer-unavailable") {
