@@ -150,7 +150,6 @@ button:disabled { cursor:default; opacity:.48 }
 .keycap { display:grid; place-items:center; min-width:19px; height:21px; padding:0 4px; border:1px solid var(--line); border-radius:4px; background:rgb(8 21 23 / 70%); color:#d8e8df; font:10px var(--mono) }
 .hint-copy { margin-left:4px; font-size:11px; color:#d1e0d7; text-shadow:0 1px 4px #05120d }
 .hint-separator { height:13px; width:1px; background:var(--line); margin:0 6px }
-.mouse-glyph { color:var(--accent) }
 .restart-button { display:inline-flex; align-items:center; gap:7px; padding:8px 9px; border:1px solid var(--line); border-radius:7px; background:rgb(10 24 27 / 75%); color:#e1eee6; font:600 10px var(--mono); letter-spacing:.07em }
 #bearing, #active-power, #standings, .toast {
   position:absolute; left:50%; transform:translateX(-50%); pointer-events:none;

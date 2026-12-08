@@ -166,7 +166,6 @@ const state = {
 };
 let steering = { x: 0, y: 0 };
 let keyboard = new Set();
-let mouse = { x: 0, y: 0, active: false };
 
 function resetTrail() {
   state.growthAt=-Infinity;
@@ -938,7 +937,6 @@ function updateSteering(dt) {
   const yaw = -x * 2.35 * dt;
   const pitch = -y * 1.7 * dt;
   state.direction.applyAxisAngle(up, yaw).applyAxisAngle(right, pitch).normalize();
-  if (!MOBILE && !mouse.active) steering.x *= Math.exp(-dt * 3.4), steering.y *= Math.exp(-dt * 3.4);
 }
 
 const bodyWorldUp = new THREE.Vector3(0, 1, 0);
@@ -1246,17 +1244,8 @@ function animate(time) {
   }
 }
 
-function setMouseSteering(event) {
-  if ((paused || gameOver) && !race?.joined) return; // the click-through pause/start backdrop must not aim the snake
-  const rect = canvas.getBoundingClientRect();
-  mouse.x = (event.clientX - rect.left) / rect.width * 2 - 1;
-  mouse.y = (event.clientY - rect.top) / rect.height * 2 - 1;
-  if (mouse.active) { steering.x = clamp(mouse.x * 1.15, -1, 1); steering.y = clamp(mouse.y * 1.15, -1, 1); }
-}
-canvas.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') mouse.active = true; });
-canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') mouse.active = false; });
-window.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') setMouseSteering(e); });
-canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') { e.preventDefault(); mouse.active = true; setMouseSteering(e); } });
+// Steering is keyboard (WASD/arrows) and touch joystick only: mouse aiming
+// drifted with incidental pointer moves and fought the keys on hybrids.
 window.addEventListener('keydown', e => {
   if(mixer.open || document.querySelector('#race-dialog').open || e.target.tagName==='INPUT')return;
   const key = e.key.toLowerCase();
@@ -1282,7 +1271,9 @@ function moveJoy(e) {
   knob.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`;
   steering.x = clamp(x / max, -1, 1); steering.y = clamp(y / max, -1, 1);
 }
-joystick.addEventListener('pointerdown', e => { e.preventDefault(); joyPointer = e.pointerId; joystick.setPointerCapture(e.pointerId); moveJoy(e); });
+joystick.addEventListener('pointerdown', e => { e.preventDefault(); joyPointer = e.pointerId;
+  try { joystick.setPointerCapture(e.pointerId); } catch {} // capture is an enhancement; never let it veto the first move
+  moveJoy(e); });
 joystick.addEventListener('pointermove', e => { if (joyPointer === e.pointerId) moveJoy(e); });
 function releaseJoy() { joyPointer = null; steering.x = 0; steering.y = 0; knob.style.transform = 'translate(-50%,-50%)'; }
 joystick.addEventListener('pointerup', releaseJoy); joystick.addEventListener('pointercancel', releaseJoy); joystick.addEventListener('lostpointercapture', releaseJoy);
