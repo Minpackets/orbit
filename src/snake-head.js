@@ -21,8 +21,11 @@ function profilePoint(section, angle) {
 function shell(lowerJaw) {
   const positions = [], uvs = [], colors = [], indices = [];
   const sides = 32;
-  const top = new THREE.Color(0xffffed);
-  const stripe = new THREE.Color(0x456550);
+  // Luminance-only pattern: the racer's hue rides in material.color so the
+  // head actually re-tints per lane. Green baked here used to swallow the
+  // per-player tint and made every racer's head read the same.
+  const top = new THREE.Color(0xfafaf6);
+  const stripe = new THREE.Color(0x5e6a62);
   const jaw = new THREE.Color();
   for (const [i, section] of sections.entries()) {
     for (let j = 0; j <= sides; j++) {
@@ -32,7 +35,7 @@ function shell(lowerJaw) {
       uvs.push(j / sides, (p.z + .97) / 1.73);
       const height = -Math.cos(angle);
       if (lowerJaw) {
-        jaw.setHex(height > -.51 ? 0x807e5a : 0xd7d29d);
+        jaw.setHex(height > -.51 ? 0x9a9c92 : 0xdcdad0);
         colors.push(jaw.r, jaw.g, jaw.b);
       } else {
         const mask = section[0] > -.52 && section[0] < .51 && Math.abs(height - .15) < .20;
@@ -57,7 +60,10 @@ function shell(lowerJaw) {
 
 export function buildSnakeHead(root, skin) {
   root.add(new THREE.Mesh(shell(false), skin));
-  const features = [shell(true)];
+  // The jaw shares the skin material so it re-tints with the skull; only the
+  // eyes and nostrils keep baked colour, merged into their own detail mesh.
+  root.add(new THREE.Mesh(shell(true), skin));
+  const features = [];
   function oval(center, normal, width, height, depth, color) {
     const geometry = new THREE.SphereGeometry(1, 14, 8);
     const outward = normal.clone().normalize();

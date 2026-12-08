@@ -254,6 +254,7 @@ function clearMap() {
   obstacleMeshes = [];
   fruitMeshes = [];
   markedFruit = null;
+  raceGateUpdater = null; roomSlots = [];
 }
 
 function disposeObject(obj) {
@@ -376,6 +377,7 @@ function buildMap(key) {
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     world.add(mesh); mapVisuals.push(mesh);
+    return mesh;
   };
 
   // A rim of outcrops gives the enclosure a silhouette and depth at flight height.
@@ -509,14 +511,32 @@ function buildMap(key) {
   }
 
   if (race?.joined) {
+    // Vent cleanup lived inside the solo terrain block, so races kept whatever
+    // vents the last solo reef had registered - caves bubbled, and close
+    // bubbles read as dark orbs. Races own their scenery: clear first, and
+    // the reef registers vents like solo does.
+    bubbleVents.setVents(key === 'reef' ? Array.from({ length: 6 }, (_, i) => {
+      const a = i * Math.PI / 3 + .4, r = 12 + (i * 7.31) % 20;
+      return { x: Math.cos(a) * r, z: Math.sin(a) * r, r: .6 + (i % 3) * .25 };
+    }) : []);
+    // Shoal scenery must fill the same cylinder the server kills on
+    // (radius 1.65, floor to -13+height): the old half-sunk icosahedra read
+    // as bubbles with invisible murder above them, and the reef corals were
+    // knee-high around a metres-tall zone.
     const coral = key === 'reef';
-    const shape = coral ? makeCoralGeometry() : new THREE.IcosahedronGeometry(1,1);
-    addInstances(shape, new THREE.MeshStandardMaterial({roughness:.66,flatShading:!coral}),SHOALS,(shoal,i)=>({
+    const shape = coral ? makeCoralGeometry() : new THREE.OctahedronGeometry(1,1);
+    addInstances(shape, new THREE.MeshStandardMaterial({roughness:.66,flatShading:!coral}),SHOALS,(shoal,i)=>coral?({
       position:new THREE.Vector3(shoal.x,-13,shoal.z),rotation:i*.85,
-      scale:new THREE.Vector3(shoal.radius * (coral ? .65 : 1), shoal.height / (coral ? 4 : 1), shoal.radius * (coral ? .65 : 1)),
-      color:new THREE.Color(coral ? (i%2?0xf58c75:0xffdb85) : data.accent)
+      // crown tops at 3.72*s: s=h/4.2 keeps the kill column capped by coral.
+      scale:new THREE.Vector3(shoal.height/4.2, shoal.height/4.2, shoal.height/4.2),
+      color:new THREE.Color(i%2?0xf58c75:0xffdb85)
+    }):({
+      position:new THREE.Vector3(shoal.x,-13+shoal.height/2,shoal.z),rotation:i*.85,
+      scale:new THREE.Vector3(1.45, shoal.height/2, 1.45),
+      color:new THREE.Color(data.accent).multiplyScalar(i%2?1:.66)
     }));
-    // Luminous hoops mark the four start lanes. Racers can fly through them.
+    // Luminous hoops mark occupied start lanes. Racers can fly through them.
+    // Hoops for empty lanes were floating circles with nothing in them.
     const gateSize = 3.2;
     const gates=RACERS.map((r,i)=>{
       const a=i*Math.PI/2;
@@ -524,7 +544,17 @@ function buildMap(key) {
       return { position:new THREE.Vector3(17*Math.sin(a)+6*Math.sin(yaw),-2,17*Math.cos(a)-6*Math.cos(yaw)),rotation:-yaw,
         scale:gateSize,color:new THREE.Color(r.color) };
     });
-    addInstances(new THREE.TorusGeometry(1,.018,5,64),new THREE.MeshBasicMaterial(),gates,entry=>entry);
+    const gateMesh=addInstances(new THREE.TorusGeometry(1,.03,6,64),new THREE.MeshBasicMaterial({transparent:true,opacity:.65}),gates,entry=>entry);
+    raceGateUpdater=(slots)=>{
+      const g=new THREE.Object3D();
+      gates.forEach((entry,i)=>{
+        g.position.copy(entry.position); g.rotation.set(0,entry.rotation,0);
+        g.scale.setScalar(slots.includes(i)?entry.scale:0);
+        g.updateMatrix(); gateMesh.setMatrixAt(i,g.matrix);
+      });
+      gateMesh.instanceMatrix.needsUpdate=true;
+    };
+    raceGateUpdater(roomSlots.length?roomSlots:[0,1,2,3]);
   }
   if (data.obstacles === 'coral') {
     const geometry = makeCoralGeometry();
@@ -1224,7 +1254,9 @@ function animate(time) {
     b.classList.toggle('is-muted', !audioLive);
     b.title = audioLive ? 'Audio settings' : 'Audio paused by the browser — click or press any key once';
   }
-  const animating=sparks.tick(moving || gameOver ? dt : 0,canvas.height);
+  // During a finished race nothing sets moving or gameOver, and the collision
+  // sprites froze mid-burst - driftless orbs hanging where a snake died.
+  const animating=sparks.tick(moving || gameOver || race?.joined ? dt : 0,canvas.height);
   if (moving || (animating && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
     drawHarvestMarker(inPlay && !race?.joined ? markedFruit : null, clamp((chainExpires-runTime)/chainWindow, 0, 1));
     habitat.update(time/1000);
@@ -1357,6 +1389,7 @@ window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeig
 const peers=new Map();
 const raceItems=new Map();
 let mySlot=0;
+let raceGateUpdater=null, roomSlots=[];
 const forward=new THREE.Vector3(0,0,-1);
 const green=headMaterial.color.clone();
 const shellColor=bodyMaterial.color.clone();
@@ -1369,7 +1402,9 @@ function racerCollar(slot) {
 let localCollar;
 function removePeer(peer) {
   if(peer.root!==snakeRoot) {
-    world.remove(peer.root);peer.geometry.dispose();peer.tint.dispose();peer.head.children[0].material.dispose();peer.head.children.at(-1).material.dispose();
+    // Only dispose materials the peer cloned; the detail mesh shares the
+    // local head's, and disposing it used to blacken the player's own eyes.
+    world.remove(peer.root);peer.geometry.dispose();peer.tint.dispose();peer.headTint.dispose();peer.collar.material.dispose();
   }
 }
 function clearRace() {
@@ -1380,21 +1415,24 @@ function clearRace() {
   raceItems.clear();fruitMeshes=[];
 }
 function makePeer(slot) {
-  let root=snakeRoot, head=headRoot, geometry=bodyGeometry, snake=state,tint;
+  let root=snakeRoot, head=headRoot, geometry=bodyGeometry, snake=state,tint,headTint,collar;
   if(slot!==mySlot) {
     root=new THREE.Group();head=headRoot.clone();geometry=bodyGeometry.clone();
     tint=bodyMaterial.clone();tint.vertexColors=false;tint.color.setHex(RACERS[slot].color);
     tint.emissive.setHex(RACERS[slot].color);tint.emissiveIntensity=.28;
-    const headTint=headMaterial.clone();
+    headTint=headMaterial.clone();
     headTint.color.setHex(RACERS[slot].color);
-    head.children[0].material=headTint;
+    headTint.emissive.setHex(RACERS[slot].color).multiplyScalar(.35);
+    // Skull and jaw ride the tinted skin; the eye detail mesh stays shared.
+    head.traverse(o=>{ if(o.isMesh && o.material===headMaterial) o.material=headTint; });
+    collar=racerCollar(slot);
     if(localCollar)head.remove(head.getObjectByName('local-collar'));
-    head.add(racerCollar(slot));
+    head.add(collar);
     const body=new THREE.Mesh(geometry,tint);body.frustumCulled=false;
     root.add(head,body);world.add(root);
     snake={position:new THREE.Vector3(),direction:new THREE.Vector3(),length:5,trail:[]};
   }
-  return {root,head,geometry,snake,tint,target:new THREE.Vector3(),facing:new THREE.Vector3(),life:-1};
+  return {root,head,geometry,snake,tint,target:new THREE.Vector3(),facing:new THREE.Vector3(),life:-1,headTint,collar};
 }
 function raceItem(item) {
   let mesh=raceItems.get(item.id);
@@ -1428,13 +1466,14 @@ race=setupRooms({
     document.querySelector('.status-pill').classList.remove('paused');
     localCollar=racerCollar(slot);localCollar.name='local-collar';headRoot.add(localCollar);
     bodyMaterial.color.setHex(RACERS[slot].color);
+    headMaterial.color.setHex(RACERS[slot].color);
     document.body.classList.add('racing');document.querySelector('#message').classList.remove('show');
     document.querySelector('#mode').textContent=MODE_NAMES[mode].toUpperCase();document.querySelector('#status-text').textContent=RACERS[slot].name;
     buildMap(map);
   },
   finish(won){sound.cue(won?'win':'finish');},
   start(mode){sound.cue('start');clearRace();setScore(0);runTime=0;effectHud(null,0);showToast((mode==='deathsnake'?'Survive the first crash':'First to 100')+' · '+RACERS[mySlot].name);},
-  members(slots){for(const [slot,peer] of peers)if(!slots.includes(slot)){removePeer(peer);peers.delete(slot);}},
+  members(slots){roomSlots=slots; raceGateUpdater?.(slots); for(const [slot,peer] of peers)if(!slots.includes(slot)){removePeer(peer);peers.delete(slot);}},
   items(items){items.forEach(raceItem);},
   pickup(msg,slot){
     const item=raceItems.get(msg.item.id);
