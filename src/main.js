@@ -98,6 +98,9 @@ world.add(snakeRoot);
 const BODY_RADIALS = 14;
 const BODY_STRIDE = BODY_RADIALS + 1;
 const BODY_RINGS = (MAX_LENGTH - 1) * 2 + 1;
+// Path history one buffer per snake: enough samples to cover the longest
+// possible body along its true arc, plus slack for tight curls.
+const TRAIL_SAMPLES = Math.ceil((MAX_LENGTH - 1) / 0.52) + 12;
 const bodyGeometry = new THREE.BufferGeometry();
 const bodyPositions = new Float32Array(BODY_RINGS * BODY_STRIDE * 3);
 const bodyNormals = new Float32Array(bodyPositions.length);
@@ -168,7 +171,7 @@ let mouse = { x: 0, y: 0, active: false };
 function resetTrail() {
   state.growthAt=-Infinity;
   state.trail = [];
-  for (let i = 0; i < 160; i++) state.trail.push(state.position.clone().addScaledVector(state.direction, -i * SEGMENT_SPACING * 0.52));
+  for (let i = 0; i < TRAIL_SAMPLES; i++) state.trail.push(state.position.clone().addScaledVector(state.direction, -i * SEGMENT_SPACING * 0.52));
   state.length = START_LENGTH;
   state.direction.normalize();
   document.querySelector('#length').textContent = String(state.length).padStart(2, '0');
@@ -1451,7 +1454,7 @@ race=setupRooms({
         }
         snake.growthAt=-Infinity;
         peer.life=p.life;snake.position.copy(peer.target);snake.direction.copy(peer.facing);
-        snake.trail=Array.from({length:164},(_,i)=>peer.target.clone().addScaledVector(peer.facing,-i*.32));
+        snake.trail=Array.from({length:TRAIL_SAMPLES},(_,i)=>peer.target.clone().addScaledVector(peer.facing,-i*.32));
         if(p.slot===slot)camera.position.copy(peer.target).addScaledVector(peer.facing,-7.5).y+=2.9;
       }
       snake.length=p.length ?? Math.min(MAX_LENGTH,5+p.catches*2);

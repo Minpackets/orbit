@@ -39,7 +39,11 @@ export function touchesShoal(p, margin) {
 }
 
 export const SEGMENT_SPACING = 0.62;
-export const MAX_LENGTH = 72;
+// Single growth knob: every buffer (body rings, trail history, collision
+// samples) derives from this, so raising it stays consistent everywhere.
+// 96 segments ~ 59.5 m of body - just shy of the arena's diameter, which
+// keeps self-avoidance lethal but solvable in Deathsnake.
+export const MAX_LENGTH = 96;
 export const MODE_NAMES = { harvest: "Harvest Race", deathsnake: "Deathsnake" };
 export function spawnYaw(slot, mode) {
   return -slot * Math.PI / 2 + (mode === "deathsnake" ? Math.PI / 6 : 0);
