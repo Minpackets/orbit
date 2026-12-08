@@ -113,8 +113,7 @@ export function createWater(world, y) {
 }
 
 // Warm flame + light pair for torch-lit maps.
-export function createTorches(world, scene, radius, y, count) {
-  const flameMaterial = new THREE.MeshBasicMaterial({
+export function createTorches(world, scene, radius, y, count) {  const flameMaterial = new THREE.MeshBasicMaterial({
     color: 0xffb060, transparent: true, opacity: 0.82, depthWrite: false,
     blending: THREE.AdditiveBlending, toneMapped: false,
   });
@@ -157,6 +156,55 @@ export function createTorches(world, scene, radius, y, count) {
         flame.scale.set(0.72 + 0.3 * f, 0.55 + 0.65 * f, 0.72 + 0.3 * f);
       }
       lights.forEach((light, i) => { light.intensity = 60 * flicker(t, i * 3.1); });
+    },
+  };
+}
+
+// Seafloor bubble vents: columns of rising, spiralling bubbles anchored to
+// chosen floor spots. One point cloud, parked off-stage when a vent is unused.
+export function createBubbleVents(world, floorY) {
+  const MAX = 7, PER = 26, RISE = 8;
+  const positions = new Float32Array(MAX * PER * 3);
+  const seeds = new Float32Array(MAX * PER);
+  for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random() * 997;
+  const geometry = new THREE.BufferGeometry();
+  const attribute = new THREE.BufferAttribute(positions, 3);
+  attribute.setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('position', attribute);
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 90);
+  const material = new THREE.PointsMaterial({
+    map: softSprite, color: 0xcdf7ff, size: 0.3, transparent: true, opacity: 0.5,
+    depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
+  });
+  const points = new THREE.Points(geometry, material);
+  points.frustumCulled = false;
+  points.visible = false;
+  world.add(points);
+  let vents = [];
+  let time = 0;
+  return {
+    setVents(list) {
+      vents = list;
+      points.visible = vents.length > 0;
+    },
+    update(dt) {
+      if (!points.visible) return;
+      time += Math.min(dt, 0.1);
+      const p = attribute.array;
+      for (let v = 0; v < MAX; v++) {
+        const vent = vents[v];
+        for (let k = 0; k < PER; k++) {
+          const i = v * PER + k, j = i * 3;
+          if (!vent) { p[j + 1] = 1e4; continue; }
+          const cyc = (time * (0.32 + (seeds[i] % 1) * 0.38) + seeds[i]) % 1;
+          const ang = seeds[i] * 9 + cyc * 5 + k * 2.4;
+          const rad = (0.15 + cyc * 1.05) * vent.r;
+          p[j] = vent.x + Math.cos(ang) * rad;
+          p[j + 1] = floorY + cyc * RISE;
+          p[j + 2] = vent.z + Math.sin(ang) * rad;
+        }
+      }
+      attribute.needsUpdate = true;
     },
   };
 }

@@ -10,7 +10,7 @@ import { boostModels } from './boosts.js';
 import { EFFECTS, RACERS, SHOALS, catchRadius, reward } from './race-rules.js';
 import { createSound } from './sound.js';
 import { createPickupEffects } from './pickup-effects.js';
-import { createAmbience, createWater, createTorches } from './particles.js';
+import { createAmbience, createWater, createTorches, createBubbleVents } from './particles.js';
 import { createUnderwaterPass } from './underwater.js';
 import './style.css';
 
@@ -335,6 +335,7 @@ world.add(beamGroup);
 const ambience = createAmbience(world, MOBILE);
 const water = createWater(world, -WORLD_HALF_HEIGHT + 2.5);
 const torches = createTorches(world, scene, WORLD_RADIUS, -3, 6);
+const bubbleVents = createBubbleVents(world, -WORLD_HALF_HEIGHT);
 
 function setScore(value) {
   score = value;
@@ -449,13 +450,24 @@ function buildMap(key) {
     const radius = rand(minR, maxR);
     return new THREE.Vector3(Math.cos(angle) * radius, -WORLD_HALF_HEIGHT, Math.sin(angle) * radius);
   };
-  const obstacleCount = race?.joined ? 0 : 12;
+  const obstacleCount = race?.joined ? 0 : key === 'crystal' ? 26 : key === 'reef' ? 16 : 14;
   const placements = [];
   for (let i = 0; i < obstacleCount; i++) {
-    let p = randPosition(10, WORLD_RADIUS - 8);
-    if (Math.hypot(p.x - state.position.x, p.z - state.position.z) < 14) {
-      const away = new THREE.Vector3(p.x, 0, p.z).normalize();
-      p.x = away.x * 18; p.z = away.z * 18;
+    let p;
+    if (i % 2 || !placements.length) {
+      p = randPosition(10, WORLD_RADIUS - 8);
+      if (Math.hypot(p.x - state.position.x, p.z - state.position.z) < 14) {
+        const away = new THREE.Vector3(p.x, 0, p.z).normalize();
+        p.x = away.x * 18; p.z = away.z * 18;
+      }
+    } else {
+      // Cluster: every other drop grows next to an existing one, so growths
+      // come in thickets instead of a lonely even sprinkle.
+      const seed = placements[Math.floor(Math.random() * placements.length)].position;
+      p = seed.clone();
+      p.x += rand(-4, 4); p.z += rand(-4, 4); p.y = -WORLD_HALF_HEIGHT;
+      const r = Math.hypot(p.x, p.z);
+      if (r < 10 || r > WORLD_RADIUS - 7) { p.x = seed.x; p.z = seed.z; }
     }
     const placement = { position: p, yaw: rand(0, Math.PI * 2), scale: rand(0.82, 1.22) };
     placements.push(placement);
@@ -519,17 +531,26 @@ function buildMap(key) {
         obstacleMeshes.push({ center: center.clone(), radius: r * .92, verticalRadius: h * .5 });
       }
     };
-    for (const [ringR, segs, hi] of [[14, 5, 9.5], [21, 6, 12]]) {
+    // Each map gets its own architecture: reef stays open coral flats, the
+    // cavern packs tight ridge rings - with stalactites above them, that
+    // reads as tubes of connected caves.
+    const ringPlan = data.dark
+      ? [[13.5, 7, .55, .68, 15, 19], [21.5, 8, .55, .7, 16, 20]]
+      : key === 'reef'
+        ? [[15, 4, .38, .5, 7.5, 10], [22.5, 5, .38, .52, 9, 12]]
+        : [[14, 5, .42, .56, 8.5, 11], [21, 6, .42, .56, 9.5, 12.5]];
+    const finCount = data.dark ? 5 : key === 'reef' ? 2 : 3;
+    for (const [ringR, segs, gLo, gHi, hLo, hHi] of ringPlan) {
       const phase = Math.random() * Math.PI * 2;
       for (let i = 0; i < segs; i++) addRidge(
         phase + (i + rand(-.05, .05)) * Math.PI * 2 / segs,
         ringR + rand(-1.2, 1.2),
-        2 * ringR * Math.sin(rand(.42, .56) * Math.PI / segs),
-        rand(3.4, 4.6), rand(hi * .72, hi), false);
+        2 * ringR * Math.sin(rand(gLo, gHi) * Math.PI / segs),
+        rand(data.dark ? 4.4 : 3.4, data.dark ? 6 : 4.6), rand(hLo, hHi), false);
     }
-    for (let i = 0; i < 3; i++) addRidge(
-      Math.random() * Math.PI * 2, rand(15.5, 18.5),
-      rand(5, 8), rand(3.6, 5), rand(9, 12.5), true);
+    for (let i = 0; i < finCount; i++) addRidge(
+      Math.random() * Math.PI * 2, rand(15.5, 19),
+      rand(5, 8), rand(3.8, 5), rand(data.dark ? 14 : 9, data.dark ? 18 : 12.5), true);
     addInstances(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({
       map: surface(key, 1, 1), roughness: .92, flatShading: true,
       emissive: new THREE.Color(data.floorTint).multiplyScalar(data.dark ? .3 : .1),
@@ -540,6 +561,41 @@ function buildMap(key) {
     addInstances(new THREE.OctahedronGeometry(1, 0), glowMaterial.clone(),
       ridges.filter((_, i) => i % 3 === 1),
       e => ({ position: e.position.clone().add(new THREE.Vector3(0, e.scale.y * .92, 0)), rotation: e.rotation, scale: new THREE.Vector3(.3, .7, .3) }));
+    // Cavern: a stalactite row hangs directly above each ridge line, closing
+    // the corridor overhead so the rings read as tubes of connected caves.
+    if (data.dark) {
+      const stalGeometry = new THREE.ConeGeometry(1, 1, 7);
+      stalGeometry.rotateX(Math.PI);
+      const stalEntries = [];
+      ridges.forEach((e, i) => {
+        if (i % 2) return;
+        const len = rand(4, 7), rad = rand(.55, 1.15);
+        const center = new THREE.Vector3(e.position.x, WORLD_HALF_HEIGHT - relief(e.position.x, e.position.z) * 1.15 - len / 2 + .3, e.position.z);
+        stalEntries.push({ position: center, rotation: rand(0, 6.28), scale: new THREE.Vector3(rad, len, rad) });
+        obstacleMeshes.push({ center: center.clone(), radius: rad * .75, verticalRadius: len * .45 });
+      });
+      addInstances(stalGeometry, new THREE.MeshStandardMaterial({
+        map: surface(key, 1, 1), roughness: .95, flatShading: true,
+        emissive: new THREE.Color(data.floorTint).multiplyScalar(.3),
+      }), stalEntries, entry => entry);
+    }
+    // Reef: seafloor vents breathe spiralling bubble columns.
+    if (key === 'reef') {
+      const ventList = [];
+      for (let i = 0; i < 6; i++) {
+        let p, guard = 0;
+        do {
+          const a = Math.random() * Math.PI * 2, r = rand(11, 33);
+          p = new THREE.Vector3(Math.cos(a) * r, -WORLD_HALF_HEIGHT, Math.sin(a) * r);
+        } while (++guard < 24 && !clearForFruit(p));
+        ventList.push({ x: p.x, z: p.z, r: rand(.5, 1.1) });
+      }
+      bubbleVents.setVents(ventList);
+      addInstances(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({
+        map: surface(key, 1, 1), roughness: .95, flatShading: true,
+        emissive: new THREE.Color(data.floorTint).multiplyScalar(.12),
+      }), ventList, v => ({ position: new THREE.Vector3(v.x, -WORLD_HALF_HEIGHT + .35, v.z), rotation: v.x, scale: new THREE.Vector3(v.r * 1.7, .8, v.r * 1.7) }));
+    } else bubbleVents.setVents([]);
   }
 
   if (race?.joined) {
@@ -571,7 +627,7 @@ function buildMap(key) {
     const geometry = new THREE.OctahedronGeometry(1, 0);
     const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.27, metalness: 0.26, emissive: 0x241c48, emissiveIntensity: data.dark ? 0.6 : 0.28 });
     addInstances(geometry, material, placements, (p, i) => {
-      const size = rand(1.4, 2.1), heightScale = rand(1.15, 1.75), scale = p.scale * size;
+      const size = rand(1.1, 1.9), heightScale = rand(1.35, 2.2), scale = p.scale * size;
       const center = p.position.clone().add(new THREE.Vector3(0, size * heightScale * p.scale, 0));
       obstacleMeshes.push({ center, radius: scale * .98, verticalRadius: size * heightScale * p.scale * .92 });
       return { position: center, rotation: p.yaw, scale: new THREE.Vector3(size * p.scale, size * heightScale * p.scale, size * p.scale), color: new THREE.Color(i % 2 ? 0x9c8cdc : 0x5daab3) };
@@ -593,6 +649,18 @@ function buildMap(key) {
     }
     addInstances(stemGeometry, stemMaterial, stems, entry => ({ ...entry, rotation: entry.yaw }));
     addInstances(crownGeometry, crownMaterial, crowns, entry => ({ ...entry, rotation: entry.yaw }));
+    // Mossy floor rocks give the garden ground clutter the other maps lack.
+    const rocks = [];
+    for (let i = 0; i < 10; i++) {
+      const p = randPosition(9, WORLD_RADIUS - 9), s = rand(.9, 1.7);
+      const center = new THREE.Vector3(p.x, -WORLD_HALF_HEIGHT + s * .5, p.z);
+      rocks.push({ position: center, rotation: rand(0, 6.28), scale: new THREE.Vector3(s * 1.4, s, s * 1.2), color: new THREE.Color(i % 2 ? 0x6d7c60 : 0x8a9578) });
+      obstacleMeshes.push({ center: center.clone(), radius: s * 1.15, verticalRadius: s * .6 });
+    }
+    addInstances(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({
+      map: surface(key, 1, 1), roughness: .95, flatShading: true,
+      emissive: new THREE.Color(data.floorTint).multiplyScalar(.1),
+    }), rocks, entry => entry);
   }
   if (!race?.joined) {
     for (let i = 0; i < 3; i++) spawnFruit(i === 0);
@@ -1111,6 +1179,7 @@ function animate(time) {
   const animating=sparks.tick(moving || gameOver ? dt : 0,canvas.height);
   if (moving || (animating && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
     ambience.update(dt);
+    bubbleVents.update(dt);
     water.update(time / 1000);
     if (waterPass) waterPass.update(time / 1000);
     torches.animate(time / 1000);
