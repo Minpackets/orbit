@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-// Soft round sprite for all point effects, generated once so the build stays
+// Soft round mote sprite for dust/pollen, generated once so the build stays
 // asset-free.
 export const softSprite = (() => {
   const canvas = document.createElement('canvas');
@@ -15,61 +15,109 @@ export const softSprite = (() => {
   return new THREE.CanvasTexture(canvas);
 })();
 
-// Drifting motes give every map weather: bubbles rise on the reef, dust falls
-// in the cavern, pollen hangs in the garden.
+// A bubble is a rim, not a dot: hollow centre, bright edge (total internal
+// reflection) and a small highlight glint.
+export const bubbleSprite = (() => {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const ring = ctx.createRadialGradient(64, 64, 30, 64, 64, 62);
+  ring.addColorStop(0, 'rgba(255,255,255,0)');
+  ring.addColorStop(0.72, 'rgba(210,245,255,0.06)');
+  ring.addColorStop(0.9, 'rgba(240,254,255,0.9)');
+  ring.addColorStop(0.98, 'rgba(255,255,255,0.3)');
+  ring.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = ring;
+  ctx.beginPath(); ctx.arc(64, 64, 62, 0, 7); ctx.fill();
+  const glint = ctx.createRadialGradient(44, 36, 0, 44, 36, 13);
+  glint.addColorStop(0, 'rgba(255,255,255,0.95)');
+  glint.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = glint;
+  ctx.beginPath(); ctx.arc(44, 36, 13, 0, 7); ctx.fill();
+  return new THREE.CanvasTexture(canvas);
+})();
+
+// Drifting weather per map. The reef renders in three size layers - crisp
+// far bubbles, mid, and big translucent near ghosts - so it has depth.
 const AMBIENCE = {
-  reef:    { color: 0xc3f8ff, rise: 1.15, drift: 0.55, size: 0.62, opacity: 0.62 },
-  crystal: { color: 0xbcaef2, rise: -0.16, drift: 0.18, size: 0.2,  opacity: 0.4 },
-  garden:  { color: 0xffe9a8, rise: 0.24, drift: 0.4,  size: 0.3,  opacity: 0.55 },
+  reef: { rise: 1.15, drift: 0.55, layers: [
+    { sprite: bubbleSprite, color: 0xbfeeff, size: 0.36, opacity: 0.55, share: 0.45 },
+    { sprite: bubbleSprite, color: 0xd8f6ff, size: 0.7, opacity: 0.42, share: 0.35 },
+    { sprite: bubbleSprite, color: 0xeafcff, size: 1.15, opacity: 0.16, share: 0.2 },
+  ] },
+  crystal: { rise: -0.16, drift: 0.18, layers: [
+    { sprite: softSprite, color: 0xbcaef2, size: 0.2, opacity: 0.4, share: 1 },
+  ] },
+  garden: { rise: 0.24, drift: 0.4, layers: [
+    { sprite: softSprite, color: 0xffe9a8, size: 0.3, opacity: 0.55, share: 0.7 },
+    { sprite: softSprite, color: 0xfff3cf, size: 0.16, opacity: 0.5, share: 0.3 },
+  ] },
 };
 
 export function createAmbience(world, mobile) {
-  const COUNT = mobile ? 260 : 520;
-  const positions = new Float32Array(COUNT * 3);
-  const seeds = new Float32Array(COUNT);
-  for (let i = 0; i < COUNT; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const radius = Math.sqrt(Math.random()) * 37;
-    positions[i * 3] = Math.cos(angle) * radius;
-    positions[i * 3 + 1] = Math.random() * 26 - 13;
-    positions[i * 3 + 2] = Math.sin(angle) * radius;
-    seeds[i] = Math.random() * Math.PI * 2;
-  }
-  const geometry = new THREE.BufferGeometry();
-  const attribute = new THREE.BufferAttribute(positions, 3);
-  attribute.setUsage(THREE.DynamicDrawUsage);
-  geometry.setAttribute('position', attribute);
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 60);
-  const material = new THREE.PointsMaterial({
-    map: softSprite, transparent: true, depthWrite: false,
-    blending: THREE.AdditiveBlending, size: 0.32, sizeAttenuation: true,
-  });
-  const points = new THREE.Points(geometry, material);
-  points.frustumCulled = false;
-  world.add(points);
+  const TOTAL = mobile ? 260 : 520;
   let cfg = AMBIENCE.reef;
   let time = 0;
+  const clouds = [0, 1, 2].map(() => {
+    const positions = new Float32Array(TOTAL * 3);
+    const seeds = new Float32Array(TOTAL);
+    for (let i = 0; i < TOTAL; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const radius = Math.sqrt(Math.random()) * 37;
+      positions[i * 3] = Math.cos(angle) * radius;
+      positions[i * 3 + 1] = Math.random() * 26 - 13;
+      positions[i * 3 + 2] = Math.sin(angle) * radius;
+      seeds[i] = Math.random() * Math.PI * 2;
+    }
+    const geometry = new THREE.BufferGeometry();
+    const attribute = new THREE.BufferAttribute(positions, 3);
+    attribute.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('position', attribute);
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 60);
+    const material = new THREE.PointsMaterial({
+      transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending, sizeAttenuation: true,
+    });
+    const points = new THREE.Points(geometry, material);
+    points.frustumCulled = false;
+    world.add(points);
+    return { points, material, attribute, seeds, count: TOTAL };
+  });
   return {
     setMap(key) {
       cfg = AMBIENCE[key] || AMBIENCE.reef;
-      material.color.setHex(cfg.color);
-      material.size = cfg.size;
-      material.opacity = cfg.opacity;
+      clouds.forEach((cloud, i) => {
+        const layer = cfg.layers[i];
+        cloud.points.visible = !!layer;
+        if (!layer) return;
+        cloud.material.map = layer.sprite;
+        cloud.material.needsUpdate = true; // null->texture map swap recompiles
+        cloud.material.color.setHex(layer.color);
+        cloud.material.size = layer.size;
+        cloud.material.opacity = layer.opacity;
+        cloud.count = Math.max(1, Math.round(layer.share * TOTAL));
+        const p = cloud.attribute.array;
+        for (let n = cloud.count; n < TOTAL; n++) p[n * 3 + 1] = 1e4;
+        cloud.attribute.needsUpdate = true;
+      });
     },
     update(dt) {
       time += Math.min(dt, 0.1);
-      const p = attribute.array;
-      for (let i = 0; i < COUNT; i++) {
-        const j = i * 3;
-        p[j] += Math.sin(time * 0.7 + seeds[i]) * cfg.drift * dt;
-        p[j + 1] += cfg.rise * dt * (0.75 + 0.5 * Math.sin(seeds[i] * 3 + time));
-        p[j + 2] += Math.cos(time * 0.55 + seeds[i] * 1.7) * cfg.drift * dt;
-        if (p[j + 1] > 13.4) p[j + 1] = -13.4;
-        else if (p[j + 1] < -13.4) p[j + 1] = 13.4;
-        const d2 = p[j] * p[j] + p[j + 2] * p[j + 2];
-        if (d2 > 37 * 37) { const k = 37 / Math.sqrt(d2); p[j] *= k; p[j + 2] *= k; }
+      for (const cloud of clouds) {
+        if (!cloud.points.visible) continue;
+        const p = cloud.attribute.array;
+        for (let i = 0; i < cloud.count; i++) {
+          const s = cloud.seeds[i], j = i * 3;
+          p[j] += Math.sin(time * 0.7 + s) * cfg.drift * dt;
+          p[j + 1] += cfg.rise * dt * (0.75 + 0.5 * Math.sin(s * 3 + time));
+          p[j + 2] += Math.cos(time * 0.55 + s * 1.7) * cfg.drift * dt;
+          if (p[j + 1] > 13.4) p[j + 1] = -13.4;
+          else if (p[j + 1] < -13.4) p[j + 1] = 13.4;
+          const d2 = p[j] * p[j] + p[j + 2] * p[j + 2];
+          if (d2 > 37 * 37) { const k = 37 / Math.sqrt(d2); p[j] *= k; p[j + 2] *= k; }
+        }
+        cloud.attribute.needsUpdate = true;
       }
-      attribute.needsUpdate = true;
     },
   };
 }
@@ -125,7 +173,7 @@ export function createBreath(world) {
   geometry.setAttribute('position', attribute);
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 130);
   const points = new THREE.Points(geometry, new THREE.PointsMaterial({
-    map: softSprite, color: 0xd8f6ff, size: .26, transparent: true, opacity: .75,
+    map: bubbleSprite, color: 0xd8f6ff, size: .3, transparent: true, opacity: .8,
     depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
   }));
   points.frustumCulled = false;
@@ -167,7 +215,8 @@ export function createBreath(world) {
 }
 
 // Warm flame + light pair for torch-lit maps.
-export function createTorches(world, scene, radius, y, count) {  const flameMaterial = new THREE.MeshBasicMaterial({
+export function createTorches(world, scene, radius, y, count) {
+  const flameMaterial = new THREE.MeshBasicMaterial({
     color: 0xffb060, transparent: true, opacity: 0.82, depthWrite: false,
     blending: THREE.AdditiveBlending, toneMapped: false,
   });
@@ -227,7 +276,7 @@ export function createBubbleVents(world, floorY) {
   geometry.setAttribute('position', attribute);
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 90);
   const material = new THREE.PointsMaterial({
-    map: softSprite, color: 0xcdf7ff, size: 0.42, transparent: true, opacity: 0.6,
+    map: bubbleSprite, color: 0xcdf7ff, size: 0.34, transparent: true, opacity: 0.65,
     depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
   });
   const points = new THREE.Points(geometry, material);
