@@ -1184,7 +1184,7 @@ function animate(time) {
     drawHarvestMarkers(inPlay && !race?.joined ? fruitMeshes : [], dark ? null : markedFruit,
       clamp((chainExpires-runTime)/chainWindow, 0, 1), dark ? flashlightReveals : undefined);
     habitat.update(time/1000,camera.position);
-    ambience.update(dt,dark ? flashlight.origin : state.position,state.direction);
+    ambience.update(dt,dark ? flashlight.origin : state.position,state.direction,flashlight.glowOrigin);
     schools.update(dt,state.position);
     bubbleVents.update(dt);
     breath.update(dt, breathOrigin.copy(state.position).addScaledVector(state.direction, .7), inPlay && !race?.joined);

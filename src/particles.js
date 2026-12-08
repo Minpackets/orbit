@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { caveLightShape } from './cave-flashlight.js';
 
 // Soft round mote sprite for dust/pollen, generated once so the build stays
 // asset-free.
@@ -57,6 +58,7 @@ const AMBIENCE = {
 export function createAmbience(world, mobile) {
   const TOTAL = mobile ? 260 : 520;
   const eye={value:new THREE.Vector3()}, heading={value:new THREE.Vector3()}, cavern={value:0};
+  const glow={value:new THREE.Vector3()};
   // Sunlit petals tumble separately from the pollen and are batched together.
   const petalMesh=new THREE.InstancedMesh(new THREE.SphereGeometry(1,6,3),
     new THREE.MeshBasicMaterial({color:0xffc5b2}),mobile?24:48);
@@ -87,11 +89,14 @@ export function createAmbience(world, mobile) {
     });
     material.onBeforeCompile=shader=>{
       shader.uniforms.torchEye=eye;shader.uniforms.torchDirection=heading;shader.uniforms.caveMode=cavern;
-      shader.vertexShader='varying float moteLight;uniform vec3 torchEye,torchDirection;uniform float caveMode;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+      shader.uniforms.glowOrigin=glow;
+      shader.vertexShader='varying float moteLight;uniform vec3 torchEye,torchDirection,glowOrigin;uniform float caveMode;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
         vec3 ray=position-torchEye;
         float d=max(.01,length(ray));
-        float lit=smoothstep(.918,.975,dot(ray/d,torchDirection))*(1.-smoothstep(9.,24.,d));
-        moteLight=mix(1.,lit,caveMode);`);
+        float lit=smoothstep(${caveLightShape.outer.toFixed(6)},${caveLightShape.inner.toFixed(6)},dot(ray/d,torchDirection))
+          *(1.-smoothstep(9.,24.,d));
+        float nearby=.32*(1.-smoothstep(1.,${caveLightShape.glowRange.toFixed(1)},distance(position,glowOrigin)));
+        moteLight=mix(1.,max(lit,nearby),caveMode);`);
       shader.fragmentShader='varying float moteLight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', 'diffuseColor.a*=moteLight;\n#include <opaque_fragment>');
     };
     const points = new THREE.Points(geometry, material);
@@ -116,8 +121,8 @@ export function createAmbience(world, mobile) {
         cloud.points.geometry.setDrawRange(0,cloud.count);
       });
     },
-    update(dt,origin,direction) {
-      eye.value.copy(origin);heading.value.copy(direction);
+    update(dt,origin,direction,glowOrigin) {
+      eye.value.copy(origin);heading.value.copy(direction);glow.value.copy(glowOrigin);
       if(petalMesh.visible){
         for(let i=0;i<petalMesh.count;i++){
           const phase=i*2.39996, radius=6+(i*7.31)%28;

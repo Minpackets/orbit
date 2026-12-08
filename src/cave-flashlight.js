@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 
-const angle = .43;
+const angle = .59;
 const range = 28;
 const penumbra = .44;
 const outer = Math.cos(angle);
 const inner = Math.cos(angle * (1 - penumbra));
+const glowRange = 5.8;
+
+export const caveLightShape = { outer, inner, glowRange };
 
 // A grayscale projector mask shapes the hotspot and the spill around it.
 function lensTexture() {
@@ -37,19 +40,25 @@ export function createCaveFlashlight(scene, renderer, mobile) {
   light.shadow.bias = -.00013;
   light.shadow.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  scene.add(light,light.target);
+  // A short-radius fill lights the snake and nearby rock as the player turns.
+  const glow = new THREE.PointLight(0xb8dcff, 13, glowRange, 2);
+  glow.name = 'Cave snake glow';
+  scene.add(light,light.target,glow);
 
   const heading = new THREE.Vector3(0,0,-1);
   const delta = new THREE.Vector3();
   return {
     origin: light.position,
+    glowOrigin: glow.position,
     setActive(active) {
-      light.visible = active;
+      light.visible = glow.visible = active;
       renderer.shadowMap.enabled = active;
       light.shadow.needsUpdate = active;
     },
     aim(position,direction) {
       heading.copy(direction);
+      glow.position.copy(position).addScaledVector(heading,-.92);
+      glow.position.y += .85;
       light.position.copy(position).addScaledVector(heading,.86);
       light.position.y += .42;
       light.target.position.copy(light.position).addScaledVector(heading,range);
