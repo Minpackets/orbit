@@ -11,6 +11,7 @@ import { EFFECTS, RACERS, SHOALS, catchRadius, reward } from './race-rules.js';
 import { createSound } from './sound.js';
 import { createPickupEffects } from './pickup-effects.js';
 import { createAmbience, createWater, createTorches } from './particles.js';
+import { createUnderwaterPass } from './underwater.js';
 import './style.css';
 
 // World state and map definitions are independent of the renderer so a remote
@@ -48,11 +49,14 @@ scene.fog = new THREE.FogExp2(MAPS.reef.fog, 0.009);
 // Desktop-grade finish: MSAA HDR target plus restrained bloom so emissive
 // fixtures and pickup sparks read like real lights. Mobile keeps the direct path.
 let composer = null;
+let waterPass = null;
 if (!MOBILE) {
   const hdrTarget = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
   composer = new EffectComposer(renderer, hdrTarget);
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.3, 0.6, 0.8));
+  waterPass = createUnderwaterPass();
+  composer.addPass(waterPass.pass);
   composer.addPass(new OutputPass());
 }
 
@@ -383,6 +387,7 @@ function buildMap(key) {
   torches.setActive(!!data.dark);
   ambience.setMap(key);
   water.mesh.visible = !data.dark && key === 'reef';
+  if (waterPass) waterPass.setActive(key === 'reef');
   // In the dark map the fruit has to find itself: give the produce an
   // emissive lift so silhouettes read against the black cavern.
   for (const model of produce) for (const part of model.children) {
@@ -1058,6 +1063,7 @@ function animate(time) {
   if (moving || (animating && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
     ambience.update(dt);
     water.update(time / 1000);
+    if (waterPass) waterPass.update(time / 1000);
     torches.animate(time / 1000);
     if (MAPS[currentMap].dark) {
       const flick = 0.86 + 0.09 * Math.sin(time * 0.011) + 0.06 * Math.sin(time * 0.037 + 2);
