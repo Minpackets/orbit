@@ -443,48 +443,53 @@ function buildMap(key) {
     map: surface(key, 1, 1), roughness:.9, flatShading:true
   }), rim, entry => entry);
 
-  // Lane architecture: two arc rings with open gaps plus a few radial fins,
-  // so runs thread through rooms and corridors instead of one empty bowl.
-  // Skipped in races, which the server simulates without these walls.
+  // Cave architecture: organic ridge lines of rock lobes that carve the arena
+  // into chambers and tunnels - the same boulder language as the rim outcrops,
+  // no flat walls. Rerolled every run. Skipped in races (server sim has none).
   if (!race?.joined) {
-    const wallEntries = [];
-    const addWall = (a, radius, length, thick, high, radial) => {
+    const ridges = [];
+    const addRidge = (a, radius, length, thick, high, radial) => {
       const dir = radial
         ? new THREE.Vector3(Math.cos(a), 0, Math.sin(a))
         : new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
-      const center = new THREE.Vector3(Math.cos(a) * radius, -WORLD_HALF_HEIGHT + high / 2, Math.sin(a) * radius);
-      // Solid as a chain of overlapping cylinders along the run.
-      const steps = Math.max(1, Math.round(length / 2));
-      for (let s = 0; s <= steps; s++) obstacleMeshes.push({
-        center: center.clone().addScaledVector(dir, (s / steps - .5) * length),
-        radius: thick * .5, verticalRadius: high / 2,
-      });
-      wallEntries.push({
-        position: center, rotation: radial ? -a : a - Math.PI / 2,
-        scale: new THREE.Vector3(length, high, thick),
-        color: new THREE.Color().setScalar(.72 + .26 * Math.abs(Math.sin(a * 3.1 + radius))),
-      });
+      const base = new THREE.Vector3(Math.cos(a) * radius, 0, Math.sin(a) * radius);
+      const lobes = Math.max(3, Math.round(length / 2.4));
+      for (let s = 0; s < lobes; s++) {
+        const t = s / (lobes - 1);
+        const bulge = Math.sin(t * Math.PI);                     // tallest mid-ridge
+        const r = thick * rand(.55, .8) * (.75 + .45 * bulge);
+        const h = high * (.55 + .6 * bulge) * rand(.85, 1.1);
+        const center = base.clone().addScaledVector(dir, (t - .5) * length);
+        center.y = -WORLD_HALF_HEIGHT + h * .34;                 // sink the lobe into the floor
+        ridges.push({
+          position: center, rotation: Math.random() * Math.PI * 2,
+          scale: new THREE.Vector3(r * rand(1, 1.25), h * .55, r * rand(1, 1.25)),
+          color: new THREE.Color().setScalar(.62 + .3 * Math.abs(Math.sin(center.x * 1.7 + center.z))),
+        });
+        obstacleMeshes.push({ center: center.clone(), radius: r * .92, verticalRadius: h * .5 });
+      }
     };
-    for (const [ringR, segs, lo, hi] of [[13.5, 5, 7.5, 10.5], [21, 6, 10, 13.5]]) {
+    for (const [ringR, segs, hi] of [[14, 5, 9.5], [21, 6, 12]]) {
       const phase = Math.random() * Math.PI * 2;
-      for (let i = 0; i < segs; i++) addWall(
+      for (let i = 0; i < segs; i++) addRidge(
         phase + (i + rand(-.05, .05)) * Math.PI * 2 / segs,
-        ringR + rand(-1, 1),
-        2 * ringR * Math.sin(rand(.44, .58) * Math.PI / segs),
-        rand(1.7, 2.4), rand(lo, hi), false);
+        ringR + rand(-1.2, 1.2),
+        2 * ringR * Math.sin(rand(.42, .56) * Math.PI / segs),
+        rand(3.4, 4.6), rand(hi * .72, hi), false);
     }
-    for (let i = 0; i < 3; i++) addWall(
+    for (let i = 0; i < 3; i++) addRidge(
       Math.random() * Math.PI * 2, rand(15.5, 18.5),
-      rand(4.5, 7), rand(1.8, 2.3), rand(11, 14), true);
-    addInstances(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({
-      map: surface(key, 4, 3), roughness: .75,
-      // Faint self-light so wall faces read even when angled away from the key.
-      emissive: new THREE.Color(data.floorTint).multiplyScalar(data.dark ? .26 : .14),
-    }), wallEntries, entry => entry);
-    // Glowing coping: lanes read from a distance and light up in the dark map.
-    // Clone the shared glow material because per-map instances dispose theirs.
-    addInstances(new THREE.BoxGeometry(1, .22, 1), glowMaterial.clone(), wallEntries,
-      w => ({ position: w.position.clone().setY(w.position.y + w.scale.y / 2 + .12), rotation: w.rotation, scale: new THREE.Vector3(w.scale.x, 1, w.scale.z * .5) }));
+      rand(5, 8), rand(3.6, 5), rand(9, 12.5), true);
+    addInstances(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({
+      map: surface(key, 1, 1), roughness: .92, flatShading: true,
+      emissive: new THREE.Color(data.floorTint).multiplyScalar(data.dark ? .3 : .1),
+    }), ridges, entry => entry);
+    // Glowing crystal veins on selected lobes: lane markers that also make the
+    // ridges legible inside the dark cavern's light pool. Cloned material
+    // because per-map instances dispose theirs.
+    addInstances(new THREE.OctahedronGeometry(1, 0), glowMaterial.clone(),
+      ridges.filter((_, i) => i % 3 === 1),
+      e => ({ position: e.position.clone().add(new THREE.Vector3(0, e.scale.y * .92, 0)), rotation: e.rotation, scale: new THREE.Vector3(.3, .7, .3) }));
   }
 
   if (race?.joined) {
@@ -518,7 +523,7 @@ function buildMap(key) {
     addInstances(geometry, material, placements, (p, i) => {
       const size = rand(1.4, 2.1), heightScale = rand(1.15, 1.75), scale = p.scale * size;
       const center = p.position.clone().add(new THREE.Vector3(0, size * heightScale * p.scale, 0));
-      obstacleMeshes.push({ center, radius: scale * 1.15, verticalRadius: size * heightScale * p.scale });
+      obstacleMeshes.push({ center, radius: scale * .98, verticalRadius: size * heightScale * p.scale * .92 });
       return { position: center, rotation: p.yaw, scale: new THREE.Vector3(size * p.scale, size * heightScale * p.scale, size * p.scale), color: new THREE.Color(i % 2 ? 0x9c8cdc : 0x5daab3) };
     });
   } else {
@@ -533,7 +538,8 @@ function buildMap(key) {
       const crownPos = p.position.clone().add(new THREE.Vector3(0, height - 0.45, 0));
       stems.push({ position: trunkPos, yaw: p.yaw, scale: new THREE.Vector3(p.scale, height, p.scale), color: new THREE.Color(i % 2 ? 0x66866d : 0x806d55) });
       crowns.push({ position: crownPos, yaw: p.yaw, scale: crownSize * p.scale, color: new THREE.Color(i % 2 ? 0x83af80 : 0xb7bf81) });
-      obstacleMeshes.push({ center: p.position.clone().add(new THREE.Vector3(0, height * 0.69, 0)), radius: crownSize * p.scale, verticalRadius: height * 0.52 });
+      obstacleMeshes.push({ center: p.position.clone().add(new THREE.Vector3(0, height * .5, 0)), radius: .38 * p.scale, verticalRadius: height * .5 });
+      obstacleMeshes.push({ center: crownPos.clone(), radius: crownSize * p.scale * .95, verticalRadius: crownSize * p.scale * .9 });
     }
     addInstances(stemGeometry, stemMaterial, stems, entry => ({ ...entry, rotation: entry.yaw }));
     addInstances(crownGeometry, crownMaterial, crowns, entry => ({ ...entry, rotation: entry.yaw }));
@@ -681,6 +687,15 @@ function addPatrol(target) {
   const anchor = target.position.clone();
   // Patrol alongside the pickup, leaving a clear approach from the opposite side.
   anchor.x += anchor.x > 0 ? -4 : 4;
+  // Never seat a chomper inside ridge rock - it would read as an invisible hazard.
+  for (const o of obstacleMeshes) {
+    const dx = anchor.x - o.center.x, dz = anchor.z - o.center.z;
+    const d = Math.hypot(dx, dz), clear = o.radius + 2.2;
+    if (d < clear && Math.abs(anchor.y - o.center.y) < o.verticalRadius + 2) {
+      const k = clear / (d || .001);
+      anchor.x = o.center.x + dx * k; anchor.z = o.center.z + dz * k;
+    }
+  }
   mine.userData.anchor = anchor;
   mine.userData.start = runTime;
   mine.userData.t = Math.random() * Math.PI * 2;
@@ -940,8 +955,10 @@ function updateSnake(dt, elapsed) {
   const outsideArena = Math.hypot(state.position.x, state.position.z) > WORLD_RADIUS - 1.6 || Math.abs(state.position.y) > WORLD_HALF_HEIGHT - 1.4;
   updateBearing(dt);
   const hitObstacle = obstacleMeshes.some(o => {
-    return Math.hypot(o.center.x - state.position.x, o.center.z - state.position.z) < o.radius + 0.3
-      && Math.abs(o.center.y - state.position.y) < o.verticalRadius + 0.35;
+    // Kill only when the head sphere (radius ~0.45) actually overlaps: the
+    // obstacle radii now describe the visible surface, this is the head.
+    return Math.hypot(o.center.x - state.position.x, o.center.z - state.position.z) < o.radius + 0.42
+      && Math.abs(o.center.y - state.position.y) < o.verticalRadius + 0.42;
   });
   if (outsideArena) endRun('Arena boundary');
   else if (hitObstacle) endRun('Terrain collision');
