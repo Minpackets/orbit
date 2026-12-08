@@ -3,36 +3,42 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const GOLDEN_ANGLE = 2.399963;
 
-function grassClump(count) {
+function grassClump(count, folded) {
   const positions = [], colors = [], indices = [];
   const root = new THREE.Color(0x275321), middle = new THREE.Color(0x559733);
   const tip = new THREE.Color(0x9cb951), color = new THREE.Color();
+  const sides = folded ? [-1,0,1] : [-1,1];
+  const rows = folded ? [0,.5,1] : [0,.68];
+  const stride = sides.length;
   for (let blade=0;blade<count;blade++) {
-    const angle = blade*GOLDEN_ANGLE;
+    const angle = blade*GOLDEN_ANGLE + (folded ? 1.17 : 0);
     const radius = .58*Math.sqrt((blade+.5)/count);
     const x = radius*Math.cos(angle), z = radius*Math.sin(angle);
-    const height = .20+.49*Math.sin(blade*1.61+.8)**2;
+    const tall = Math.sin(blade*1.61+.8)**2;
+    const height = folded ? .19+.34*tall : .24+.45*tall;
     const lateral = .034+.027*Math.cos(blade*2.17)**2;
     const dx = Math.cos(angle+.6), dz = Math.sin(angle+.6);
     const bend = .12+.29*radius;
     const base = positions.length/3;
-    for (let r=0;r<3;r++) {
-      const u = r*.5;
-      for (const side of [-1,0,1]) {
+    for (const [row,u] of rows.entries()) {
+      for (const side of sides) {
         const edge = lateral*side*(1-u*.54);
-        positions.push(x+dx*bend*u*u-dz*edge, height*u+(side===0?.024*u:0), z+dz*bend*u*u+dx*edge);
-        color.copy(root).lerp(middle,u).lerp(tip,u*.46).multiplyScalar(.80+.24*Math.abs(Math.sin(blade*3.18))+(side===0?.09:0));
+        positions.push(x+dx*bend*u*u-dz*edge,height*u+(side===0?.024*u:0),z+dz*bend*u*u+dx*edge);
+        color.copy(root).lerp(middle,u).lerp(tip,u*.46)
+          .multiplyScalar(.80+.24*Math.abs(Math.sin(blade*3.18))+(side===0?.09:0));
         colors.push(color.r,color.g,color.b);
       }
-      if (r===2) continue;
-      const i=base+r*3;
-      indices.push(i,i+1,i+3,i+1,i+4,i+3,i+1,i+2,i+4,i+2,i+5,i+4);
+      if (row===0) continue;
+      const previous = base+(row-1)*stride;
+      for(let i=previous;i<previous+stride-1;i++) {
+        indices.push(i,i+1,i+stride,i+1,i+stride+1,i+stride);
+      }
     }
     const end = positions.length/3;
     positions.push(x+dx*bend*1.8,height*1.29,z+dz*bend*1.8);
     color.copy(tip).multiplyScalar(.88+.15*Math.sin(blade*2)**2);
     colors.push(color.r,color.g,color.b);
-    indices.push(base+6,base+7,end,base+7,base+8,end);
+    for (let i=end-stride;i<end-1;i++) indices.push(i,i+1,end);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
@@ -42,10 +48,42 @@ function grassClump(count) {
   return geometry;
 }
 
-// Keep detail geometry in the foreground. The grass texture covers the
-// full floor and the blade silhouettes taper out smoothly into it.
+function grassMaterial(clock, blendRange) {
+  const material = new THREE.MeshLambertMaterial({ vertexColors:true, side:THREE.DoubleSide });
+  material.onBeforeCompile = shader => {
+    shader.uniforms.meadowTime = clock;
+    if (blendRange) shader.uniforms.grassBlend = {value:blendRange};
+    const blend = blendRange ? `
+      float localDistance = distance(cameraPosition,root);
+      float drift = 2.4*sin(dot(root.xz,vec2(1.76,2.57)));
+      float fade = 1. - smoothstep(grassBlend.x,grassBlend.y,localDistance+drift);
+      transformed.y = mix(-.12,transformed.y,fade);
+    ` : '';
+    shader.vertexShader = 'uniform float meadowTime; uniform vec2 grassBlend;\n'
+      + shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        vec3 root = instanceMatrix[3].xyz;
+        float gust = sin(meadowTime*1.64+dot(root.xz,vec2(.46,.39))) +
+                     .38*sin(meadowTime*2.71-root.z*.68);
+        transformed.x += gust * .22 * position.y * position.y;
+        ${blend}
+      `).replace('#include <color_vertex>',`
+        #include <color_vertex>
+        vec3 bed = instanceMatrix[3].xyz;
+        float shade = sin(bed.x*.21+bed.z*.29)*cos(bed.x*.15-bed.z*.38);
+        vColor *= .92+.21*shade;
+      `);
+  };
+  material.customProgramCacheKey = () => blendRange ? 'meadow-detail' : 'meadow-grass';
+  return material;
+}
+
+// Keep a cheap layer of real blades across the whole lawn. Shorter folded
+// blades add density nearby and blend away independently across a wide band.
 export function createMeadowGrass(radius, heightAt, clock, mobile) {
-  const range = mobile ? 18 : 24;
+  const blendRange = new THREE.Vector2(mobile ? 9 : 12, mobile ? 26 : 33);
+  const rebuildDistance = 1.45;
+  const detailDistance = blendRange.y+2.4+rebuildDistance;
   const spacing = mobile ? 1.4 : 1.12;
   const sites = [];
   const dummy = new THREE.Object3D();
@@ -56,54 +94,44 @@ export function createMeadowGrass(radius, heightAt, clock, mobile) {
     const x = col*spacing+offset+Math.sin(seed)*spacing*.28;
     const z = row*spacing+Math.cos(seed*1.89)*spacing*.28;
     if (Math.hypot(x,z)>radius-.42) continue;
-    const height = heightAt(x,z);
-    dummy.position.set(x,height-.044,z);
+    const y = heightAt(x,z)-.044;
+    dummy.position.set(x,y,z);
     dummy.rotation.y = seed;
     const width = .91+.36*Math.sin(seed*2.2)**2;
     dummy.scale.set(width,.57+.63*Math.sin(seed*.81)**2,width);
     dummy.updateMatrix();
-    sites.push({x,y:height,z,matrix:dummy.matrix.clone()});
+    sites.push({x,y,z,matrix:dummy.matrix.clone()});
   }
-  const material = new THREE.MeshLambertMaterial({ vertexColors:true, side:THREE.DoubleSide });
-  material.onBeforeCompile = shader => {
-    shader.uniforms.meadowTime = clock;
-    shader.uniforms.bladeRange = {value:range};
-    shader.vertexShader = 'uniform float meadowTime, bladeRange;\n'
-      + shader.vertexShader.replace('#include <begin_vertex>',`
-        #include <begin_vertex>
-        vec3 root = instanceMatrix[3].xyz;
-        float localDistance = distance(cameraPosition,root);
-        float fade = 1. - smoothstep(bladeRange-4.5,bladeRange-.4,localDistance);
-        float gust = sin(meadowTime*1.64+dot(root.xz,vec2(.46,.39))) +
-                     .38*sin(meadowTime*2.71-root.z*.68);
-        transformed.x += gust * .22 * position.y * position.y;
-        transformed.y = mix(-.12,transformed.y,fade);
-      `).replace('#include <color_vertex>',`
-        #include <color_vertex>
-        vec3 bed = instanceMatrix[3].xyz;
-        float shade = sin(bed.x*.21+bed.z*.29)*cos(bed.x*.15-bed.z*.38);
-        vColor *= .92+.21*shade;
-      `);
-  };
-  const mesh = new THREE.InstancedMesh(grassClump(mobile?10:14),material,sites.length);
-  mesh.name = 'Meadow grass';
-  mesh.frustumCulled = false;
-  mesh.count = 0;
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const lawn = new THREE.InstancedMesh(grassClump(mobile?6:7,false),grassMaterial(clock),sites.length);
+  lawn.name = 'Meadow grass';
+  sites.forEach(({matrix},index)=>lawn.setMatrixAt(index,matrix));
+  lawn.computeBoundingSphere();
+  lawn.boundingSphere.radius += .5; // Allow for the wind moving the blade tips.
+
+  const detail = new THREE.InstancedMesh(
+    grassClump(mobile?4:6,true),grassMaterial(clock,blendRange),sites.length,
+  );
+  detail.name = 'Meadow grass detail';
+  detail.frustumCulled = false;
+  detail.count = 0;
+  detail.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const mesh = new THREE.Group();
+  mesh.add(lawn,detail);
+
   const previous = new THREE.Vector3(Infinity,0,0);
   function update(cameraPosition) {
-    if (previous.distanceToSquared(cameraPosition)<1.45**2) return;
+    if (previous.distanceToSquared(cameraPosition)<rebuildDistance**2) return;
     previous.copy(cameraPosition);
     let count = 0;
     for (const {x,y,z,matrix} of sites) {
-      if ((x-previous.x)**2+(y-previous.y)**2+(z-previous.z)**2>(range+1.6)**2) continue;
-      mesh.setMatrixAt(count++,matrix);
+      if ((x-previous.x)**2+(y-previous.y)**2+(z-previous.z)**2>detailDistance**2) continue;
+      detail.setMatrixAt(count++,matrix);
     }
-    mesh.count = count;
+    detail.count = count;
     if (!count) return;
-    mesh.instanceMatrix.clearUpdateRanges();
-    mesh.instanceMatrix.addUpdateRange(0,count*16);
-    mesh.instanceMatrix.needsUpdate = true;
+    detail.instanceMatrix.clearUpdateRanges();
+    detail.instanceMatrix.addUpdateRange(0,count*16);
+    detail.instanceMatrix.needsUpdate = true;
   }
   return {mesh,update};
 }

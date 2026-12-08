@@ -257,6 +257,7 @@ export function createHabitat(scene, world, surface, mobile) {
     if (current) {
       world.remove(current);
       current.traverse((o) => {
+        if (o.isInstancedMesh) o.dispose();
         o.geometry?.dispose();
         o.material?.dispose();
       });
