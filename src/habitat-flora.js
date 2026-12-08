@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { floorY } from "./habitat.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 // A gradient along each rock's height bakes contact shade into the lower ledges.
@@ -145,7 +146,7 @@ function sprig() {
   return result;
 }
 
-function flowers() {
+function flowers(withStem = false) {
   const parts = [];
   // An open poppy has a shallow bowl of overlapping petals and a visible centre.
   for (let i = 0; i < 5; i++) {
@@ -170,6 +171,14 @@ function flowers() {
   for (let i = 0; i < centre.attributes.position.count; i++) colors.push(.42, .21, .04);
   centre.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   parts.push(centre);
+  if (withStem) {
+    const stalk = new THREE.CylinderGeometry(.018,.025,.34,5).translate(0,-.17,0);
+    const colors = new Float32Array(stalk.attributes.position.count*3);
+    const green = new THREE.Color(0xa5db75);
+    for (let i=0;i<colors.length;i+=3) green.toArray(colors,i);
+    stalk.setAttribute("color",new THREE.BufferAttribute(colors,3));
+    parts.push(stalk);
+  }
   const merged = mergeGeometries(parts);
   parts.forEach(g => g.dispose());
   return merged;
@@ -283,11 +292,83 @@ function fan() {
   return texture;
 }
 
-export function scatterHabitat(key, beds, add, clock) {
-  if (!beds.length) return;
+function floorPatch(key) {
+  const positions = [], colors = [];
+  const deep = new THREE.Color(key === "garden" ? 0x34532c : 0x254c40);
+  const tip = new THREE.Color(key === "garden" ? 0xb6bf58 : 0x71b186);
+  const shade = new THREE.Color();
+  for (let i = 0; i < 28; i++) {
+    const angle = i * 2.39996, radius = Math.sqrt(i / 28);
+    const x = radius * Math.cos(angle), z = radius * Math.sin(angle);
+    const height = .15 + .53 * Math.sin(i * 2.17)**2;
+    const dx = Math.cos(angle + .8), dz = Math.sin(angle + .8);
+    const width = .04 + .04 * Math.cos(i)**2;
+    const root = [x, -.04, z], left = [x-dz*width+dx*.09, height*.48, z+dx*width+dz*.09];
+    const right = [x+dz*width+dx*.09, height*.48, z-dx*width+dz*.09];
+    const middle = [x+dx*.14, height*.49, z+dz*.14];
+    const top = [x+dx*.28,height,z+dz*.28];
+    for (const [v, value] of [[root,0],[left,.37],[middle,.58],[left,.37],[top,1],[middle,.58],
+      [root,0],[middle,.58],[right,.41],[right,.41],[middle,.58],[top,1]]) {
+      positions.push(...v);
+      shade.copy(deep).lerp(tip,value).multiplyScalar(.77+.23*Math.sin(i*3.5)**2);
+      colors.push(shade.r,shade.g,shade.b);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
+  g.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+  g.computeVertexNormals();
+  return g;
+}
+
+function scatterFloor(key, add, mobile, rand) {
+  const patches = [], accents = [];
+  const count = mobile ? 52 : 77;
+  for (let i=0; i<count; i++) {
+    const angle = i * 2.39996, radius = Math.sqrt((i+.45)/count)*35;
+    const x = Math.cos(angle)*radius + (rand()-.5)*1.6;
+    const z = Math.sin(angle)*radius + (rand()-.5)*1.6;
+    const height = floorY(x,z);
+    const rotation = rand()*TAU;
+    const spread = .9 + rand() * 1.75;
+    const stretch = .73 + rand()*.7;
+    patches.push({
+      position: new THREE.Vector3(x,height,z), rotation,
+      scale: new THREE.Vector3(spread,stretch,spread*.73),
+    });
+    for (let j=0; j<(mobile?2:3); j++) {
+      const a = rotation + j*2.4, reach = spread * (.15+.7*rand());
+      const px=x+reach*Math.cos(a), pz=z+reach*Math.sin(a);
+      const size = key === "garden" ? .8+rand()*.81 : .31+rand()*.62;
+      accents.push({ position:new THREE.Vector3(px, floorY(px,pz)+(key==="garden" ? size*.29 : -.04), pz),
+        rotation:a, scale:size, color:new THREE.Color(key==="garden"
+          ? [0xffcf51,0xf599a0,0xffefd7,0x91a9ff][(i+j)%4]
+          : [0xc59a7e,0xe19c92,0xab91d2][(i+j)%3]) });
+    }
+  }
+  if (key === "crystal") {
+    const gravel = patches.map(({position,rotation,scale}) => ({
+      position,rotation,scale:scale.multiply(new THREE.Vector3(.5,.57,.54)),
+    }));
+    add(mineralCluster(),new THREE.MeshStandardMaterial({
+      vertexColors:true,roughness:.42,emissive:0x213949,emissiveIntensity:.47,
+    }),gravel,e=>e);
+    return;
+  }
+  add(floorPatch(key),new THREE.MeshStandardMaterial({
+    vertexColors:true,side:THREE.DoubleSide,roughness:.93,
+  }),patches,e=>e);
+  add(key==="garden" ? flowers(true) : tableCoral(),new THREE.MeshStandardMaterial({
+    vertexColors:true,side:THREE.DoubleSide,roughness:.83,
+  }),accents,e=>e);
+}
+
+export function scatterHabitat(key, beds, add, clock, mobile) {
   let seed = 123419;
   const rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  scatterFloor(key,add,mobile,rand);
+  if (!beds.length) return;
   const leaf = [],
     bloom = [],
     fans = [],

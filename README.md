@@ -9,11 +9,12 @@ arena layout: two rings of lane walls with open gaps, radial fins between them,
 and a central plaza to maneuver out of.
 
 Three rooms to play in, each with its own hazards: **Neon Reef** with rising
-bubbles, a rippling tide sheet and snapfish; the **Crystal Cavern** — pitch
-dark, lit by torches, with bats that flutter and swoop; and the **Cloud
-Garden**, where butterflies circle the trees and birds patrol overhead.
+bubbles, schooling fish, seagrass and snapfish. The torch-lit **Crystal
+Cavern** has fireflies, mineral beds and diving bats. In **Cloud Garden**,
+weave between the branches of a roof-high oak while butterflies drift over
+flower beds and birds patrol overhead.
 
-In solo play, catch another fruit within six seconds to extend your chain. Consecutive catches earn an extra 5, 10, then 15 points. The gold arc around the next fruit shows how much time you have left. Advancing a stage brings a golden starfruit into play. Follow its bearing and collect it for 25 extra points. Double also multiplies the bonus.
+In solo play, catch another fruit within six seconds to extend your chain. Consecutive catches earn an extra 5, 10, then 15 points. Gold arcs around available fruit show how much time you have left. Advancing a stage brings a golden starfruit into play. Follow its bearing and collect it for 25 extra points. Double also multiplies the bonus.
 
 ## Controls
 

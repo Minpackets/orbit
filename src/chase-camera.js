@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { floorY, roofY, wallR } from "./habitat.js";
+import { touchesGardenTree } from "./garden-tree.js";
 
 // Cache solid instances once per layout. Raycasting their individual bounds skips
 // whole thickets without traversing every triangle in every instance each frame.
@@ -74,6 +75,18 @@ export function createCameraGuard() {
       }
       if (d === length) break;
       d = Math.min(length, d + Math.max(0.025, free * 0.45));
+    }
+    // The near plane uses the same swept radii as the oak. Avoid raycasting
+    // every bark triangle when the camera swings across the centre.
+    if (map === "garden" && Math.hypot(anchor.x,anchor.z) < 21+length) {
+      for (let d = 0; length > 0; d = Math.min(length,d+.24)) {
+        sample.copy(anchor).addScaledVector(direction,d);
+        if (touchesGardenTree(sample,clearance+.18)) {
+          length = Math.max(0,d-.25);
+          break;
+        }
+        if (d === length) break;
+      }
     }
     candidates.length = 0;
     ray.set(anchor, direction);

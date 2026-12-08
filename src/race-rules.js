@@ -47,8 +47,9 @@ export const SEGMENT_SPACING = 0.62;
 // meaningful for quarter-hour sieges.
 export const MAX_LENGTH = 240;
 export const MODE_NAMES = { harvest: "Harvest Race", deathsnake: "Deathsnake" };
-export function spawnYaw(slot, mode) {
-  return -slot * Math.PI / 2 + (mode === "deathsnake" ? Math.PI / 6 : 0);
+export function spawnYaw(slot, mode, map) {
+  const offset = map === "garden" ? 1.25 : mode === "deathsnake" ? Math.PI / 6 : 0;
+  return -slot * Math.PI / 2 + offset;
 }
 export function roundLength(mode, catches, ticks) {
   return Math.min(MAX_LENGTH, mode === "deathsnake"

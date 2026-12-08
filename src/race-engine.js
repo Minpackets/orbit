@@ -8,18 +8,19 @@ import {
   touchesShoal,
 } from "./race-rules.js";
 
+import { touchesGardenTree } from "./garden-tree.js";
 import { seedTrail, recordTrail, snakeContacts } from "./snake-contact.js";
 
 const dt = 1 / 30;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-function home(p, mode) {
+function home(p, mode, map) {
   const a = (p.slot * Math.PI) / 2;
   Object.assign(p, {
     x: 17 * Math.sin(a),
     y: -2,
     z: 17 * Math.cos(a),
-    yaw: spawnYaw(p.slot, mode),
+    yaw: spawnYaw(p.slot, mode, map),
     pitch: 0,
     sx: 0,
     sy: 0,
@@ -80,6 +81,7 @@ export function createRace(code, map, send, selectedMode) {
       };
       if (
         !touchesShoal(spot, 2) &&
+        (room.map !== "garden" || !touchesGardenTree(spot, 2)) &&
         room.items.every((o) => o === item || distance(spot, o) > 3) &&
         [...room.players.values()].every((p) => distance(spot, p) > 5)
       )
@@ -93,7 +95,7 @@ export function createRace(code, map, send, selectedMode) {
     room.result = null;
     room.elapsed = 0;
     for (const p of room.players.values()) {
-      home(p, mode);
+      home(p, mode, room.map);
       Object.assign(p, { score: 0, catches: 0, length: 5, grace: 0, effect: null, time: 0 });
       for (const [kind, d] of [
         ["magnet", 4],
@@ -153,6 +155,7 @@ export function createRace(code, map, send, selectedMode) {
     const hits = snakeContacts(players, mode === "deathsnake");
     for (const p of players) {
       if (Math.hypot(p.x, p.z) > 36 || Math.abs(p.y) > 11.4) hits.set(p.slot, "wall");
+      else if (room.map === "garden" && touchesGardenTree(p, 0.4)) hits.set(p.slot, "tree");
       else if (touchesShoal(p, 0.4)) hits.set(p.slot, "shoal");
     }
     if (mode === "deathsnake" && hits.size) {
@@ -162,7 +165,7 @@ export function createRace(code, map, send, selectedMode) {
     for (const p of players) {
       if (hits.has(p.slot)) {
         p.grace = 30;
-        home(p);
+        home(p, mode, room.map);
         p.score = Math.max(0, p.score - 10);
         p.effect = null;
         p.time = 0;

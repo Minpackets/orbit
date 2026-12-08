@@ -9,7 +9,7 @@ const rules = {
 function survivalResult(result) {
   const names = result.survivors.map(slot => RACERS[slot].name);
   const verdict = names.length ? names.join(" & ") + (names.length === 1 ? " wins!" : " survive!") : "Draw!";
-  const causes = { wall: "hit the boundary", shoal: "hit a shoal", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", left: "left the room" };
+  const causes = { wall: "hit the boundary", shoal: "hit a shoal", tree: "hit the oak", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", left: "left the room" };
   return verdict + " " + result.out.map(({ slot, cause }) => RACERS[slot].name + " " + causes[cause]).join(" · ") + ".";
 }
 

@@ -10,13 +10,15 @@ import { setupRooms } from './rooms.js';
 import { boostModels } from './boosts.js';
 import { EFFECTS, RACERS, SHOALS, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, spawnYaw, catchRadius, reward } from './race-rules.js';
 import { createSound } from './sound.js';
-import { createHarvestMarker, createPickupEffects } from './pickup-effects.js';
+import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
 import { createAmbience, createTorches, createBubbleVents, createBreath } from './particles.js';
 import { createSchools } from './schools.js';
 import { createUnderwaterPass } from './underwater.js';
 import { createPowerFx } from './power-fx.js';
 import { createHabitat, detail, RADIUS, HEIGHT, floorY, roofY, wallR } from './habitat.js';
 import { createCameraGuard } from './chase-camera.js';
+import { gardenOak } from './garden-oak.js';
+import { touchesGardenTree } from './garden-tree.js';
 import { landform, scatterHabitat, gardenTreeGeometry } from './habitat-flora.js';
 import './style.css';
 
@@ -254,7 +256,7 @@ function clearMap() {
   obstacleMeshes = [];
   fruitMeshes = [];
   markedFruit = null;
-  raceGateUpdater = null; roomSlots = [];
+  raceGateUpdater = null;
 }
 
 function disposeObject(obj) {
@@ -298,6 +300,18 @@ function buildMap(key) {
   currentMap = key;
   document.querySelector('#app').dataset.habitat=key;
   const data = MAPS[key];
+  const prepareSolo = !race?.joined && !runTime;
+  if (prepareSolo) {
+    state.position.set(key === 'garden' ? -8 : 0, -6, key === 'garden' ? 12 : 0);
+    state.direction.set(key === 'garden' ? .15 : .35, .08, -1).normalize();
+    resetTrail();
+    snakeRoot.position.copy(state.position);
+    updateSnakeBody();
+    headRoot.quaternion.setFromUnitVectors(forward,state.direction);
+    camera.position.copy(state.position).addScaledVector(state.direction,-7.5);
+    camera.position.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
+    camera.position.y += 2.9;
+  }
   habitat.rebuild(key,data,!!race?.joined);
   scene.fog.color.setHex(data.fog);
   keyLight.position.set(-23,30,-17);
@@ -336,6 +350,10 @@ function buildMap(key) {
     return new THREE.Vector3(Math.cos(angle) * radius, -WORLD_HALF_HEIGHT, Math.sin(angle) * radius);
   };
   const beds=[];
+  const gardenOpening = prepareSolo && key === 'garden'
+    ? new THREE.Line3(state.position.clone(), state.position.clone().addScaledVector(state.direction,12))
+    : null;
+  const closest = new THREE.Vector3();
   const obstacleCount = race?.joined ? 0 : key === 'crystal' ? 26 : key === 'reef' ? 16 : 14;
   const placements = [];
   for (let i = 0; i < obstacleCount; i++) {
@@ -414,6 +432,11 @@ function buildMap(key) {
         const h = high * (.55 + .6 * bulge) * rand(.85, 1.1);
         const center = base.clone().addScaledVector(dir, (t - .5) * length);
         center.y = -WORLD_HALF_HEIGHT + h * .34;                 // sink the lobe into the floor
+        if (gardenOpening) {
+          gardenOpening.closestPointToPoint(center,true,closest);
+          if (Math.hypot(center.x-closest.x,center.z-closest.z) < r+2.2 &&
+            Math.abs(center.y-closest.y) < h*.5+2.2) continue;
+        }
         ridges.push({
           position: center, rotation: Math.random() * Math.PI * 2,
           scale: new THREE.Vector3(r * rand(1, 1.25), h * .55, r * rand(1, 1.25)),
@@ -540,7 +563,7 @@ function buildMap(key) {
     const gateSize = 3.2;
     const gates=RACERS.map((r,i)=>{
       const a=i*Math.PI/2;
-      const yaw=spawnYaw(i,race.mode);
+      const yaw=spawnYaw(i,race.mode,key);
       return { position:new THREE.Vector3(17*Math.sin(a)+6*Math.sin(yaw),-2,17*Math.cos(a)-6*Math.cos(yaw)),rotation:-yaw,
         scale:gateSize,color:new THREE.Color(r.color) };
     });
@@ -554,7 +577,7 @@ function buildMap(key) {
       });
       gateMesh.instanceMatrix.needsUpdate=true;
     };
-    raceGateUpdater(roomSlots.length?roomSlots:[0,1,2,3]);
+    raceGateUpdater(roomSlots.length ? roomSlots : [mySlot]);
   }
   if (data.obstacles === 'coral') {
     const geometry = makeCoralGeometry();
@@ -585,6 +608,10 @@ function buildMap(key) {
       const base = new THREE.Vector3(p.position.x, floorY(p.position.x, p.position.z), p.position.z);
       const trunkPos = base.clone().add(new THREE.Vector3(0, height / 2, 0));
       const crownPos = base.clone().add(new THREE.Vector3(0, height - 0.45, 0));
+      if (gardenOpening) {
+        gardenOpening.closestPointToPoint(crownPos,true,closest);
+        if (crownPos.distanceTo(closest) < crownSize*p.scale+2.2) continue;
+      }
       stems.push({ position: trunkPos, yaw: p.yaw, scale: new THREE.Vector3(p.scale, height, p.scale), color: new THREE.Color(i % 2 ? 0x958372 : 0x97816c) });
       crowns.push({ position: crownPos, yaw: p.yaw, scale: crownSize * p.scale, color: new THREE.Color(i % 2 ? 0xe1eddb : 0xffefc8) });
       obstacleMeshes.push({ center: trunkPos.clone(), radius: .38 * p.scale, verticalRadius: height * .5 });
@@ -605,16 +632,22 @@ function buildMap(key) {
       emissive: new THREE.Color(data.floorTint).multiplyScalar(.1),
     }), rocks, entry => entry);
   }
+  if (key === 'garden') {
+    const oak = gardenOak(MOBILE,habitat.clock);
+    world.add(oak);
+    mapVisuals.push(oak);
+  }
   const firstDecoration=mapVisuals.length;
-  scatterHabitat(key,beds,addInstances,habitat.clock);
+  scatterHabitat(key,beds,addInstances,habitat.clock,MOBILE);
   schools.setMap(key, placements, obstacleMeshes);
   for(const mesh of mapVisuals.slice(firstDecoration))mesh.userData.softFoliage=true;
   if (!race?.joined) {
-    for (let i = 0; i < 3; i++) spawnFruit(i === 0);
+    for (let i = 0; i < SOLO_FRUIT_COUNT; i++) spawnFruit(i === 0);
     placeSoloBoost();
   }
   world.updateMatrixWorld(true);
   cameraGuard.rebuild(mapVisuals.filter(m=>!m.userData.softFoliage));
+  if (prepareSolo) chase(0);
   showToast(data.title.toUpperCase());
 }
 
@@ -746,7 +779,8 @@ let runTime = 0;
 const chainWindow = 6;
 let chainCount = 0, bestChain = 0, chainExpires = 0;
 let markedFruit;
-const drawHarvestMarker = createHarvestMarker(world);
+const SOLO_FRUIT_COUNT = 3;
+const drawHarvestMarkers = createHarvestMarkers(world, SOLO_FRUIT_COUNT);
 // Public textures live under the deploy base (Pages serves /orbit/), so CSS
 // can't hard-code '/textures/...' — the app injects the URLs as variables.
 for (const [variable, file] of [["--tex-title","title-reef"],["--tex-reef-thumb","title-reef"],["--tex-crystal-thumb","crystal"],["--tex-garden-thumb","garden-sky"]])
@@ -764,7 +798,8 @@ function refreshStage() {
 }
 
 function clearForFruit(p) {
-  return obstacleMeshes.every(o => Math.hypot(p.x-o.center.x,p.z-o.center.z) > o.radius+2
+  return (currentMap !== 'garden' || !touchesGardenTree(p, 2))
+    && obstacleMeshes.every(o => Math.hypot(p.x-o.center.x,p.z-o.center.z) > o.radius+2
     || Math.abs(p.y-o.center.y) > o.verticalRadius+2)
     && fruitMeshes.every(f => f.position.distanceToSquared(p) > 16)
     && hazards.every(h => h.userData.anchor.distanceToSquared(p) > 30);
@@ -821,6 +856,7 @@ function addPatrol(target) {
       anchor.x = o.center.x + dx * k; anchor.z = o.center.z + dz * k;
     }
   }
+  if (currentMap === 'garden' && touchesGardenTree(anchor, 1.6)) anchor.copy(target.position);
   mine.userData.anchor = anchor;
   mine.userData.start = runTime;
   mine.userData.t = Math.random() * Math.PI * 2;
@@ -870,6 +906,7 @@ function updatePatrols(dt) {
     mine.position.set(x, y, z);
     // Angry critters lean in toward the head, but far too slow to catch it.
     if (u.anger > 0) mine.position.addScaledVector(patrolPull.subVectors(state.position, mine.position), u.anger * (u.model === 'bird' ? 1.3 : 0.9) * dt);
+    if (currentMap === 'garden' && touchesGardenTree(mine.position, .85)) mine.position.copy(u.prev);
     const vx = mine.position.x - u.prev.x, vz = mine.position.z - u.prev.z;
     if (vx * vx + vz * vz > 1e-5) mine.rotation.y += shortestTurn(Math.atan2(-vx, -vz) - mine.rotation.y) * Math.min(1, dt * 6);
     u.prev.copy(mine.position);
@@ -942,13 +979,7 @@ function resetGame() {
   delete document.querySelector('#app').dataset.screen;
   chainCount = bestChain = chainExpires = 0;
   gameOver = false; paused = false; fruitEaten = 0; runTime = 0; produceIndex = 0; refreshStage();
-  state.position.set(0, -6, 0);
-  state.direction.set(0.35, 0.08, -1).normalize();
-  resetTrail();
   setScore(0);
-  camera.position.copy(state.position).addScaledVector(state.direction,-7.5);
-  camera.position.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
-  camera.position.y += 2.9;
   document.querySelector('.message-eyebrow').textContent = 'RUN PAUSED';
   document.querySelector('.message-card h1').textContent = 'Take a breath.';
   document.querySelector('.message-card p').textContent = 'Your orbit is waiting.';
@@ -1128,7 +1159,7 @@ function updateSnake(dt, elapsed) {
       bearingTime = 1;
       harvestFeedback(fruit.position,fruit.userData.name.toLowerCase(),state,true,chainStep);
       if(index>previousStage)sound.cue('stage');
-      if (index > previousStage) showToast('Stage ' + (index+1) + ' · Starfruit +' + starfruit.userData.bonus + ' bonus');
+      if (index > previousStage) showToast('Stage ' + (index+1) + ' · Watch for ' + MAPS[currentMap].enemy.name + ' · Starfruit +' + starfruit.userData.bonus);
       else if (u.bonus) showToast('Golden starfruit  +' + points);
       else if (chainCount > 1) showToast(chainCount + '-fruit chain  +' + points);
       else showToast(fruit.userData.name + '  +' + points + ' · Link another in ' + chainWindow + 's');
@@ -1150,6 +1181,7 @@ function updateSnake(dt, elapsed) {
       && Math.abs(o.center.y - state.position.y) < o.verticalRadius + 0.42;
   });
   if (outsideArena) endRun('Arena boundary');
+  else if (currentMap === 'garden' && touchesGardenTree(state.position, .42)) endRun('Hit the oak');
   else if (hitObstacle) endRun('Terrain collision');
   else if (updatePatrols(dt)) endRun(MAPS[currentMap].enemy.hit);
   else if (hitsSelf()) endRun('Self collision');
@@ -1258,7 +1290,8 @@ function animate(time) {
   // sprites froze mid-burst - driftless orbs hanging where a snake died.
   const animating=sparks.tick(moving || gameOver || race?.joined ? dt : 0,canvas.height);
   if (moving || (animating && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
-    drawHarvestMarker(inPlay && !race?.joined ? markedFruit : null, clamp((chainExpires-runTime)/chainWindow, 0, 1));
+    drawHarvestMarkers(inPlay && !race?.joined ? fruitMeshes : [], markedFruit,
+      clamp((chainExpires-runTime)/chainWindow, 0, 1));
     habitat.update(time/1000);
     ambience.update(dt,state.position,state.direction);
     schools.update(dt,state.position);
@@ -1511,7 +1544,7 @@ race=setupRooms({
     }
   },
   leave(){
-    clearRace();headMaterial.color.copy(green);bodyMaterial.color.copy(shellColor);
+    clearRace();roomSlots=[];headMaterial.color.copy(green);bodyMaterial.color.copy(shellColor);
     headRoot.remove(localCollar);localCollar.material.dispose();localCollar=null;
     document.body.classList.remove('racing');document.querySelector('#mode').textContent='SOLO RUN';
     resetGame();setPaused(true);
@@ -1524,9 +1557,6 @@ if (new URLSearchParams(location.search).get('beasts')) // ?beasts=1 seeds patro
   for (const off of [[6, 1, -7], [-7, 3, 5], [3, 2, 10]]) addPatrol({ position: state.position.clone().add(new THREE.Vector3(...off)) });
 { const fx = new URLSearchParams(location.search).get('fx'); if (fx in EFFECTS) { soloEffect = fx; effectTime = 999; } } // ?fx=magnet|double previews the power FX;
 { const len = Math.round(Number(new URLSearchParams(location.search).get('len')) || 0); if (len > 5 && len <= MAX_LENGTH) state.length = len; } // ?len=NNN starts the run at a given body length (QA previews of long snakes)
-camera.position.copy(state.position).addScaledVector(state.direction,-7.5);
-camera.position.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
-camera.position.y += 2.6;
 updateSnake(0,0);
 if (!new URLSearchParams(location.search).get('run')) {
   setPaused(true);

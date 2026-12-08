@@ -2,61 +2,32 @@
 // here bites. Reefs hold schooling minnows; the cavern holds glow-bugs that
 // hover, pulse and scatter. Butterflies circle the garden trees.
 import * as THREE from 'three';
+import { createReefFish } from './reef-fish.js';
+import { createCaveFireflies } from './cave-fireflies.js';
 import { createButterflies } from './butterflies.js';
 import { floorY, roofY, HEIGHT } from './habitat.js';
 
 const TAU = Math.PI * 2;
 
-// A herring silhouette: a flat diamond body and a fan tail, about 0.35 m
-// long. Double-sided, so it catches the eye as it banks while turning.
-function minnowGeometry() {
-  const pos = [];
-  const at = (x, y, z) => { pos.push(x, y, z); return pos.length / 3 - 1; };
-  const nose = at(0, 0, -0.17), left = at(-0.045, 0, 0), right = at(0.045, 0, 0),
-    stem = at(0, 0, 0.08), tailA = at(-0.06, 0, 0.16), tailB = at(0.06, 0, 0.16);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geometry.setIndex([nose, left, stem, nose, stem, right, stem, tailA, tailB]);
-  geometry.computeVertexNormals();
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0.2);
-  return geometry;
-}
-
-// A lantern: a tiny faceted bead, additive, so it smoulders in the dark.
-function moteGeometry() {
-  const geometry = new THREE.OctahedronGeometry(0.09, 0);
-  geometry.computeBoundingSphere();
-  return geometry;
-}
-
 const BIOMES = {
-  reef: { kind: 'fish', seed: 51423, a: 0xf2c14e, b: 0xbfe8d8,
-    groups: [6, 4], per: [34, 22], speed: 1 },
-  crystal: { kind: 'bug', seed: 90217, a: 0x9effc9, b: 0xc9b8ff,
-    groups: [8, 5], per: [10, 7], speed: 0.5 },
+  reef: { kind: 'fish', seed: 51423, a: 0xffd4a1, b: 0xb7e6e7,
+    groups: [6, 4], per: [25, 14] },
+  crystal: { kind: 'bug', seed: 90217, a: 0xa4ef71, b: 0x75ebbc,
+    groups: [8, 5], per: [9, 6] },
 };
 
 export function createSchools(mobile) {
-  const fishMesh = new THREE.InstancedMesh(
-    minnowGeometry(),
-    new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
-    6 * 34,
-  );
-  const bugMesh = new THREE.InstancedMesh(
-    moteGeometry(),
-    new THREE.MeshBasicMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    }),
-    8 * 10,
-  );
-  for (const mesh of [fishMesh, bugMesh]) {
+  const clock = { value: 0 };
+  const fishMesh = createReefFish(6 * 25, clock);
+  const { body: bugMesh, halo } = createCaveFireflies(8 * 9, clock);
+  for (const mesh of [fishMesh, bugMesh, halo]) {
     mesh.frustumCulled = false;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.visible = false;
   }
   const object = new THREE.Group();
   const butterflies = createButterflies(mobile);
-  object.add(fishMesh, bugMesh, butterflies.mesh);
+  object.add(fishMesh, bugMesh, halo, butterflies.mesh);
 
   const dummy = new THREE.Object3D();
   dummy.rotation.order = 'YXZ';
@@ -65,7 +36,6 @@ export function createSchools(mobile) {
 
   let kind = null;
   let groups = [];
-  let clock = 0;
   let mapKey = 'reef';
 
   function seeded(n) {
@@ -77,22 +47,26 @@ export function createSchools(mobile) {
     const biome = BIOMES[key];
     const rand = seeded(biome.seed);
     kind = biome.kind;
-    fishMesh.visible = bugMesh.visible = false;
     const mesh = biome.kind === 'fish' ? fishMesh : bugMesh;
     mesh.visible = true;
     const count = biome.groups[mobile ? 1 : 0];
     const per = biome.per[mobile ? 1 : 0];
     mesh.count = count * per;
+    if (kind === 'bug') {
+      halo.visible = true;
+      halo.count = mesh.count;
+    }
     groups = [];
     for (let g = 0; g < count; g++) {
-      const angle = rand() * TAU, radius = 9 + rand() * 18;
+      const angle = rand() * TAU, radius = g === 0 ? 6 : 12 + rand() * 13;
       const group = {
-        home: new THREE.Vector3(Math.cos(angle) * radius, -9 + rand() * 17, Math.sin(angle) * radius),
+        home: new THREE.Vector3(g === 0 ? 3 : Math.cos(angle) * radius, g === 0 ? -3.8 : -8 + rand() * 15,
+          g === 0 ? -7 : Math.sin(angle) * radius),
         center: new THREE.Vector3(),
         flee: new THREE.Vector3(),
         wander: [rand() * TAU, rand() * TAU, rand() * TAU],
-        spin: (rand() < 0.5 ? -1 : 1) * (0.05 + rand() * 0.07),
-        dir: rand() < 0.5 ? -1 : 1,
+        heading: 0,
+        previous: new THREE.Vector3(),
         members: [],
       };
       for (let i = 0; i < per; i++) {
@@ -102,16 +76,15 @@ export function createSchools(mobile) {
           mesh.setColorAt(g * per + i, tint);
           // One heading per school: fish travel with the run, lagging or surging.
           group.members.push({
-            ph: rand() * TAU, radius: 0.35 + rand() * rand() * 2.3,
-            speed: biome.speed * group.dir * (0.8 + rand() * 0.5),
-            yAmp: 0.16 + rand() * 0.5, yPh: rand() * TAU, size: 0.75 + rand() * 0.6,
+            ph: rand() * TAU, flank: (rand() - .5) * 3.8, stagger: (rand() - .5) * 6.5,
+            level: (rand() - .5) * 2.2, size: .72 + rand() * .73,
             pos: new THREE.Vector3(), prev: new THREE.Vector3(), ready: false,
           });
         } else {
           tint.multiplyScalar(0.6 + rand() * 0.55); // some embers burn dim
           mesh.setColorAt(g * per + i, tint);
+          halo.setColorAt(g * per + i, tint);
           const bug = {
-            off: new THREE.Vector3((rand() - .5) * 4.4, (rand() - .5) * 2.6, (rand() - .5) * 4.4),
             target: new THREE.Vector3(),
             until: rand() * 4,
             flutter: rand() * TAU, rate: 0.5 + rand() * 0.9,
@@ -120,22 +93,24 @@ export function createSchools(mobile) {
               new THREE.Vector3((rand() - .5) * 4, (rand() - .5) * 2, (rand() - .5) * 4)),
             vel: new THREE.Vector3(),
           };
-          bug.target.copy(bug.off);
+          bug.target.copy(bug.pos);
           group.members.push(bug);
         }
       }
       groups.push(group);
     }
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.instanceColor.needsUpdate = true;
+    if (kind === 'bug') halo.instanceColor.needsUpdate = true;
   }
 
   // Group anchor: wander, panic away from the snake, then stay in open water.
   function anchor(group, dt, snakePosition) {
-    const t = clock;
+    const t = clock.value;
+    group.previous.copy(group.center);
     group.center.set(
-      group.home.x + Math.sin(t * 0.11 + group.wander[0]) * 4.4,
+      group.home.x + Math.sin(t * .37 + group.wander[0]) * 4.4,
       group.home.y + Math.sin(t * 0.16 + group.wander[1]) * 2.7,
-      group.home.z + Math.cos(t * 0.09 + group.wander[2]) * 4.4,
+      group.home.z + Math.cos(t * .32 + group.wander[2]) * 4.4,
     );
     group.flee.multiplyScalar(Math.exp(-dt * 0.7));
     const distance = group.center.distanceTo(snakePosition);
@@ -161,14 +136,15 @@ export function createSchools(mobile) {
       if (butterflies.mesh.visible) butterflies.reset(trees, obstacles);
       mapKey = key;
       kind = BIOMES[key] ? BIOMES[key].kind : null;
-      fishMesh.visible = bugMesh.visible = false;
+      fishMesh.visible = bugMesh.visible = halo.visible = false;
+      clock.value = 0;
       if (kind) layout(key);
     },
     update(dt, snakePosition) {
       if (butterflies.mesh.visible) { butterflies.update(Math.min(dt, .1), snakePosition); return; }
       if (!kind) return;
-      clock += Math.min(dt, 0.1);
-      const t = clock;
+      clock.value += Math.min(dt, 0.1);
+      const t = clock.value;
       const step = Math.min(dt, 0.1);
       let index = 0;
       const mesh = kind === 'fish' ? fishMesh : bugMesh;
@@ -176,26 +152,32 @@ export function createSchools(mobile) {
         const near = anchor(group, step, snakePosition);
         // Panic widens the formation while the adrenaline is up.
         const scatter = 1 + group.flee.length() * 0.2;
-        const spin = t * group.spin;
-        const cos = Math.cos(spin), sin = Math.sin(spin);
+        if (kind === 'fish') {
+          const dx = group.center.x - group.previous.x, dz = group.center.z - group.previous.z;
+          const goal = Math.atan2(-dx,-dz);
+          const turn = goal - group.heading;
+          group.heading += Math.atan2(Math.sin(turn),Math.cos(turn)) * Math.min(1,step * 4.4);
+        }
+        const cos = Math.cos(group.heading), sin = Math.sin(group.heading);
         for (const m of group.members) {
           if (kind === 'fish') {
-            const a = t * m.speed + m.ph;
-            const ox = Math.cos(a) * m.radius * scatter;
-            const oz = Math.sin(a) * m.radius * 0.72 * scatter;
+            const a = t * 1.6 + m.ph;
+            const ox = (m.flank + .26 * Math.cos(a)) * scatter;
+            const oz = m.stagger + .33 * Math.sin(a);
             m.pos.set(
-              group.center.x + ox * cos - oz * sin,
-              group.center.y + Math.sin(a * 2 + m.yPh) * m.yAmp,
-              group.center.z + ox * sin + oz * cos,
+              group.center.x + ox * cos + oz * sin,
+              group.center.y + m.level + .22*Math.sin(a),
+              group.center.z - ox * sin + oz * cos,
             );
             dummy.position.copy(m.pos);
+            dummy.rotation.set(0,group.heading,0);
             if (m.ready) {
               const vx = m.pos.x - m.prev.x, vy = m.pos.y - m.prev.y, vz = m.pos.z - m.prev.z;
               const flat2 = Math.hypot(vx, vz);
               if (flat2 > 1e-4) {
                 // The nose faces -Z: yaw maps -Z onto the heading, pitch rides it.
                 dummy.rotation.set(-Math.atan2(vy, flat2),
-                  Math.atan2(-vx, -vz) + Math.sin(t * 7 + m.ph) * 0.18, 0); // tail waggle
+                  Math.atan2(-vx, -vz), .12 * Math.sin(a));
               }
             }
             dummy.scale.setScalar(m.size);
@@ -222,16 +204,27 @@ export function createSchools(mobile) {
               m.pos.y + 0.1 * Math.sin(t * 5.1 * m.rate + m.tw),
               m.pos.z + 0.14 * Math.cos(t * 6.1 * m.rate + m.flutter),
             );
-            dummy.rotation.set(0, t * 0.7 + m.tw, 0);
+            dummy.rotation.set(.15 * Math.sin(t*7+m.tw), Math.atan2(-m.vel.x,-m.vel.z), .23 * Math.sin(t*9+m.flutter));
             // Fireflies pulse: a bright beat, then a long dim watch.
             const beat = Math.max(0, Math.sin(t * m.twF + m.tw));
-            dummy.scale.setScalar(0.6 + 1.9 * beat * beat);
+            dummy.scale.setScalar(.72 + .37 * m.rate);
+            const lantern = .29 + .92 * beat * beat;
+            tint.setHex(index % 3 ? BIOMES.crystal.a : BIOMES.crystal.b).multiplyScalar(lantern);
+            bugMesh.setColorAt(index, tint);
+            halo.setColorAt(index, tint);
           }
           dummy.updateMatrix();
-          mesh.setMatrixAt(index++, dummy.matrix);
+          mesh.setMatrixAt(index, dummy.matrix);
+          if (kind === 'bug') halo.setMatrixAt(index, dummy.matrix);
+          index++;
         }
       }
       mesh.instanceMatrix.needsUpdate = true;
+      if (kind === 'bug') {
+        halo.instanceMatrix.needsUpdate = true;
+        halo.instanceColor.needsUpdate = true;
+        bugMesh.instanceColor.needsUpdate = true;
+      }
     },
   };
 }

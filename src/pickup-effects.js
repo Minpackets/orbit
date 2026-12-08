@@ -120,34 +120,43 @@ export function createPickupEffects(scene, mobile) {
   };
 }
 
-// One camera-facing marker for the next fruit. Depth testing lets terrain
-// occlude it, and the minimum angular size keeps the dial legible at a distance.
-export function createHarvestMarker(world) {
+// Depth-tested billboards put the same chain clock on every available fruit.
+export function createHarvestMarkers(world, capacity) {
+  const geometry = new THREE.PlaneGeometry(1, 1);
+  const flags = new Float32Array(capacity);
+  geometry.setAttribute("markerFlags", new THREE.InstancedBufferAttribute(flags, 1));
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { remaining: { value: 0 }, bonus: { value: 0 } },
+    uniforms: { remaining: { value: 0 } },
     vertexShader: `
       varying vec2 pos;
+      varying float flags;
+      attribute float markerFlags;
       void main() {
+        flags = markerFlags;
         pos = uv * 2.0 - 1.0;
-        vec4 eye = modelViewMatrix * vec4(0., 0., 0., 1.);
+        vec4 eye = modelViewMatrix * instanceMatrix[3];
         eye.xy += position.xy * clamp(-eye.z * .057, 2.7, 4.4);
         gl_Position = projectionMatrix * eye;
       }`,
     fragmentShader: `
-      uniform float remaining, bonus;
+      uniform float remaining;
       varying vec2 pos;
+      varying float flags;
       void main() {
+        float bonus = step(1.5, flags);
+        float focus = step(.5, flags);
         float r = length(pos);
         float angle = fract(atan(pos.x, pos.y) / 6.2831853 + 1.);
         float aa = clamp(fwidth(r), .012, .06);
         float brackets = 1. - smoothstep(.105, .15, abs(fract(angle * (4. + bonus) + .5) - .5));
         float track = (1. - smoothstep(.016, .016 + aa, abs(r - .74))) * brackets;
-        float arc = (1. - smoothstep(.022, .022 + aa, abs(r - .88)))
-                  * (1. - smoothstep(remaining - .006, remaining, angle)) * step(.002, remaining);
-        float shadow = (1. - smoothstep(.05, .05 + aa, abs(r - .74))) * brackets * .4;
-        float ink = max(track * .78, arc);
+        float ring = 1. - smoothstep(.032, .032 + aa, abs(r - .88));
+        float arc = ring * (1. - smoothstep(remaining - .006, remaining, angle)) * step(.002, remaining);
+        float shadow = max((1. - smoothstep(.05, .05 + aa, abs(r - .74))) * brackets * .4 * focus,
+          (1. - smoothstep(.065, .065 + aa, abs(r - .88))) * step(.002, remaining) * .72);
+        float ink = max(track * .78 * focus, arc);
         float alpha = max(ink, shadow);
         if (alpha < .01) discard;
         vec3 color = mix(mix(vec3(.86, .91, .79), vec3(1., .74, .19), bonus), vec3(1., .65, .15), arc);
@@ -155,16 +164,25 @@ export function createHarvestMarker(world) {
         #include <colorspace_fragment>
       }`,
   });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+  const mesh = new THREE.InstancedMesh(geometry, material, capacity);
   mesh.visible = false;
   mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   world.add(mesh);
-  return (fruit, remaining) => {
-    mesh.visible = !!fruit?.parent;
-    if (mesh.visible) {
-      mesh.position.copy(fruit.position);
-      material.uniforms.remaining.value = remaining;
-      material.uniforms.bonus.value = fruit.userData.bonus ? 1 : 0;
+  const transform = new THREE.Matrix4();
+  return (fruits, target, remaining) => {
+    let count = 0;
+    for (const fruit of fruits) {
+      if (!fruit.parent || (remaining <= 0 && fruit !== target)) continue;
+      transform.makeTranslation(fruit.position.x, fruit.position.y, fruit.position.z);
+      mesh.setMatrixAt(count, transform);
+      flags[count++] = fruit.userData.bonus ? 2 : Number(fruit === target);
     }
+    mesh.count = count;
+    mesh.visible = count > 0;
+    if (!count) return;
+    mesh.instanceMatrix.needsUpdate = true;
+    geometry.attributes.markerFlags.needsUpdate = true;
+    material.uniforms.remaining.value = remaining;
   };
 }
