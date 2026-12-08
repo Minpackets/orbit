@@ -162,7 +162,7 @@ export function detail(material, map, face, clock) {
       float seam=abs(layer+.27*sin(site.x*1.5+site.z*.54));
       float vein=(1.-smoothstep(.015,.065+fwidth(seam)*.38,seam))*
         smoothstep(.38,.94,sin(site.z*.48+site.x*.21)+.24*cos(site.y*.72));
-      outgoingLight+=vein*vec3(.055,.093,.115);
+      outgoingLight*=1. + vein*vec3(.20,.35,.42);
     `;
     const garden = `
       float leaf=sin(site.x*1.2+site.z*.7)+.67*sin(site.x*2.15-site.z*1.48+habitatTime*.21);
@@ -297,7 +297,10 @@ export function createHabitat(scene, world, surface, mobile) {
         });
         detail(mat, key, face, clock);
       }
-      current.add(new THREE.Mesh(panelGeometry(key, face, race, mobile), mat));
+      const panel = new THREE.Mesh(panelGeometry(key, face, race, mobile), mat);
+      panel.receiveShadow = key === "crystal";
+      panel.castShadow = key === "crystal";
+      current.add(panel);
     }
     if (key === "garden") {
       const plinth = new THREE.Mesh(

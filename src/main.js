@@ -12,12 +12,13 @@ import { boostModels } from './boosts.js';
 import { EFFECTS, RACERS, SHOALS, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, spawnYaw, catchRadius, reward } from './race-rules.js';
 import { createSound } from './sound.js';
 import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
-import { createAmbience, createTorches, createBubbleVents, createBreath } from './particles.js';
+import { createAmbience, createBubbleVents, createBreath } from './particles.js';
 import { createSchools } from './schools.js';
 import { createUnderwaterPass } from './underwater.js';
 import { createPowerFx } from './power-fx.js';
 import { createHabitat, detail, RADIUS, HEIGHT, floorY, roofY, wallR } from './habitat.js';
 import { createCameraGuard } from './chase-camera.js';
+import { createCaveFlashlight } from './cave-flashlight.js';
 import { gardenOak } from './garden-oak.js';
 import { touchesGardenTree } from './garden-tree.js';
 import { landform, scatterHabitat, gardenTreeGeometry } from './habitat-flora.js';
@@ -27,7 +28,7 @@ import './style.css';
 // player can later use the same SnakeState shape and spawn rules.
 const MAPS = {
   reef: { title: 'Neon Reef', tag: 'NEON REEF', color: 0x0b242a, fog: 0x1e6c77, accent: 0x58d9ae, fruit: 0xf5b965, obstacles: 'coral', floorTint: 0xbfd8cd, wallTint: 0x8fa9a4, ceilTint: 0x4a5a5e, light: 0x9fe8cf, enemy: { model: 'fish', name: 'snapfish', hit: 'Snapped by a fish' } },
-  crystal: { title: 'Crystal Cavern', tag: 'CRYSTAL CAVERN', color: 0x0b0c14, fog: 0x090a10, accent: 0xa99cec, fruit: 0x71dddb, obstacles: 'crystal', floorTint: 0x7d819c, wallTint: 0x6a6580, ceilTint: 0x2c2838, light: 0x9d93c9, dark: true, enemy: { model: 'bat', name: 'bats', hit: 'Swept up by bats' } },
+  crystal: { title: 'Crystal Cavern', tag: 'CRYSTAL CAVERN', color: 0x000000, fog: 0x000000, accent: 0xa99cec, fruit: 0x71dddb, obstacles: 'crystal', floorTint: 0x7d819c, wallTint: 0x6a6580, ceilTint: 0x2c2838, light: 0x9d93c9, dark: true, enemy: { model: 'bat', name: 'bats', hit: 'Swept up by bats' } },
   garden: { title: 'Cloud Garden', tag: 'CLOUD GARDEN', color: 0xc1e9fb, fog: 0xf0ebc3, accent: 0xb0d893, fruit: 0xf3c979, obstacles: 'garden', floorTint: 0xfff0c9, wallTint: 0xa2b595, ceilTint: 0x556147, light: 0xd8ecc0, enemy: { model: 'bird', name: 'birds', hit: 'Pecked by a bird' } },
 };
 const WORLD_RADIUS = RADIUS;
@@ -184,7 +185,6 @@ function resetTrail() {
 resetTrail();
 
 // Rim lights shape the perimeter, while the head carries its own local fill.
-const glowMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
 const rimLights = [0, 1, 2, 3].map(i => {
   const light = new THREE.PointLight(0xffffff, 150, 65, 1.9);
   const a = i * Math.PI / 2 + Math.PI / 4;
@@ -195,37 +195,11 @@ const rimLights = [0, 1, 2, 3].map(i => {
 const headLight = new THREE.PointLight(0xffffff, 10, 22, 2);
 headLight.position.copy(state.position);
 scene.add(headLight);
-// Fill glow centered on the snake's own body so the immediate bubble reads as
-// lit, not just the far wall the torch happens to hit.
-const auraLight = new THREE.PointLight(0xffb066, 0, 26, 1.6);
-scene.add(auraLight);
-
-// In the cavern the snake's own mouth throws the light: a warm spotlight aimed
-// along its heading, plus two additive cones that make the beam itself visible.
-const mouthTorch = new THREE.SpotLight(0xffb066, 0, 46, 0.55, 0.55, 1.8);
-const mouthAim = new THREE.Object3D();
-mouthTorch.target = mouthAim;
-scene.add(mouthTorch, mouthAim);
-const beamGroup = new THREE.Group();
-const beamMaterials = [];
-for (const [length, spread, opacity] of [[16, 4.4, 0.05], [11, 2.2, 0.07]]) {
-  const beamGeometry = new THREE.ConeGeometry(spread, length, 20, 1, true);
-  beamGeometry.rotateX(Math.PI / 2);
-  beamGeometry.translate(0, 0, -length / 2);
-  const beamMaterial = new THREE.MeshBasicMaterial({
-    color: 0xffbb77, transparent: true, opacity, depthWrite: false,
-    side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
-  });
-  beamGroup.add(new THREE.Mesh(beamGeometry, beamMaterial));
-  beamMaterials.push(beamMaterial);
-}
-beamGroup.visible = false;
-world.add(beamGroup);
+const flashlight = createCaveFlashlight(scene,renderer,MOBILE);
 const ambience = createAmbience(world, MOBILE);
 const schools = createSchools(MOBILE);
 world.add(schools.object);
 
-const torches = createTorches(world, scene, WORLD_RADIUS, -3, 6);
 const bubbleVents = createBubbleVents(world, -WORLD_HALF_HEIGHT);
 const breath = createBreath(world);
 const breathOrigin = new THREE.Vector3();
@@ -317,28 +291,24 @@ function buildMap(key) {
   keyLight.color.setHex(key==='garden'?0xffdfa3:data.light);
   ambient.color.setHex(key==='garden'?0xd4edff:key==='reef'?0x9fe6ed:0xa19bc3);
   ambient.groundColor.setHex(key==='garden'?0xa6ac71:key==='reef'?0x30615e:0x1b1727);
-  glowMaterial.color.setHex(data.accent).multiplyScalar(2.2);
-  for (const light of rimLights) { light.color.setHex(data.light); light.intensity = data.dark ? 14 : 150; }
-  headLight.color.setHex(data.dark ? 0xffa156 : data.light);
-  headLight.intensity = data.dark ? 340 : 10;
-  headLight.distance = data.dark ? 42 : 22;
-  ambient.intensity = data.dark ? 0.3 : key === 'reef' ? 1.8 : 2.05;
-  bodyMaterial.emissiveIntensity = data.dark ? 0.45 : 0.22;
-  headMaterial.emissiveIntensity = data.dark ? 0.55 : 0.22;
-  keyLight.intensity = data.dark ? 0.32 : key==='garden' ? 2.85 : 1.9;
-  scene.fog.density = race?.joined ? .021 : data.dark ? .036 : key === 'reef' ? .021 : .012;
-  torches.setActive(!!data.dark);
+  for (const light of rimLights) {
+    light.color.setHex(data.light);
+    light.visible = !data.dark;
+  }
+  headLight.color.setHex(data.light);
+  headLight.visible = ambient.visible = keyLight.visible = !data.dark;
+  ambient.intensity = key === 'reef' ? 1.8 : 2.05;
+  keyLight.intensity = key === 'garden' ? 2.85 : 1.9;
+  bodyMaterial.emissiveIntensity = data.dark ? .12 : .22;
+  headMaterial.emissiveIntensity = data.dark ? .17 : .22;
+  scene.fog.density = data.dark ? .019 : key === 'reef' || race?.joined ? .021 : .012;
+  flashlight.setActive(!!data.dark);
+  bearing.hidden = !!data.dark;
   ambience.setMap(key);
-
   breath.setActive(key === 'reef');
   if (waterPass) waterPass.setActive(key === 'reef');
-  // In the dark map the fruit has to find itself: give the produce an
-  // emissive lift so silhouettes read against the black cavern.
-  for (const model of produce) for (const part of model.children) {
-    const material = part.material;
-    if (!material.map) material.emissive.setHex(data.dark ? 0x24301e : 0x000000);
-    else { material.emissive.copy(material.color).multiplyScalar(data.dark ? 0.34 : 0); }
-  }
+
+  for (const part of starfruit.children) part.material.emissiveIntensity = data.dark ? 0 : 1;
 
   document.querySelector('#map-tag').textContent = data.tag;
   document.querySelectorAll('.map-option').forEach(button => button.classList.toggle('active', button.dataset.map === key));
@@ -383,6 +353,7 @@ function buildMap(key) {
       detail(material,key,'outcrop',habitat.clock);
     const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
     mesh.frustumCulled = false;
+    mesh.castShadow = mesh.receiveShadow = !!data.dark;
     entries.forEach((entry, index) => {
       const { position, rotation, scale, color } = getTransform(entry, index);
       dummy.position.copy(position); dummy.rotation.set(0, rotation, 0);
@@ -467,14 +438,8 @@ function buildMap(key) {
     beds.push(...ridges.filter((_,i)=>i%3===0));
     addInstances(landform(key), new THREE.MeshStandardMaterial({
       map: surface(key, 1, 1), roughness: .92, vertexColors: true,
-      emissive: new THREE.Color(data.floorTint).multiplyScalar(data.dark ? .3 : .1),
+      emissive: new THREE.Color(data.floorTint).multiplyScalar(data.dark ? 0 : .1),
     }), ridges, entry => entry);
-    // Glowing crystal veins on selected lobes: lane markers that also make the
-    // ridges legible inside the dark cavern's light pool. Cloned material
-    // because per-map instances dispose theirs.
-    if(data.dark)addInstances(new THREE.OctahedronGeometry(1, 0), glowMaterial.clone(),
-      ridges.filter((_, i) => i % 3 === 1),
-      e => ({ position: e.position.clone().add(new THREE.Vector3(0, e.scale.y * .92, 0)), rotation: e.rotation, scale: new THREE.Vector3(.3, .7, .3) }));
     // Cavern: a stalactite row hangs directly above each ridge line, closing
     // the corridor overhead so the rings read as tubes of connected caves.
     if (data.dark) {
@@ -498,7 +463,6 @@ function buildMap(key) {
       });
       addInstances(stalGeometry, new THREE.MeshStandardMaterial({
         map: surface(key, 1, 1), roughness: .95, flatShading: true,
-        emissive: new THREE.Color(data.floorTint).multiplyScalar(.3),
       }), stalEntries, entry => entry);
     }
     // Reef: seafloor vents breathe spiralling bubble columns.
@@ -566,7 +530,10 @@ function buildMap(key) {
       return { position:new THREE.Vector3(17*Math.sin(a)+6*Math.sin(yaw),-2,17*Math.cos(a)-6*Math.cos(yaw)),rotation:-yaw,
         scale:gateSize,color:new THREE.Color(r.color) };
     });
-    const gateMesh=addInstances(new THREE.TorusGeometry(1,.03,6,64),new THREE.MeshBasicMaterial({transparent:true,opacity:.65}),gates,entry=>entry);
+    const gateMaterial = data.dark ? new THREE.MeshStandardMaterial({ roughness:.52 })
+      : new THREE.MeshBasicMaterial({transparent:true,opacity:.65});
+    const gateMesh=addInstances(new THREE.TorusGeometry(1,.03,6,64),gateMaterial,gates,entry=>entry);
+    gateMesh.castShadow = false;
     raceGateUpdater=(slots)=>{
       const g=new THREE.Object3D();
       gates.forEach((entry,i)=>{
@@ -590,7 +557,7 @@ function buildMap(key) {
     });
   } else if (data.obstacles === 'crystal') {
     const geometry = new THREE.OctahedronGeometry(1, 0);
-    const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.27, metalness: 0.26, emissive: 0x241c48, emissiveIntensity: data.dark ? 0.6 : 0.28 });
+    const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.27, metalness: 0.26 });
     addInstances(geometry, material, placements, (p, i) => {
       const size = rand(1.1, 1.9), heightScale = rand(1.35, 2.2), scale = p.scale * size;
       const center = p.position.clone().add(new THREE.Vector3(0, size * heightScale * p.scale, 0));
@@ -639,7 +606,10 @@ function buildMap(key) {
   const firstDecoration=mapVisuals.length;
   scatterHabitat(key,beds,addInstances,habitat.clock,MOBILE);
   schools.setMap(key, placements, obstacleMeshes);
-  for(const mesh of mapVisuals.slice(firstDecoration))mesh.userData.softFoliage=true;
+  for (const mesh of mapVisuals.slice(firstDecoration)) {
+    mesh.userData.softFoliage = true;
+    mesh.castShadow = false;
+  }
   if (!race?.joined) {
     for (let i = 0; i < SOLO_FRUIT_COUNT; i++) spawnFruit(i === 0);
     placeSoloBoost();
@@ -654,6 +624,7 @@ const { produce, starfruit } = createHarvestModels();
 let produceIndex = 0;
 const hazards = [];
 const boosts = boostModels();
+const caveBoosts = boostModels(true);
 let soloBoost, nextBoost = 'magnet', soloEffect = null, effectTime = 0;
 const powerLabel = document.querySelector('#active-power');
 function effectHud(kind,seconds) {
@@ -663,7 +634,8 @@ function effectHud(kind,seconds) {
 }
 function placeSoloBoost() {
   if (soloBoost) world.remove(soloBoost);
-  soloBoost=boosts[nextBoost].clone();
+  soloBoost=(currentMap === 'crystal' ? caveBoosts : boosts)[nextBoost].clone();
+  soloBoost.traverse(part=>{ if(part.isMesh)part.receiveShadow=currentMap === 'crystal'; });
   soloBoost.userData.kind=nextBoost;
   { const ks = Object.keys(EFFECTS); nextBoost = ks[(ks.indexOf(nextBoost) + 1) % ks.length]; }
   const p=state.position.clone().addScaledVector(state.direction,5);
@@ -719,6 +691,7 @@ function clearForFruit(p) {
 function spawnFruit(starter = false, bonus = false) {
   const template = bonus ? starfruit : produce[produceIndex++ % produce.length];
   const fruit = template.clone();
+  fruit.traverse(part=>{ if(part.isMesh)part.receiveShadow=currentMap === 'crystal'; });
   const p = new THREE.Vector3();
   let openingDistance = 0;
   if (starter) {
@@ -754,6 +727,7 @@ function spawnFruit(starter = false, bonus = false) {
 function addPatrol(target) {
   const enemy = MAPS[currentMap].enemy;
   const { root: mine, ...rig } = createPatrolModel(enemy.model);
+  mine.traverse(part=>{ if(part.isMesh)part.receiveShadow=currentMap === 'crystal'; });
   const anchor = target.position.clone();
   // Patrol alongside the pickup, leaving a clear approach from the opposite side.
   anchor.x += anchor.x > 0 ? -4 : 4;
@@ -998,7 +972,7 @@ function updateBearing(dt) {
   bearingTime += dt;
   if (bearingTime < .09) return;
   bearingTime = 0;
-  if (!fruitMeshes.length) return;
+  if (currentMap === 'crystal' || !fruitMeshes.length) return;
   let nearest = fruitMeshes[0];
   for (const fruit of fruitMeshes) {
     if (fruit.userData.bonus) { nearest = fruit; break; }
@@ -1157,15 +1131,11 @@ function chase(dt) {
   if (Math.abs(camera.fov - fovWant) > 0.05) { camera.fov += (fovWant - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
   headLight.position.copy(state.position).addScaledVector(state.direction, 1.6);
   headLight.position.y += 1.1;
-  auraLight.position.copy(state.position).addScaledVector(state.direction, 0.4);
-  auraLight.position.y += 1.3;
-  mouthTorch.position.copy(state.position).addScaledVector(state.direction, 0.6);
-  mouthTorch.position.y += 0.05;
-  mouthAim.position.copy(state.position).addScaledVector(state.direction, 13);
-  mouthAim.position.y += .05;
-  beamGroup.position.copy(mouthTorch.position);
-  beamGroup.quaternion.setFromUnitVectors(forward, state.direction);
+  flashlight.aim(state.position,state.direction);
 }
+
+const flashlightReveals = fruit => flashlight.strength(fruit.position) > .26
+  && !cameraGuard.blocksSight(flashlight.origin,fruit.position);
 
 function animate(time) {
   requestAnimationFrame(animate);
@@ -1210,10 +1180,11 @@ function animate(time) {
   // sprites froze mid-burst - driftless orbs hanging where a snake died.
   const animating=sparks.tick(moving || gameOver || race?.joined ? dt : 0,canvas.height);
   if (moving || (animating && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
-    drawHarvestMarkers(inPlay && !race?.joined ? fruitMeshes : [], markedFruit,
-      clamp((chainExpires-runTime)/chainWindow, 0, 1));
+    const dark = MAPS[currentMap].dark;
+    drawHarvestMarkers(inPlay && !race?.joined ? fruitMeshes : [], dark ? null : markedFruit,
+      clamp((chainExpires-runTime)/chainWindow, 0, 1), dark ? flashlightReveals : undefined);
     habitat.update(time/1000);
-    ambience.update(dt,state.position,state.direction);
+    ambience.update(dt,dark ? flashlight.origin : state.position,state.direction);
     schools.update(dt,state.position);
     bubbleVents.update(dt);
     breath.update(dt, breathOrigin.copy(state.position).addScaledVector(state.direction, .7), inPlay && !race?.joined);
@@ -1221,20 +1192,6 @@ function animate(time) {
     powerFx.update(fxTime, state.position, state.direction, soloEffect);
 
     if (waterPass) waterPass.update(time / 1000);
-    torches.animate(time / 1000);
-    if (MAPS[currentMap].dark) {
-      const flick = 0.97 + 0.02 * Math.sin(time * 0.002) + 0.01 * Math.sin(time * 0.007 + 2);
-      headLight.intensity = 55 * flick;
-      auraLight.intensity = 16 * flick;
-      mouthTorch.intensity = 460 * flick;
-      beamMaterials[0].opacity = 0.055 * flick;
-      beamMaterials[1].opacity = 0.08 * flick;
-    } else {
-      headLight.intensity = 10;
-      auraLight.intensity = 0;
-      mouthTorch.intensity = 0;
-    }
-    beamGroup.visible = !!MAPS[currentMap].dark;
     if (composer) composer.render();
     else renderer.render(scene,camera);
     animate.lastDraw=time;
@@ -1324,6 +1281,10 @@ document.querySelector('#maps-toggle').addEventListener('click', event => {
   event.currentTarget.setAttribute('aria-expanded', String(open));
   if (open && !paused) setPaused(true);
 });
+function habitatIntro() {
+  return currentMap === 'crystal' ? 'Sweep your flashlight through the cavern to find fruit. Bats start patrolling after three catches.'
+    : `Collect the fruit. After three catches, angry ${MAPS[currentMap].enemy.name} start patrolling the harvest.`;
+}
 document.querySelectorAll('.map-option').forEach(button => button.addEventListener('click', () => {
   document.querySelector('#app').classList.remove('choosing-map');
   document.querySelector('#maps-toggle').setAttribute('aria-expanded', 'false');
@@ -1334,7 +1295,7 @@ document.querySelectorAll('.map-option').forEach(button => button.addEventListen
     // up, so you can pick your level before ever moving.
     buildMap(currentMap);
     document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
-    document.querySelector('.message-card p').textContent = `Collect the fruit. After three catches, angry ${MAPS[currentMap].enemy.name} start patrolling the harvest.`;
+    document.querySelector('.message-card p').textContent = habitatIntro();
   } else resetGame();
 }));
 window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); setRenderScale(); renderer.setSize(innerWidth, innerHeight); composer?.setSize(innerWidth, innerHeight); });
@@ -1347,8 +1308,11 @@ const forward=new THREE.Vector3(0,0,-1);
 const green=headMaterial.color.clone();
 const shellColor=bodyMaterial.color.clone();
 const collarGeometry = new THREE.TorusGeometry(.38,.045,7,28);
-function racerCollar(slot) {
-  const mesh=new THREE.Mesh(collarGeometry,new THREE.MeshBasicMaterial({color:RACERS[slot].color}));
+function racerCollar(slot, map) {
+  const color = RACERS[slot].color;
+  const material = map === 'crystal' ? new THREE.MeshStandardMaterial({color})
+    : new THREE.MeshBasicMaterial({color});
+  const mesh=new THREE.Mesh(collarGeometry,material);
   mesh.position.z=.42;
   return mesh;
 }
@@ -1372,13 +1336,14 @@ function makePeer(slot) {
   if(slot!==mySlot) {
     root=new THREE.Group();head=headRoot.clone();geometry=bodyGeometry.clone();
     tint=bodyMaterial.clone();tint.vertexColors=false;tint.color.setHex(RACERS[slot].color);
-    tint.emissive.setHex(RACERS[slot].color);tint.emissiveIntensity=.28;
+    tint.emissive.setHex(RACERS[slot].color);tint.emissiveIntensity=currentMap === 'crystal' ? 0 : .28;
     headTint=headMaterial.clone();
     headTint.color.setHex(RACERS[slot].color);
     headTint.emissive.setHex(RACERS[slot].color).multiplyScalar(.35);
+    if (currentMap === 'crystal') headTint.emissiveIntensity = 0;
     // Skull and jaw ride the tinted skin; the eye detail mesh stays shared.
     head.traverse(o=>{ if(o.isMesh && o.material===headMaterial) o.material=headTint; });
-    collar=racerCollar(slot);
+    collar=racerCollar(slot,currentMap);
     if(localCollar)head.remove(head.getObjectByName('local-collar'));
     head.add(collar);
     const body=new THREE.Mesh(geometry,tint);body.frustumCulled=false;
@@ -1390,8 +1355,10 @@ function makePeer(slot) {
 function raceItem(item) {
   let mesh=raceItems.get(item.id);
   if(!mesh) {
-    const template=boosts[item.kind] || produce[['apple','pear','mandarin'].indexOf(item.kind)];
-    mesh=template.clone();world.add(mesh);raceItems.set(item.id,mesh);
+    const template=(currentMap === 'crystal' ? caveBoosts : boosts)[item.kind] || produce[['apple','pear','mandarin'].indexOf(item.kind)];
+    mesh=template.clone();
+    mesh.traverse(part=>{ if(part.isMesh)part.receiveShadow=currentMap === 'crystal'; });
+    world.add(mesh);raceItems.set(item.id,mesh);
     if(!boosts[item.kind])fruitMeshes.push(mesh);
   }
   mesh.position.set(item.x,item.y,item.z);
@@ -1417,7 +1384,7 @@ race=setupRooms({
     delete document.querySelector('#app').dataset.screen;
     mySlot=slot; gameOver=false;paused=false; // race motion gates on race.joined; a stale 'paused' here would deafen mouse/joystick steering for the whole race
     document.querySelector('.status-pill').classList.remove('paused');
-    localCollar=racerCollar(slot);localCollar.name='local-collar';headRoot.add(localCollar);
+    localCollar=racerCollar(slot,map);localCollar.name='local-collar';headRoot.add(localCollar);
     bodyMaterial.color.setHex(RACERS[slot].color);
     headMaterial.color.setHex(RACERS[slot].color);
     document.body.classList.add('racing');document.querySelector('#message').classList.remove('show');
@@ -1484,6 +1451,6 @@ if (!new URLSearchParams(location.search).get('run')) {
 }
 document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
 document.querySelector('.message-card h1').textContent = 'Orbit Snake';
-document.querySelector('.message-card p').textContent = `Collect the fruit. After three catches, angry ${MAPS[currentMap].enemy.name} start patrolling the harvest.`;
+document.querySelector('.message-card p').textContent = habitatIntro();
 document.querySelector('#resume-button').textContent = 'Start run →';
 animate(0);

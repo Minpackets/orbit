@@ -19,15 +19,15 @@ const BIOMES = {
 export function createSchools(mobile) {
   const clock = { value: 0 };
   const fishMesh = createReefFish(6 * 25, clock);
-  const { body: bugMesh, halo } = createCaveFireflies(8 * 9, clock);
-  for (const mesh of [fishMesh, bugMesh, halo]) {
+  const bugMesh = createCaveFireflies(8 * 9, clock);
+  for (const mesh of [fishMesh, bugMesh]) {
     mesh.frustumCulled = false;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.visible = false;
   }
   const object = new THREE.Group();
   const butterflies = createButterflies(mobile);
-  object.add(fishMesh, bugMesh, halo, butterflies.mesh);
+  object.add(fishMesh, bugMesh, butterflies.mesh);
 
   const dummy = new THREE.Object3D();
   dummy.rotation.order = 'YXZ';
@@ -52,10 +52,6 @@ export function createSchools(mobile) {
     const count = biome.groups[mobile ? 1 : 0];
     const per = biome.per[mobile ? 1 : 0];
     mesh.count = count * per;
-    if (kind === 'bug') {
-      halo.visible = true;
-      halo.count = mesh.count;
-    }
     groups = [];
     for (let g = 0; g < count; g++) {
       const angle = rand() * TAU, radius = g === 0 ? 6 : 12 + rand() * 13;
@@ -83,7 +79,6 @@ export function createSchools(mobile) {
         } else {
           tint.multiplyScalar(0.6 + rand() * 0.55); // some embers burn dim
           mesh.setColorAt(g * per + i, tint);
-          halo.setColorAt(g * per + i, tint);
           const bug = {
             target: new THREE.Vector3(),
             until: rand() * 4,
@@ -100,7 +95,6 @@ export function createSchools(mobile) {
       groups.push(group);
     }
     mesh.instanceColor.needsUpdate = true;
-    if (kind === 'bug') halo.instanceColor.needsUpdate = true;
   }
 
   // Group anchor: wander, panic away from the snake, then stay in open water.
@@ -136,7 +130,7 @@ export function createSchools(mobile) {
       if (butterflies.mesh.visible) butterflies.reset(trees, obstacles);
       mapKey = key;
       kind = BIOMES[key] ? BIOMES[key].kind : null;
-      fishMesh.visible = bugMesh.visible = halo.visible = false;
+      fishMesh.visible = bugMesh.visible = false;
       clock.value = 0;
       if (kind) layout(key);
     },
@@ -211,20 +205,14 @@ export function createSchools(mobile) {
             const lantern = .29 + .92 * beat * beat;
             tint.setHex(index % 3 ? BIOMES.crystal.a : BIOMES.crystal.b).multiplyScalar(lantern);
             bugMesh.setColorAt(index, tint);
-            halo.setColorAt(index, tint);
           }
           dummy.updateMatrix();
           mesh.setMatrixAt(index, dummy.matrix);
-          if (kind === 'bug') halo.setMatrixAt(index, dummy.matrix);
           index++;
         }
       }
       mesh.instanceMatrix.needsUpdate = true;
-      if (kind === 'bug') {
-        halo.instanceMatrix.needsUpdate = true;
-        halo.instanceColor.needsUpdate = true;
-        bugMesh.instanceColor.needsUpdate = true;
-      }
+      if (kind === 'bug') bugMesh.instanceColor.needsUpdate = true;
     },
   };
 }

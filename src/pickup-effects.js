@@ -170,10 +170,10 @@ export function createHarvestMarkers(world, capacity) {
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   world.add(mesh);
   const transform = new THREE.Matrix4();
-  return (fruits, target, remaining) => {
+  return (fruits, target, remaining, visible) => {
     let count = 0;
     for (const fruit of fruits) {
-      if (!fruit.parent || (remaining <= 0 && fruit !== target)) continue;
+      if (!fruit.parent || (remaining <= 0 && fruit !== target) || (visible && !visible(fruit))) continue;
       transform.makeTranslation(fruit.position.x, fruit.position.y, fruit.position.z);
       mesh.setMatrixAt(count, transform);
       flags[count++] = fruit.userData.bonus ? 2 : Number(fruit === target);

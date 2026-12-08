@@ -46,7 +46,7 @@ const AMBIENCE = {
     { sprite: bubbleSprite, color: 0xeafcff, size: 1.15, opacity: 0.16, share: 0.2 },
   ] },
   crystal: { rise: -0.16, drift: 0.18, layers: [
-    { sprite: softSprite, color: 0xbcaef2, size: 0.2, opacity: 0.4, share: 1 },
+    { sprite: softSprite, color: 0xffdeb5, size: 0.19, opacity: 0.49, share: 1 },
   ] },
   garden: { rise: 0.24, drift: 0.4, layers: [
     { sprite: softSprite, color: 0xffe9a8, size: 0.3, opacity: 0.55, share: 0.7 },
@@ -90,8 +90,8 @@ export function createAmbience(world, mobile) {
       shader.vertexShader='varying float moteLight;uniform vec3 torchEye,torchDirection;uniform float caveMode;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
         vec3 ray=position-torchEye;
         float d=max(.01,length(ray));
-        float lit=smoothstep(.80,.98,dot(ray/d,torchDirection))*(1.-smoothstep(8.,30.,d));
-        moteLight=mix(1.,.14+2.7*lit,caveMode);`);
+        float lit=smoothstep(.918,.975,dot(ray/d,torchDirection))*(1.-smoothstep(9.,24.,d));
+        moteLight=mix(1.,lit,caveMode);`);
       shader.fragmentShader='varying float moteLight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', 'diffuseColor.a*=moteLight;\n#include <opaque_fragment>');
     };
     const points = new THREE.Points(geometry, material);
@@ -198,55 +198,6 @@ export function createBreath(world) {
         if (life[i] <= 0) p[j + 1] = 1e4;
       }
       attribute.needsUpdate = true;
-    },
-  };
-}
-
-// Warm flame + light pair for torch-lit maps.
-export function createTorches(world, scene, radius, y, count) {
-  const flameMaterial = new THREE.MeshBasicMaterial({
-    color: 0xffb060, transparent: true, opacity: 0.82, depthWrite: false,
-    blending: THREE.AdditiveBlending, toneMapped: false,
-  });
-  const group = new THREE.Group();
-  group.visible = false;
-  world.add(group);
-  const flames = [], lights = [];
-  for (let i = 0; i < count; i++) {
-    const angle = i * Math.PI * 2 / count + 0.4;
-    const spot = new THREE.Vector3(Math.cos(angle) * (radius - 2.2), y, Math.sin(angle) * (radius - 2.2));
-    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 6), flameMaterial);
-    bowl.position.copy(spot).setY(spot.y - 0.28);
-    bowl.scale.set(1, 0.55, 1);
-    group.add(bowl);
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.5, 7), flameMaterial);
-    flame.position.copy(spot).setY(spot.y + 0.5);
-    flame.userData.seed = i * 2.4;
-    group.add(flame);
-    flames.push(flame);
-    // Only every other torch gets a real light; flame brightness does the rest.
-    if (i % 2 === 0) {
-      const light = new THREE.PointLight(0xffa050, 0, 30, 1.8);
-      light.position.copy(spot).setY(spot.y + 0.8);
-      light.visible = false;
-      scene.add(light);
-      lights.push(light);
-    }
-  }
-  const flicker = (t, seed) => 0.84 + 0.1 * Math.sin(t * 11.3 + seed) + 0.06 * Math.sin(t * 37.7 + seed * 2.6);
-  return {
-    group,
-    setActive(on) {
-      group.visible = on;
-      for (const light of lights) light.visible = on;
-    },
-    animate(t) {
-      if (!group.visible) return;
-      for (const flame of flames) {
-        const f = flicker(t, flame.userData.seed);
-        flame.scale.set(0.72 + 0.3 * f, 0.55 + 0.65 * f, 0.72 + 0.3 * f);
-      }
-      lights.forEach((light, i) => { light.intensity = 60 * flicker(t, i * 3.1); });
     },
   };
 }

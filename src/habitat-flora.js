@@ -217,6 +217,7 @@ function mineralCluster() {
   const geo=new THREE.BufferGeometry();
   geo.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
   geo.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+  geo.computeVertexNormals();
   return geo;
 }
 
@@ -351,7 +352,7 @@ function scatterFloor(key, add, mobile, rand) {
       position,rotation,scale:scale.multiply(new THREE.Vector3(.5,.57,.54)),
     }));
     add(mineralCluster(),new THREE.MeshStandardMaterial({
-      vertexColors:true,roughness:.42,emissive:0x213949,emissiveIntensity:.47,
+      vertexColors:true,roughness:.42,metalness:.13,
     }),gravel,e=>e);
     return;
   }
@@ -384,7 +385,7 @@ export function scatterHabitat(key, beds, add, clock, mobile) {
       p.y+=bed.scale.y*.72-.12;
       return { position:p, scale, rotation:rand()*TAU };
     });
-    add(mineralCluster(), new THREE.MeshBasicMaterial({ vertexColors:true }), clusters, e => e);
+    add(mineralCluster(), new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.38, metalness:.16 }), clusters, e => e);
     return;
   }
   for (const bed of beds) {

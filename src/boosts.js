@@ -1,19 +1,19 @@
 import * as THREE from "three";
 import { EFFECTS } from "./race-rules.js";
 
-export function boostModels() {
+export function boostModels(litOnly = false) {
   return Object.fromEntries(
     Object.entries(EFFECTS).map(([kind, effect]) => {
       const model = new THREE.Group();
       const enamel = new THREE.MeshStandardMaterial({
         color: effect.color,
         emissive: effect.color,
-        emissiveIntensity: 0.45,
+        emissiveIntensity: litOnly ? 0 : 0.45,
         roughness: 0.28,
       });
       const halo = new THREE.Mesh(
         new THREE.TorusGeometry(0.87, 0.026, 5, 36),
-        new THREE.MeshBasicMaterial({ color: effect.color }),
+        litOnly ? enamel : new THREE.MeshBasicMaterial({ color: effect.color }),
       );
       halo.rotation.x = 0.3;
       model.add(halo);

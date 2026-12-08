@@ -41,6 +41,17 @@ export function createCameraGuard() {
       }
     }
   }
+  function collectSolids(anchor, direction, length, clearance) {
+    candidates.length = 0;
+    ray.set(anchor, direction);
+    for (const solid of solids) {
+      const { center, radius } = solid.bounds;
+      if (anchor.distanceToSquared(center) > (length + radius + clearance) ** 2)
+        continue;
+      if (ray.ray.distanceSqToPoint(center) <= (radius + clearance) ** 2)
+        candidates.push(solid.proxy);
+    }
+  }
   function solve(camera, anchor, wanted, map, racing) {
     direction.subVectors(wanted, anchor);
     let length = direction.length();
@@ -88,15 +99,7 @@ export function createCameraGuard() {
         if (d === length) break;
       }
     }
-    candidates.length = 0;
-    ray.set(anchor, direction);
-    for (const solid of solids) {
-      const { center, radius } = solid.bounds;
-      if (anchor.distanceToSquared(center) > (length + radius + clearance) ** 2)
-        continue;
-      if (ray.ray.distanceSqToPoint(center) <= (radius + clearance) ** 2)
-        candidates.push(solid.proxy);
-    }
+    collectSolids(anchor,direction,length,clearance);
     if (candidates.length) {
       right.crossVectors(direction, normalUp);
       if (right.lengthSq() < 0.00001) right.set(1, 0, 0);
@@ -117,5 +120,16 @@ export function createCameraGuard() {
     }
     camera.position.copy(anchor).addScaledVector(direction, length);
   }
-  return { rebuild, solve };
+  function blocksSight(origin, target) {
+    direction.subVectors(target,origin);
+    const length = direction.length();
+    if (length < .35) return false;
+    direction.multiplyScalar(1/length);
+    collectSolids(origin,direction,length,0);
+    if (!candidates.length) return false;
+    ray.far = length - .28;
+    hits.length = 0;
+    return ray.intersectObjects(candidates,false,hits).length > 0;
+  }
+  return { rebuild, solve, blocksSight };
 }

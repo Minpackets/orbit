@@ -24,13 +24,16 @@ scales.onBeforeCompile = shader => {
 const membrane = new THREE.MeshStandardMaterial({
   vertexColors:true, side:THREE.DoubleSide, roughness:.81, emissive:0x261725, emissiveIntensity:.37,
 });
+const batWing = new THREE.MeshStandardMaterial({ vertexColors:true, side:THREE.DoubleSide, roughness:.81 });
 const feathers = new THREE.MeshStandardMaterial({ vertexColors:true, side:THREE.DoubleSide, roughness:.75 });
 const fur = new THREE.MeshStandardMaterial({
-  vertexColors:true, roughness:.94, emissive:0x2e202f, emissiveIntensity:.46,
+  vertexColors:true, roughness:.94,
 });
 const eyeMaterial = new THREE.MeshStandardMaterial({
   vertexColors:true, roughness:.22, emissive:0x311917, emissiveIntensity:.30,
 });
+const batEye = new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.22 });
+const darkWarning = new THREE.MeshStandardMaterial({color:0xed6744, roughness:.72});
 const throatMaterial = new THREE.MeshBasicMaterial({ color:0x200b18 });
 const warningMaterial = new THREE.MeshBasicMaterial({ color:0xed6744, transparent:true, opacity:.68 });
 const warningGeometry = new THREE.TorusGeometry(.98,.022,6,48).rotateX(Math.PI/2);
@@ -98,7 +101,7 @@ function hinge(parent,name,x,y,z) {
   return group;
 }
 
-function eyes(group, x, y, z, size, irisColor, slit, browColor) {
+function eyes(group, x, y, z, size, irisColor, slit, browColor, material=eyeMaterial) {
   const parts=[], iris=rgb(irisColor), dark=rgb(0x151320), edge=rgb(browColor), glint=rgb(0xfff7dc);
   const up=new THREE.Vector3(0,1,0);
   for (const side of [-1,1]) {
@@ -119,7 +122,7 @@ function eyes(group, x, y, z, size, irisColor, slit, browColor) {
     parts.push(brow.applyMatrix4(new THREE.Matrix4().makeBasis(right,vertical,normal)
       .setPosition(center.clone().addScaledVector(vertical,size*.82).addScaledVector(normal,size*.44))));
   }
-  batch(group,eyeMaterial,parts);
+  batch(group,material,parts);
 }
 
 function fangs(count,spread,front,length,down) {
@@ -216,7 +219,7 @@ function duskBat(root) {
   batch(upper,fur,[oval([0,.07,-.18],[.296,.157,.278],cheeks),
     ...fangs(4,.159,-.30,.178,true)]);
   batch(lower,fur,[oval([0,-.085,-.16],[.241,.126,.25],cheeks),...fangs(4,.12,-.26,.10,false)]);
-  eyes(root,.263,.319,-.687,.105,0xff9f55,.51,0x442738);
+  eyes(root,.263,.319,-.687,.105,0xff9f55,.51,0x442738,batEye);
   const ears=[];
   for(const side of [-1,1]) {
     ears.push(makeFin([
@@ -224,8 +227,8 @@ function duskBat(root) {
       [side*.265,1.05,-.42],[side*.396,.82,-.32],[side*.422,.49,-.36],
     ],[0x462d46,0xb36776,0xd4939a],.13));
   }
-  batch(root,membrane,ears);
-  makeBatWings(root, membrane);
+  batch(root,batWing,ears);
+  makeBatWings(root,batWing);
 }
 
 function sunRaptor(root) {
@@ -265,7 +268,7 @@ export function createPatrolModel(species) {
     template = new THREE.Group();
     template.name = species;
     ({ fish:snapfish, bat:duskBat, bird:sunRaptor })[species](template);
-    const warning = new THREE.Mesh(warningGeometry,warningMaterial);
+    const warning = new THREE.Mesh(warningGeometry,species==='bat'?darkWarning:warningMaterial);
     warning.position.y = -.66;
     template.add(warning);
     templates.set(species,template);
