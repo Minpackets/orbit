@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createReefSurface, reefWaterline } from "./reef-surface.js";
+import { createMeadowGrass } from "./garden-meadow.js";
 
 export const RADIUS = 40,
   HEIGHT = 13;
@@ -164,6 +165,11 @@ export function detail(material, map, face, clock) {
         smoothstep(.38,.94,sin(site.z*.48+site.x*.21)+.24*cos(site.y*.72));
       outgoingLight*=1. + vein*vec3(.20,.35,.42);
     `;
+    const lawn = face === "floor" ? `
+      float meadow = .50+.50*sin(site.x*.33 + site.z*.17)*cos(site.z*.36-site.x*.18);
+      float sunlight = smoothstep(.09,.91,meadow);
+      outgoingLight *= mix(vec3(.79,.91,.87),vec3(1.08,1.05,.78),sunlight);
+    ` : "";
     const garden = `
       float leaf=sin(site.x*1.2+site.z*.7)+.67*sin(site.x*2.15-site.z*1.48+habitatTime*.21);
       float shade=smoothstep(-.36,.7,leaf)*smoothstep(-.15,.74,sin(site.z*.25+site.x*.16));
@@ -177,7 +183,7 @@ export function detail(material, map, face, clock) {
     `;
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <opaque_fragment>",
-      (map === "reef" ? reef + contact : map === "crystal" ? cave : garden) +
+      (map === "reef" ? reef + contact : map === "crystal" ? cave : garden + lawn) +
         "\n#include <opaque_fragment>",
     );
   };
@@ -243,7 +249,7 @@ function glasshouse() {
 
 export function createHabitat(scene, world, surface, mobile) {
   const clock = { value: 0 };
-  let current, panorama, activeLayout;
+  let current, panorama, activeLayout, grass;
   function rebuild(key, data, race) {
     const layout = key + (race ? "-race" : "-solo");
     if (activeLayout === layout) return;
@@ -256,6 +262,7 @@ export function createHabitat(scene, world, surface, mobile) {
       });
     }
     current = new THREE.Group();
+    grass = null;
     world.add(current);
     scene.background = new THREE.Color(data.color);
     if ((key === "garden" || key === "reef") && !panorama) {
@@ -275,7 +282,9 @@ export function createHabitat(scene, world, surface, mobile) {
         wall = face === "wall";
       const repeat = wall ? [8, 1.6] : roof ? [4, 4] : [6, 6];
       const water = roof && key === "reef";
-      const tex = water ? surface("reef", 6, 6) : surface(key, ...repeat);
+      const lawn = key === "garden" && face === "floor";
+      const tex = water ? surface("reef", 6, 6)
+        : lawn ? surface("garden-lawn", 18, 18) : surface(key, ...repeat);
       let mat;
       if (water) mat = createReefSurface(clock, panorama, tex, mobile, RADIUS, HEIGHT);
       else if (key === "garden" && (roof || wall)) {
@@ -289,10 +298,10 @@ export function createHabitat(scene, world, surface, mobile) {
       } else {
         mat = new THREE.MeshStandardMaterial({
           map: tex,
-          color: roof ? data.ceilTint : wall ? data.wallTint : data.floorTint,
+          color: lawn ? 0xc5eda8 : roof ? data.ceilTint : wall ? data.wallTint : data.floorTint,
           roughness: key === "crystal" ? 0.66 : 0.86,
           side: THREE.DoubleSide, // relief lobes can face either way at close range
-          bumpMap: mobile ? null : tex,
+          bumpMap: mobile || lawn ? null : tex,
           bumpScale: wall ? 0.31 : 0.19,
         });
         detail(mat, key, face, clock);
@@ -303,6 +312,8 @@ export function createHabitat(scene, world, surface, mobile) {
       current.add(panel);
     }
     if (key === "garden") {
+      grass = createMeadowGrass(RADIUS,floorY,clock,mobile);
+      current.add(grass.mesh);
       const plinth = new THREE.Mesh(
         new THREE.CylinderGeometry(39.93, 39.93, 6.7, 112, 1, true),
         new THREE.MeshStandardMaterial({
@@ -319,8 +330,9 @@ export function createHabitat(scene, world, surface, mobile) {
   return {
     clock,
     rebuild,
-    update(t) {
+    update(t, cameraPosition) {
       clock.value = t;
+      if (grass && cameraPosition) grass.update(cameraPosition);
     },
   };
 }

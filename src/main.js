@@ -1183,7 +1183,7 @@ function animate(time) {
     const dark = MAPS[currentMap].dark;
     drawHarvestMarkers(inPlay && !race?.joined ? fruitMeshes : [], dark ? null : markedFruit,
       clamp((chainExpires-runTime)/chainWindow, 0, 1), dark ? flashlightReveals : undefined);
-    habitat.update(time/1000);
+    habitat.update(time/1000,camera.position);
     ambience.update(dt,dark ? flashlight.origin : state.position,state.direction);
     schools.update(dt,state.position);
     bubbleVents.update(dt);
