@@ -1149,6 +1149,7 @@ function animate(time) {
 }
 
 function setMouseSteering(event) {
+  if (paused || gameOver) return; // the now click-through pause/start backdrop must not aim the snake
   const rect = canvas.getBoundingClientRect();
   mouse.x = (event.clientX - rect.left) / rect.width * 2 - 1;
   mouse.y = (event.clientY - rect.top) / rect.height * 2 - 1;
@@ -1174,6 +1175,7 @@ const joystick = document.querySelector('#joystick');
 const knob = document.querySelector('#joy-knob');
 let joyPointer = null;
 function moveJoy(e) {
+  if (paused || gameOver) return;
   const rect = joystick.getBoundingClientRect();
   const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
   const dx = e.clientX - cx, dy = e.clientY - cy, max = rect.width * 0.34;
@@ -1241,7 +1243,12 @@ document.querySelectorAll('.map-option').forEach(button => button.addEventListen
   document.querySelector('#maps-toggle').setAttribute('aria-expanded', 'false');
   if (button.dataset.map === currentMap) return;
   currentMap = button.dataset.map;
-  resetGame();
+  if (paused && !gameOver && !fruitEaten && !score) {
+    // Start screen or fresh pause: swap the arena in place and keep the card
+    // up, so you can pick your level before ever moving.
+    buildMap(currentMap);
+    document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
+  } else resetGame();
 }));
 window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); setRenderScale(); renderer.setSize(innerWidth, innerHeight); composer?.setSize(innerWidth, innerHeight); });
 
