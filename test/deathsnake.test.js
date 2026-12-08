@@ -42,6 +42,8 @@ test("self hits use the visible body and skip the neck", () => {
 });
 
 function startRoom(t, mode, count) {
+  let elapsed = 1000;
+  t.mock.method(performance, "now", () => elapsed);
   let seed = 281;
   t.mock.method(Math, "random", () => ((seed = (Math.imul(1664525,seed)+1013904223) >>> 0) / 4294967296));
   const messages = [];
@@ -50,16 +52,22 @@ function startRoom(t, mode, count) {
   }, mode);
   for (let i = 0; i < count; i++) room.add(i);
   room.input(0, { type: "start" });
-  return { room, messages, last: type => messages.findLast(m => m.type === type) };
+  function advance(ticks) {
+    for (let i = 0; i < ticks; i++) {
+      elapsed += 1000 / 30;
+      room.tick();
+    }
+  }
+  return { room, advance, messages, last: type => messages.findLast(m => m.type === type) };
 }
 
 test("first death ends a four-player round, shared result and clean rematch", t => {
-  const { room, last } = startRoom(t, "deathsnake", 4);
-  for (let i = 0; i < 120; i++) room.tick();
+  const { room, advance, last } = startRoom(t, "deathsnake", 4);
+  advance(120);
   assert.equal(last("lobby").phase, "playing");
   assert.ok(last("frame").players.every(p => p.length >= 10));
   room.input(0, { type: "steer", x: 0, y: -1 });
-  for (let i = 0; i < 180; i++) room.tick();
+  advance(180);
   assert.deepEqual(last("lobby").result, { out: [{ slot: 0, cause: "wall" }], survivors: [1,2,3] });
   room.input(0, { type: "start" });
   assert.equal(last("lobby").phase, "playing");
@@ -70,8 +78,8 @@ test("first death ends a four-player round, shared result and clean rematch", t 
 });
 
 test("Harvest keeps its respawn and score rules after player contact", t => {
-  const { room, last, messages } = startRoom(t, undefined, 2);
-  for (let i = 0; i < 85; i++) room.tick();
+  const { advance, last, messages } = startRoom(t, undefined, 2);
+  advance(85);
   assert.equal(last("joined").mode, "harvest");
   assert.ok(messages.some(m => m.type === "pickup" && m.points === 10));
   assert.ok(last("frame").players.every(p => p.life === 2 && p.score === 0));
@@ -81,9 +89,10 @@ test("Harvest keeps its respawn and score rules after player contact", t => {
 });
 
 test("simultaneous fatal boundary contact is a draw", t => {
-  const { room, last } = startRoom(t, "deathsnake", 2);
+  const { room, advance, last } = startRoom(t, "deathsnake", 2);
+  advance(1); // Establish the frame time so both steer packets land before the next tick.
   for (const slot of [0,1]) room.input(slot, { type: "steer", x: 0, y: -1 });
-  for (let i = 0; i < 180; i++) room.tick();
+  advance(180);
   assert.deepEqual(last("lobby").result, {
     out: [{ slot: 0, cause: "wall" }, { slot: 1, cause: "wall" }],
     survivors: [],
@@ -95,11 +104,11 @@ for (const [name, turn, out, survivors] of [
   ["two heads crossing", -1, [{ slot: 0, cause: "head-on" }, { slot: 1, cause: "head-on" }], []],
 ]) {
   test("Deathsnake ends on " + name, t => {
-    const { room, last } = startRoom(t, "deathsnake", 2);
-    for (let i = 0; i < 30; i++) room.tick();
+    const { room, advance, last } = startRoom(t, "deathsnake", 2);
+    advance(30);
     room.input(0, { type: "steer", x: turn, y: 0 });
     room.input(1, { type: "steer", x: -5/8, y: 0 });
-    for (let i = 0; i < 330; i++) room.tick();
+    advance(330);
     assert.deepEqual(last("lobby").result, { out, survivors });
   });
 }

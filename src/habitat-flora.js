@@ -29,6 +29,93 @@ export function landform(key) {
   return geo;
 }
 
+// A crooked stem forks into the same spreading crown that the collision volume encloses.
+export function gardenTreeGeometry() {
+  const branchParts = [];
+  function branch(start, end, baseRadius, tipRadius) {
+    const axis = end.clone().sub(start);
+    const piece = new THREE.CylinderGeometry(tipRadius, baseRadius, axis.length(), 7, 2, true);
+    const pos = piece.attributes.position;
+    const colors = [];
+    for (let i = 0; i < pos.count; i++) {
+      const rib = .72 + .18 * Math.sin(5 * Math.atan2(pos.getZ(i), pos.getX(i)) + pos.getY(i) * .3);
+      colors.push(rib, rib * .9, rib * .76);
+    }
+    piece.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    piece.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0), axis.normalize()));
+    piece.translate(...start.clone().lerp(end, .5).toArray());
+    branchParts.push(piece);
+  }
+  const foot = new THREE.Vector3(0, -.25, 0);
+  const fork = new THREE.Vector3(.12, 4.6, -.12);
+  branch(foot, fork, .43, .26);
+  for (let i = 0; i < 5; i++) {
+    const a = 2.4 * i;
+    const elbow = new THREE.Vector3(.76 * Math.cos(a), 5.72 + .16*i, .76*Math.sin(a));
+    const tip = new THREE.Vector3(1.42*Math.cos(a+.23), 7.64 + .3*Math.sin(a), 1.42*Math.sin(a+.23));
+    branch(fork, elbow, .23, .15);
+    branch(elbow, tip, .155, .062);
+  }
+  const trunk = mergeGeometries(branchParts);
+  branchParts.forEach(g => g.dispose());
+  trunk.scale(1, 1/8, 1);
+  trunk.translate(0, -.5, 0);
+
+  // Faceted inner foliage gives the tree volume at a distance. Small folded
+  // leaves around its perimeter break up the silhouette in a close pass.
+  const positions = [], colors = [];
+  const leafGreen = new THREE.Color(0x54853a);
+  const litLeaf = new THREE.Color(0xa9b750);
+  const spruce = new THREE.Color(0x345d43);
+  const shade = new THREE.Color();
+  let seed = 93415;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  function vertex(v, color, light) {
+    positions.push(v.x, v.y, v.z);
+    colors.push(color.r*light, color.g*light, color.b*light);
+  }
+  const lobes = [new THREE.Vector3(.08, .32, -.05)];
+  for (let i = 0; i < 9; i++) {
+    const a = TAU*i/9;
+    const radius = .49 + .12*random();
+    lobes.push(new THREE.Vector3(radius*Math.cos(a), (random()-.4)*.4, radius*Math.sin(a)));
+  }
+  const core = new THREE.IcosahedronGeometry(1, 0);
+  const pos = core.attributes.position;
+  const v = new THREE.Vector3();
+  for (const lobe of lobes) {
+    const width = .39 + random()*.13;
+    const height = .31 + random()*.09;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos,i);
+      const up = (v.y+1)*.5;
+      shade.copy(spruce).lerp(leafGreen, .26+.65*up);
+      v.multiply(new THREE.Vector3(width,height,width)).add(lobe);
+      vertex(v,shade,.69+.28*up);
+    }
+    for (let i = 0; i < 30; i++) {
+      const a = random()*TAU, y = random()*2-1, r = Math.sqrt(1-y*y);
+      const dx=Math.cos(a), dz=Math.sin(a);
+      const base=new THREE.Vector3(lobe.x+width*r*dx,lobe.y+height*y,lobe.z+width*r*dz);
+      const reach=.13+.105*random(), halfWidth=.05+.04*random();
+      const tip=base.clone().add(new THREE.Vector3(dx*reach,reach*(.3+.85*y),dz*reach));
+      const mid=base.clone().lerp(tip,.48);
+      const ridge=mid.clone(); ridge.y+=halfWidth*.45;
+      const left=mid.clone().add(new THREE.Vector3(-dz*halfWidth,0,dx*halfWidth));
+      const right=mid.clone().add(new THREE.Vector3(dz*halfWidth,0,-dx*halfWidth));
+      shade.copy(leafGreen).lerp(litLeaf, Math.max(0,.43*y+.52*random()));
+      for(const [pt,light] of [[base,.64],[left,.86],[ridge,1.08],[ridge,1.08],[left,.86],[tip,1.03],
+        [base,.64],[ridge,1.08],[right,.78],[right,.78],[ridge,1.08],[tip,1.03]]) vertex(pt,shade,light);
+    }
+  }
+  core.dispose();
+  const crown = new THREE.BufferGeometry();
+  crown.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
+  crown.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+  crown.computeVertexNormals();
+  return { trunk, crown };
+}
+
 function sprig() {
   const pieces = [];
   // Curled blades bend away from the central stalk and catch the skylight.
@@ -59,18 +146,101 @@ function sprig() {
 }
 
 function flowers() {
-  const petals = [];
-  for (let i = 0; i < 6; i++) {
-    const piece = new THREE.SphereGeometry(1, 6, 4);
-    piece.scale(0.1, 0.065, 0.21);
-    piece.rotateX(-0.28);
-    piece.translate(0, 0, 0.13);
-    piece.rotateY((i * Math.PI) / 3);
-    petals.push(piece);
+  const parts = [];
+  // An open poppy has a shallow bowl of overlapping petals and a visible centre.
+  for (let i = 0; i < 5; i++) {
+    const petal = new THREE.PlaneGeometry(1, 1, 3, 4);
+    const pos = petal.attributes.position;
+    const colors = [];
+    for (let j = 0; j < pos.count; j++) {
+      const u = pos.getY(j) + .5, side = 2 * pos.getX(j);
+      const width = .018 + .16 * Math.sin((.12 + .76*u)*Math.PI);
+      pos.setXYZ(j, side*width, .14*u*u + .037*side*side, .025 + .23*u);
+      colors.push(.56+.44*u, .39+.61*u, .39+.61*u);
+    }
+    petal.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    petal.rotateY(i*TAU/5);
+    petal.computeVertexNormals();
+    parts.push(petal);
   }
-  const merged = mergeGeometries(petals);
-  petals.forEach((p) => p.dispose());
+  const centre = new THREE.SphereGeometry(.066, 8, 4);
+  centre.scale(1, .62, 1);
+  centre.translate(0, .055, 0);
+  const colors = [];
+  for (let i = 0; i < centre.attributes.position.count; i++) colors.push(.42, .21, .04);
+  centre.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  parts.push(centre);
+  const merged = mergeGeometries(parts);
+  parts.forEach(g => g.dispose());
   return merged;
+}
+
+const TAU = Math.PI * 2;
+function mineralCluster() {
+  const vertices = [], colors = [];
+  const palette = [0x567d96, 0x6c79bc, 0x77a9ac].map(hex => new THREE.Color(hex));
+  function facet(a, b, c, color, values) {
+    for (const [i,p] of [a,b,c].entries()) {
+      vertices.push(...p);
+      colors.push(color.r*values[i], color.g*values[i], color.b*values[i]);
+    }
+  }
+  for (let k=0;k<6;k++) {
+    const a=k*2.4, main=k===0, h=main ? 1.4 : .59+.34*Math.sin(k*1.73)**2;
+    const radius=main ? .24 : .16, spread=main ? 0 : .27;
+    const cx=spread*Math.cos(a), cz=spread*Math.sin(a);
+    const ring=(j,y,r)=>{
+      const b=a+j*TAU/6;
+      return [cx*(1+y*.85)+r*Math.cos(b),y,cz*(1+y*.85)+r*Math.sin(b)];
+    };
+    for (let j=0;j<6;j++) {
+      const b0=ring(j,-.16,radius), b1=ring(j+1,-.16,radius);
+      const shoulder=h*(.67+.06*Math.sin(j*1.79+k));
+      const t0=ring(j,shoulder,radius), t1=ring(j+1,h*(.67+.06*Math.sin((j+1)%6*1.79+k)),radius);
+      const tip=ring(0,h,0);
+      const face=.67+.33*Math.cos(a+(j+.5)*TAU/6);
+      const color=palette[k%3];
+      facet(b0,t0,b1,color,[.22,face,.22]);
+      facet(b1,t0,t1,color,[.22,face,face]);
+      facet(t0,tip,t1,color,[face*1.15,1.55,face*1.15]);
+    }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+  geo.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+  return geo;
+}
+
+// Low scalloped plates grow in overlapping tiers. Their pale outer lip is
+// baked into the mesh, so even far colonies keep a distinct silhouette.
+function tableCoral() {
+  const vertices=[], colors=[], indices=[];
+  const rings=[[.07,0,.37],[.13,.45,.52],[.63,.42,.65],[1,.53,1.28],[.92,.59,1.12],[.53,.53,.86],[0,.48,.72]];
+  const sides=16;
+  for (let tier=0;tier<3;tier++) {
+    const start=vertices.length/3, a=tier*2.4;
+    const size=tier===0?1:.49+.11*Math.sin(tier);
+    for (const [r,y,light] of rings) {
+      for(let i=0;i<sides;i++) {
+        const b=i*TAU/sides;
+        const fold=Math.sin(b*5+a)+.49*Math.cos(b*3-a);
+        const edge=size*r*(1+.077*fold);
+        vertices.push(size*(tier ? .85 : 0)*Math.cos(a)+edge*Math.cos(b),
+          tier*.13+size*y+size*.075*r*r*fold,
+          size*(tier ? .85 : 0)*Math.sin(a)+edge*Math.sin(b));
+        colors.push(light,light*(.78+.16*r),light*(.69+.18*r));
+      }
+    }
+    for(let j=0;j<rings.length-1;j++)for(let i=0;i<sides;i++){
+      const v=start+j*sides+i, next=start+j*sides+(i+1)%sides;
+      indices.push(v,v+sides,next,next,v+sides,next+sides);
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+  g.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+  g.setIndex(indices);g.computeVertexNormals();
+  return g;
 }
 
 function fan() {
@@ -114,14 +284,28 @@ function fan() {
 }
 
 export function scatterHabitat(key, beds, add, clock) {
-  if (key === "crystal" || !beds.length) return;
+  if (!beds.length) return;
   let seed = 123419;
   const rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const leaf = [],
     bloom = [],
     fans = [],
-    sponges = [];
+    sponges = [], colonies = [];
+  if (key === "crystal") {
+    const clusters = beds.filter((bed,i) => i%2===0).map(bed => {
+      const scale=.86+rand()*.75;
+      const p=bed.position.clone();
+      const facing = Math.atan2(-p.z, -p.x);
+      const radius = .72*Math.min(bed.scale.x, bed.scale.z);
+      p.x+=radius*Math.cos(facing);
+      p.z+=radius*Math.sin(facing);
+      p.y+=bed.scale.y*.72-.12;
+      return { position:p, scale, rotation:rand()*TAU };
+    });
+    add(mineralCluster(), new THREE.MeshBasicMaterial({ vertexColors:true }), clusters, e => e);
+    return;
+  }
   for (const bed of beds) {
     for (let i = 0; i < 7; i++) {
       const dx = (rand() - 0.5) * 1.3,
@@ -140,17 +324,21 @@ export function scatterHabitat(key, beds, add, clock) {
         leaf.push({
           ...entry,
           color: new THREE.Color().setHSL(
-            0.22 + rand() * 0.065,
-            0.47,
-            0.32 + rand() * 0.17,
+            0.24 + rand() * 0.08,
+            0.54,
+            0.17 + rand() * 0.13,
           ),
         });
         if (i % 2 === 0)
           bloom.push({
             ...entry,
             position: p.clone().add(new THREE.Vector3(0, 0.68 * h, 0)),
-            color: new THREE.Color(i % 4 === 0 ? 0xffce53 : 0xff93ad),
+            color: new THREE.Color(i % 4 === 0 ? 0xffb638 : 0xf5797a),
           });
+      } else if (i === 0) {
+        const size=.73+rand()*.84;
+        colonies.push({...entry,scale:new THREE.Vector3(size,size,size),
+          color:new THREE.Color(rand()>.52?0xd7846d:0xbe7499)});
       } else if (i % 3 === 0) {
         const height = 2.5 + rand() * 2.2;
         fans.push({
@@ -185,11 +373,12 @@ export function scatterHabitat(key, beds, add, clock) {
     add(sprig(), material, leaf, (e) => e);
     add(
       flowers(),
-      new THREE.MeshStandardMaterial({ roughness: 0.65 }),
+      new THREE.MeshStandardMaterial({ roughness: 0.72, vertexColors:true, side:THREE.DoubleSide }),
       bloom,
       (e) => e,
     );
   } else {
+    add(tableCoral(),new THREE.MeshStandardMaterial({vertexColors:true,roughness:.94}),colonies,e=>e);
     const card = new THREE.PlaneGeometry(1, 1);
     card.translate(0, 0.5, 0);
     const mat = new THREE.MeshStandardMaterial({

@@ -51,9 +51,10 @@ export function wallR(map, a, y) {
   );
 }
 
-function panelGeometry(map, face, race) {
-  const n = 112,
-    m = face === "wall" ? 40 : 32;
+function panelGeometry(map, face, race, mobile) {
+  const n = mobile ? 80 : 112;
+  const m = map === "garden" && face === "wall" ? 1 :
+    face === "wall" ? (mobile ? 32 : 40) : (mobile ? 22 : 32);
   const p = [],
     uv = [],
     indices = [];
@@ -112,21 +113,36 @@ export function detail(material, map, face, clock) {
     shader.fragmentShader =
       "varying vec3 site; uniform float habitatTime;\n" + shader.fragmentShader;
     const reef = `
-      vec2 p=site.xz*.72+site.y*vec2(.22,.18);
-      p+=.55*vec2(sin(p.y*1.6+habitatTime*.48),cos(p.x*1.4-habitatTime*.42));
-      float lace=abs(sin(p.x+habitatTime*.31)+sin(p.y*.93-habitatTime*.38));
-      outgoingLight+=vec3(.085,.25,.19)*(1.-smoothstep(.025,.15,lace))*(.65+.25*sin(site.z*.19));
+      vec2 p=(site.xz+site.y*vec2(.36,.18))*.89;
+      p+=vec2(sin(p.y*.92+habitatTime*.42),cos(p.x*.84-habitatTime*.35))*.64;
+      vec2 ripple=sin(p*vec2(1.2,.92)+habitatTime*vec2(.2,-.23));
+      float thread=abs(ripple.x+.88*ripple.y+.17*sin(p.x*2.1+p.y*1.4));
+      float caustic=1.-smoothstep(.013,.10+fwidth(thread)*.55,thread);
+      float pool=smoothstep(-.85,.7,sin(site.x*.21+site.z*.14)+.42*cos(site.z*.38));
+      outgoingLight*=mix(vec3(.71,.86,.91),vec3(1.08,1.07,.98),pool);
+      outgoingLight+=vec3(.094,.24,.17)*caustic*mix(.24,.95,pool);
     `;
     const cave = `
-      float seam=abs(sin(site.y*2.8+site.x*.36+site.z*.26+.8*sin(site.z*.54+site.x*.3)));
-      outgoingLight*=.77+.23*smoothstep(.04,.32,seam);
-      float quartz=(1.-smoothstep(.012,.079,seam))*smoothstep(.16,.83,sin(site.z*.35+site.x*.21));
-      outgoingLight+=quartz*vec3(.027,.10,.13);
+      float fault=site.y*.92+site.x*.24-site.z*.17+
+        1.25*sin(site.z*.34+site.x*.18)+.38*sin(site.x*.83-site.z*.56);
+      float layer=sin(fault*2.2);
+      float stratum=smoothstep(-.48,.58,layer);
+      outgoingLight*=mix(vec3(.69,.72,.83),vec3(1.03,.98,.94),stratum);
+      float seam=abs(layer+.27*sin(site.x*1.5+site.z*.54));
+      float vein=(1.-smoothstep(.015,.065+fwidth(seam)*.38,seam))*
+        smoothstep(.38,.94,sin(site.z*.48+site.x*.21)+.24*cos(site.y*.72));
+      outgoingLight+=vein*vec3(.055,.093,.115);
     `;
     const garden = `
       float leaf=sin(site.x*1.2+site.z*.7)+.67*sin(site.x*2.15-site.z*1.48+habitatTime*.21);
       float shade=smoothstep(-.36,.7,leaf)*smoothstep(-.15,.74,sin(site.z*.25+site.x*.16));
-      outgoingLight*=mix(vec3(1.12,1.06,.92),vec3(.54,.70,.66),shade*.85);
+      // Project the glazing frame along the direction of the afternoon sun.
+      vec2 overhead=site.xz+vec2(-.77,-.57)*(16.-site.y);
+      float r=length(overhead);
+      float radial=abs(sin(12.*atan(overhead.y,overhead.x)))*r/12.;
+      float bars=min(radial,min(abs(r-17.),abs(r-30.)));
+      float frame=(1.-smoothstep(.10,.41,bars))*smoothstep(2.,5.,r)*(1.-smoothstep(38.,40.,r));
+      outgoingLight*=mix(vec3(1.12,1.07,.93),vec3(.55,.73,.69),max(.74*shade,.64*frame));
     `;
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <opaque_fragment>",
@@ -138,7 +154,7 @@ export function detail(material, map, face, clock) {
 }
 function waterSurface(clock) {
   return new THREE.ShaderMaterial({
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     uniforms: { t: clock },
     vertexShader:
       "varying vec3 site;void main(){site=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
@@ -149,10 +165,17 @@ function waterSurface(clock) {
       vec2 slope=vec2(sin(p.x*.78+t*.92+sin(p.y*.4)),cos(p.y*.89-t*.76+sin(p.x*.33)))*.12;
       slope+=vec2(cos(p.y*2.1+t),sin(p.x*1.7-t))*.035;
       vec3 n=normalize(vec3(slope.x,1.,slope.y));
-      float window=smoothstep(.57,.74,dot(v,n));
-      float sun=pow(max(0.,dot(reflect(-v,n),normalize(vec3(.36,.84,-.4)))),28.);
-      vec3 c=mix(vec3(.035,.27,.34),vec3(.46,1.02,1.04),window);
-      c+=vec3(1.7,1.65,.89)*sun;
+      float facing=dot(v,n);
+      float window=smoothstep(.59,.72,facing);
+      vec3 reflected=reflect(v,n);
+      float swell=.5+.5*sin(dot(p,vec2(.31,.22))+sin(p.y*.43-t*.4))*
+                            cos(dot(p,vec2(-.18,.39))+t*.34);
+      float fleck=smoothstep(.78,.98,swell)*smoothstep(-.1,.6,reflected.x);
+      vec3 c=mix(vec3(.027,.205,.295),vec3(.055,.30,.355),swell);
+      c+=vec3(.08,.15,.12)*fleck;
+      c=mix(c,vec3(.48,1.06,1.01),window);
+      float sun=pow(max(0.,dot(reflect(-v,n),normalize(vec3(.36,.84,-.4)))),36.);
+      c+=vec3(1.8,1.57,.87)*sun;
       gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -178,6 +201,14 @@ function glasshouse() {
   for (let i = 0; i < 24; i++) {
     const a = (i / 24) * TAU;
     pipe([at(a, 39.82, -13), at(a, 39.82, 0), at(a, 39.82, 12.9)], 0.115);
+    const panel = TAU / 24;
+    const crown = [];
+    for (let j = 0; j <= 12; j++) {
+      const t = j / 12;
+      crown.push(at(a + panel * t, 39.7, 4.05 + 6.95 * Math.pow(Math.sin(Math.PI*t), .72)));
+    }
+    pipe(crown, .135);
+    pipe([at(a + panel/2, 39.7, 11), at(a + panel/2, 39.77, 12.86)], .105);
     const arch = [];
     for (let j = 0; j <= 9; j++) {
       const r = 39.82 - (37.5 * j) / 9;
@@ -249,20 +280,20 @@ export function createHabitat(scene, world, surface, mobile) {
           transparent: true,
           opacity: roof ? 0.045 : 0.065,
           depthWrite: false,
-          side: THREE.DoubleSide,
+          side: THREE.FrontSide,
         });
       } else {
         mat = new THREE.MeshStandardMaterial({
           map: tex,
           color: roof ? data.ceilTint : wall ? data.wallTint : data.floorTint,
           roughness: key === "crystal" ? 0.66 : 0.86,
-          side: THREE.DoubleSide,
+          side: THREE.DoubleSide, // relief lobes can face either way at close range
           bumpMap: mobile ? null : tex,
           bumpScale: wall ? 0.31 : 0.19,
         });
         detail(mat, key, face, clock);
       }
-      current.add(new THREE.Mesh(panelGeometry(key, face, race), mat));
+      current.add(new THREE.Mesh(panelGeometry(key, face, race, mobile), mat));
     }
     if (key === "garden") {
       const plinth = new THREE.Mesh(

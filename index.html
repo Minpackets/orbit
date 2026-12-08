@@ -9,12 +9,13 @@
   <body>
     <div id="app">
       <canvas id="game" aria-label="3D snake game"></canvas>
-      <div class="vignette"></div>
+      <div class="title-art" aria-hidden="true"></div>
+      <div class="vignette" aria-hidden="true"></div>
       <header class="topbar">
-        <a class="brand" href="#" aria-label="Orbit Snake home">
+        <div class="brand" aria-label="Orbit Snake">
           <span class="brand-mark"><span></span><span></span><span></span></span>
           <span>ORBIT<span class="brand-light">SNAKE</span></span>
-        </a>
+        </div>
         <div class="top-center"><span class="live-dot"></span><span id="mode">SOLO RUN</span><span class="divider">/</span><span id="map-tag">NEON REEF</span></div>
         <div class="top-actions"><button class="room-button" data-open-race>Multiplayer</button><button id="maps-toggle" aria-controls="maps" aria-expanded="false">Maps</button>
           <button class="icon-button" id="fullscreen-button" aria-label="Toggle fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
@@ -24,17 +25,17 @@
       </header>
 
       <aside class="left-rail">
-        <div class="rail-label">YOUR RUN</div>
+
         <div class="score-card glass">
           <div class="score-caption">SCORE</div><div class="score-number" id="score">000</div>
           <div class="score-line"><span>BEST</span><span id="best">000</span></div>
         </div>
         <div class="length-card glass"><div class="length-icon">↗</div><div><div class="score-caption">LENGTH</div><strong id="length">05</strong><span class="length-unit"> segments</span></div></div>
         <div class="map-picker" id="maps">
-          <div class="rail-label">EXPLORE MAPS</div>
-          <button class="map-option active" data-map="reef"><span class="map-thumb reef-thumb"></span><span><strong>Neon Reef</strong><small>Reef habitat</small></span><span class="map-check">↗</span></button>
-          <button class="map-option" data-map="crystal"><span class="map-thumb crystal-thumb"></span><span><strong>Crystal Cavern</strong><small>Torch-lit darkness</small></span><span class="map-check">↗</span></button>
-          <button class="map-option" data-map="garden"><span class="map-thumb garden-thumb"></span><span><strong>Cloud Garden</strong><small>Forest canopy</small></span><span class="map-check">↗</span></button>
+          <div class="rail-label">Choose habitat</div>
+          <button class="map-option active" data-map="reef"><span class="map-thumb reef-thumb"></span><span><strong>Neon Reef</strong><small>Shallow waters</small></span><span class="map-check" aria-hidden="true">✓</span></button>
+          <button class="map-option" data-map="crystal"><span class="map-thumb crystal-thumb"></span><span><strong>Crystal Cavern</strong><small>Torch-lit darkness</small></span><span class="map-check" aria-hidden="true">✓</span></button>
+          <button class="map-option" data-map="garden"><span class="map-thumb garden-thumb"></span><span><strong>Cloud Garden</strong><small>Sunlit canopy</small></span><span class="map-check" aria-hidden="true">✓</span></button>
         </div>
       </aside>
 
@@ -46,7 +47,16 @@
       </div>
 
       <div class="center-message" id="message" aria-live="polite">
-        <div class="message-card glass"><div class="message-eyebrow">RUN PAUSED</div><h1>Take a breath.</h1><p>Your orbit is waiting.</p><button id="resume-button" class="primary-button">RESUME RUN <span>→</span></button><button class="room-button menu-race" data-open-race>Multiplayer</button><button class="audio-link" data-open-audio>Audio settings</button></div>
+        <section class="message-card glass" aria-labelledby="menu-heading">
+          <div class="message-eyebrow">Neon Reef</div>
+          <h1 id="menu-heading">Orbit Snake</h1>
+          <p>Collect fruit to grow your snake.</p>
+          <div class="menu-actions">
+            <button id="resume-button" class="primary-button">Start run →</button>
+            <button class="room-button menu-race" data-open-race>Multiplayer</button>
+          </div>
+          <button class="audio-link" data-open-audio>Audio settings</button>
+        </section>
       </div>
 
       <dialog id="audio-mixer" aria-labelledby="audio-heading">
@@ -75,7 +85,7 @@
       </dialog>
       <div class="bottom-bar">
         <div class="control-hint"><span class="keycap">W</span><span class="keycap">A</span><span class="keycap">S</span><span class="keycap">D</span><span class="hint-copy">to steer</span><span class="hint-separator"></span><span class="mouse-glyph">⌖</span><span class="hint-copy">move mouse to steer</span></div>
-        <div class="bottom-right"><span class="fruit-legend"><i></i> HARVEST</span><button id="restart-button" class="restart-button"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"/></svg> NEW RUN</button></div>
+        <div class="bottom-right"><button id="restart-button" class="restart-button"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"/></svg> NEW RUN</button></div>
       </div>
 
       <div class="touch-controls" id="touch-controls"><div class="joystick" id="joystick"><div class="joy-ring"></div><div class="joy-knob" id="joy-knob"></div></div><div class="touch-note">DRAG TO STEER</div></div>

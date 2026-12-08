@@ -46,9 +46,9 @@ export function createSound() {
   let pendingCue = null;
   function flushCue() {
     if (!pendingCue || !ctx || ctx.state !== "running" || !mix.effects) return;
-    const kind = pendingCue;
+    const { kind, chainStep } = pendingCue;
     pendingCue = null;
-    playCue(kind);
+    playCue(kind, chainStep);
   }
   function unlock() {
     const Audio = window.AudioContext || window.webkitAudioContext;
@@ -209,29 +209,30 @@ export function createSound() {
         .then(() => { transport(); flushCue(); })
         .catch(() => {});
   });
-  function cue(kind) {
+  function cue(kind, chainStep = 0) {
     if (!ctx || document.hidden || !mix.effects) return;
     // ctx.resume() is async: a cue fired by the very first click would be
     // dropped until the context reaches "running". Park it and replay on state.
     if (ctx.state !== "running") {
-      pendingCue = kind;
+      pendingCue = { kind, chainStep };
       return;
     }
-    playCue(kind);
+    playCue(kind, chainStep);
   }
-  function playCue(kind) {
+  function playCue(kind, chainStep) {
     const t = ctx.currentTime + 0.05 + (kind === "stage" ? 0.28 : 0),
       root = arrangements[map].root;
     const play = (offset, pitch, length, volume, type = "sine", slide = 0) =>
       note(effects, t + offset, root + pitch, length, volume, type, slide);
     if (["apple", "pear", "mandarin"].includes(kind)) {
-      const pitch = { apple: 19, pear: 16, mandarin: 21 }[kind];
+      const lift = [0, 2, 4, 7][chainStep];
+      const pitch = { apple: 19, pear: 16, mandarin: 21 }[kind] + lift;
       brush(effects, t, 0.052, 0.19, 1900);
       play(0, 1, 0.1, 0.28, "sine", -10);
       play(0.045, pitch, 0.17, 0.23, "triangle", 2);
       play(0.12, pitch + 5, 0.27, 0.18);
       // A softer second note follows the visible swell down the body.
-      play(0.23, 12, 0.25, 0.15, "sine", 7);
+      play(0.23, 12 + lift, 0.25, 0.15, "sine", 7);
     } else if (kind === "collision") {
       brush(effects, t, 0.21, 0.25, 480);
       play(0, 0, 0.28, 0.34, "triangle", -18);

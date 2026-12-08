@@ -118,3 +118,51 @@ export function createPickupEffects(scene, mobile) {
     },
   };
 }
+
+// One camera-facing marker for the next fruit. Depth testing lets terrain
+// occlude it, and the minimum angular size keeps the dial legible at a distance.
+export function createHarvestMarker(world) {
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { remaining: { value: 0 } },
+    vertexShader: `
+      varying vec2 pos;
+      void main() {
+        pos = uv * 2.0 - 1.0;
+        vec4 eye = modelViewMatrix * vec4(0., 0., 0., 1.);
+        eye.xy += position.xy * clamp(-eye.z * .057, 2.7, 4.4);
+        gl_Position = projectionMatrix * eye;
+      }`,
+    fragmentShader: `
+      uniform float remaining;
+      varying vec2 pos;
+      void main() {
+        float r = length(pos);
+        float angle = fract(atan(pos.x, pos.y) / 6.2831853 + 1.);
+        float aa = clamp(fwidth(r), .012, .06);
+        float brackets = 1. - smoothstep(.105, .15, abs(fract(angle * 4. + .5) - .5));
+        float track = (1. - smoothstep(.016, .016 + aa, abs(r - .74))) * brackets;
+        float arc = (1. - smoothstep(.022, .022 + aa, abs(r - .88)))
+                  * (1. - smoothstep(remaining - .006, remaining, angle)) * step(.002, remaining);
+        float shadow = (1. - smoothstep(.05, .05 + aa, abs(r - .74))) * brackets * .4;
+        float ink = max(track * .78, arc);
+        float alpha = max(ink, shadow);
+        if (alpha < .01) discard;
+        vec3 color = mix(vec3(.86, .91, .79), vec3(1., .65, .15), arc);
+        gl_FragColor = vec4(mix(vec3(.05, .12, .13), color, ink / alpha), alpha);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+  mesh.visible = false;
+  mesh.frustumCulled = false;
+  world.add(mesh);
+  return (fruit, remaining) => {
+    mesh.visible = !!fruit?.parent;
+    if (mesh.visible) {
+      mesh.position.copy(fruit.position);
+      material.uniforms.remaining.value = remaining;
+    }
+  };
+}

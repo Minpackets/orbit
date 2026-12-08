@@ -5,17 +5,18 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createProduce, stages, stageIndex } from './harvest.js';
+import { buildSnakeHead } from './snake-head.js';
 import { setupRooms } from './rooms.js';
 import { boostModels } from './boosts.js';
 import { EFFECTS, RACERS, SHOALS, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, spawnYaw, catchRadius, reward } from './race-rules.js';
 import { createSound } from './sound.js';
-import { createPickupEffects } from './pickup-effects.js';
+import { createHarvestMarker, createPickupEffects } from './pickup-effects.js';
 import { createAmbience, createTorches, createBubbleVents, createBreath } from './particles.js';
 import { createUnderwaterPass } from './underwater.js';
 import { createPowerFx } from './power-fx.js';
 import { createHabitat, detail, RADIUS, HEIGHT, floorY, roofY, wallR } from './habitat.js';
 import { createCameraGuard } from './chase-camera.js';
-import { landform, scatterHabitat } from './habitat-flora.js';
+import { landform, scatterHabitat, gardenTreeGeometry } from './habitat-flora.js';
 import './style.css';
 
 // World state and map definitions are independent of the renderer so a remote
@@ -135,22 +136,10 @@ snakeRoot.add(bodyMesh);
 
 const headRoot = new THREE.Group();
 snakeRoot.add(headRoot);
-const headMaterial = new THREE.MeshStandardMaterial({ map: surface('scales', 1, 1), color: 0xc1eaba, roughness: 0.25, metalness: 0.08, emissive: 0x174c36, emissiveIntensity: 0.22 });
-const headShape = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 16), headMaterial);
-headShape.scale.set(0.57, 0.42, 0.75);
-headRoot.add(headShape);
-const muzzle = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshStandardMaterial({ color: 0x8be9b5, roughness: 0.3 }));
-muzzle.scale.set(0.35, 0.24, 0.38); muzzle.position.set(0, -0.1, -0.58); headRoot.add(muzzle);
+const headMaterial = new THREE.MeshStandardMaterial({ map: surface('scales', 1, 1), vertexColors: true, color: 0xc1eaba, roughness: .38, emissive: 0x174c36, emissiveIntensity: .22 });
+buildSnakeHead(headRoot, headMaterial);
 const eyeWhiteMaterial = new THREE.MeshStandardMaterial({ color: 0xe8efc4, roughness: 0.3 });
 const pupilMaterial = new THREE.MeshStandardMaterial({ color: 0x10251e, roughness: 0.2 });
-for (const side of [-1, 1]) {
-  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), eyeWhiteMaterial);
-  eye.scale.set(1, 1, 0.72); eye.position.set(side * 0.4, 0.2, -0.22); headRoot.add(eye);
-  const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), pupilMaterial);
-  pupil.scale.set(0.4, 1.35, 0.62); pupil.position.set(side * 0.445, 0.21, -0.32); headRoot.add(pupil);
-  const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), pupilMaterial);
-  nostril.position.set(side * 0.13, -0.015, -0.91); headRoot.add(nostril);
-}
 
 let race;
 let currentMap = 'reef';
@@ -255,6 +244,7 @@ function clearMap() {
   mapVisuals = [];
   obstacleMeshes = [];
   fruitMeshes = [];
+  markedFruit = null;
 }
 
 function disposeObject(obj) {
@@ -323,7 +313,7 @@ function buildMap(key) {
   // emissive lift so silhouettes read against the black cavern.
   for (const model of produce) for (const part of model.children) {
     const material = part.material;
-    if (material.vertexColors) material.emissive.setHex(data.dark ? 0x24301e : 0x000000);
+    if (!material.map) material.emissive.setHex(data.dark ? 0x24301e : 0x000000);
     else { material.emissive.copy(material.color).multiplyScalar(data.dark ? 0.34 : 0); }
   }
 
@@ -546,25 +536,17 @@ function buildMap(key) {
     });
   } else {
     const stems = [], crowns = [];
-    const stemGeometry = new THREE.CylinderGeometry(0.2, 0.38, 1, 7);
-    const crownPieces=[];
-    for(let i=0;i<7;i++){
-      const a=i*2.4;
-      const lobe=new THREE.IcosahedronGeometry(1,1);
-      lobe.scale(.71,.61,.68);lobe.translate(.42*Math.cos(a),.21*Math.sin(i*2.1),.42*Math.sin(a));
-      crownPieces.push(lobe);
-    }
-    const crownGeometry=mergeGeometries(crownPieces);
-    crownPieces.forEach(g=>g.dispose());
-    const stemMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78 });
-    const crownMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.74, emissive: 0x182d1d, emissiveIntensity: 0.24 });
+    const {trunk: stemGeometry, crown: crownGeometry} = gardenTreeGeometry();
+    const stemMaterial = new THREE.MeshStandardMaterial({color:0xffffff, vertexColors:true, roughness:.91});
+    const crownMaterial = new THREE.MeshStandardMaterial({vertexColors:true, side:THREE.DoubleSide, roughness:.86});
     for (let i = 0; i < placements.length; i++) {
       const p = placements[i], height = rand(6.8, 9.3), crownSize = rand(2.1, 3.1);
-      const trunkPos = p.position.clone().add(new THREE.Vector3(0, height / 2, 0));
-      const crownPos = p.position.clone().add(new THREE.Vector3(0, height - 0.45, 0));
-      stems.push({ position: trunkPos, yaw: p.yaw, scale: new THREE.Vector3(p.scale, height, p.scale), color: new THREE.Color(i % 2 ? 0x66866d : 0x806d55) });
-      crowns.push({ position: crownPos, yaw: p.yaw, scale: crownSize * p.scale, color: new THREE.Color(i % 2 ? 0x83af80 : 0xb7bf81) });
-      obstacleMeshes.push({ center: p.position.clone().add(new THREE.Vector3(0, height * .5, 0)), radius: .38 * p.scale, verticalRadius: height * .5 });
+      const base = new THREE.Vector3(p.position.x, floorY(p.position.x, p.position.z), p.position.z);
+      const trunkPos = base.clone().add(new THREE.Vector3(0, height / 2, 0));
+      const crownPos = base.clone().add(new THREE.Vector3(0, height - 0.45, 0));
+      stems.push({ position: trunkPos, yaw: p.yaw, scale: new THREE.Vector3(p.scale, height, p.scale), color: new THREE.Color(i % 2 ? 0x958372 : 0x97816c) });
+      crowns.push({ position: crownPos, yaw: p.yaw, scale: crownSize * p.scale, color: new THREE.Color(i % 2 ? 0xe1eddb : 0xffefc8) });
+      obstacleMeshes.push({ center: trunkPos.clone(), radius: .38 * p.scale, verticalRadius: height * .5 });
       obstacleMeshes.push({ center: crownPos.clone(), radius: crownSize * p.scale * .95, verticalRadius: crownSize * p.scale * .9 });
     }
     addInstances(stemGeometry, stemMaterial, stems, entry => ({ ...entry, rotation: entry.yaw }));
@@ -719,6 +701,14 @@ function createChomper(model = 'fish') {
   return { root, body, jawTop, jawBottom, wings, tail };
 }
 let runTime = 0;
+const chainWindow = 6;
+let chainCount = 0, bestChain = 0, chainExpires = 0;
+let markedFruit;
+const drawHarvestMarker = createHarvestMarker(world);
+// Public textures live under the deploy base (Pages serves /orbit/), so CSS
+// can't hard-code '/textures/...' — the app injects the URLs as variables.
+for (const [variable, file] of [["--tex-title","title-reef"],["--tex-reef-thumb","title-reef"],["--tex-crystal-thumb","crystal"],["--tex-garden-thumb","garden-sky"]])
+  document.documentElement.style.setProperty(variable, `url("${new URL(import.meta.env.BASE_URL + "textures/" + file + ".webp", document.baseURI).href}")`);
 const levelText = document.querySelector('#level');
 const progressText = document.querySelector('#progress');
 
@@ -740,8 +730,20 @@ function clearForFruit(p) {
 
 function spawnFruit(starter = false) {
   const fruit = produce[produceIndex++ % produce.length].clone();
-  const p = state.position.clone().addScaledVector(state.direction, 12);
-  if (!starter || !clearForFruit(p)) {
+  const p = new THREE.Vector3();
+  let openingDistance = 0;
+  if (starter) {
+    // Put the first catch on a clear approach even when a random cavern ridge
+    // crosses the usual 12 m starting lane.
+    for (let d = 1; d <= 12; d += 0.5) {
+      p.copy(state.position).addScaledVector(state.direction, d);
+      if (!clearForFruit(p)) break;
+      openingDistance = d;
+    }
+  }
+  if (openingDistance >= 3) {
+    p.copy(state.position).addScaledVector(state.direction, openingDistance);
+  } else {
     let chosen = false;
     for (let i = 0; i < 48; i++) {
       p.copy(state.position).addScaledVector(state.direction, rand(9,18));
@@ -853,11 +855,11 @@ function showToast(message) {
 }
 
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
-function harvestFeedback(position,kind,snake,local) {
+function harvestFeedback(position,kind,snake,local,chainStep=0) {
   sparks.burst(position,kind);
   if(snake && !EFFECTS[kind])snake.growthAt=runTime;
   if(local) {
-    sound.cue(kind);
+    sound.cue(kind,chainStep);
     if(!EFFECTS[kind] && !reducedMotion.matches){
       document.querySelector('#length').animate([{transform:'scale(1.35)',color:'#ffe79c'},{transform:'scale(1)'}],{duration:330,easing:'ease-out'});
     }
@@ -867,6 +869,7 @@ function harvestFeedback(position,kind,snake,local) {
 function setPaused(value) {
   if (gameOver) return;
   paused = value;
+  if (!paused) delete document.querySelector('#app').dataset.screen;
   if (paused) {
     document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
     document.querySelector('.message-card h1').textContent = 'Run paused';
@@ -885,7 +888,7 @@ function endRun(reason) {
   paused = true;
   document.querySelector('.message-eyebrow').textContent = 'RUN COMPLETE';
   document.querySelector('.message-card h1').textContent = reason;
-  document.querySelector('.message-card p').textContent = `You gathered ${score} points in stage ${stageIndex(fruitEaten) + 1} and grew to ${state.length} segments.`;
+  document.querySelector('.message-card p').textContent = `You gathered ${score} points in stage ${stageIndex(fruitEaten) + 1} and grew to ${state.length} segments.` + (bestChain > 1 ? ` Your best chain was ${bestChain} fruit.` : '');
   document.querySelector('#resume-button').innerHTML = 'PLAY AGAIN <span>→</span>';
   document.querySelector('#message').classList.add('show');
   document.querySelector('#status-text').textContent = 'RUN COMPLETE';
@@ -893,6 +896,8 @@ function endRun(reason) {
 }
 
 function resetGame() {
+  delete document.querySelector('#app').dataset.screen;
+  chainCount = bestChain = chainExpires = 0;
   gameOver = false; paused = false; fruitEaten = 0; runTime = 0; produceIndex = 0; refreshStage();
   state.position.set(0, -6, 0);
   state.direction.set(0.35, 0.08, -1).normalize();
@@ -1005,6 +1010,7 @@ function updateBearing(dt) {
   for (const fruit of fruitMeshes) {
     if (fruit.position.distanceToSquared(state.position) < nearest.position.distanceToSquared(state.position)) nearest = fruit;
   }
+  markedFruit = nearest;
   if (soloBoost && soloBoost.position.distanceToSquared(state.position) < nearest.position.distanceToSquared(state.position)) nearest=soloBoost;
   camera.updateMatrixWorld();
   projected.copy(nearest.position).applyMatrix4(camera.matrixWorldInverse);
@@ -1064,7 +1070,11 @@ function updateSnake(dt, elapsed) {
       fruitMeshes = fruitMeshes.filter(item => item !== fruit);
       state.length = Math.min(MAX_LENGTH, state.length + GROWTH_PER_FRUIT);
       const previousStage = stageIndex(fruitEaten);
-      const points = reward(stages[previousStage].points,soloEffect);
+      chainCount = runTime < chainExpires ? chainCount + 1 : 1;
+      chainExpires = runTime + chainWindow;
+      bestChain = Math.max(bestChain, chainCount);
+      const chainStep = Math.min(chainCount - 1, 3);
+      const points = reward(stages[previousStage].points + 5 * chainStep, soloEffect);
       setScore(score + points);
       fruitEaten++;
       const index = stageIndex(fruitEaten);
@@ -1072,9 +1082,12 @@ function updateSnake(dt, elapsed) {
       document.querySelector('#length').textContent = String(state.length).padStart(2, '0');
       spawnFruit();
       if (hazards.length < stages[index].hazards) addPatrol(fruitMeshes.at(-1));
-      harvestFeedback(fruit.position,fruit.userData.name.toLowerCase(),state,true);
+      bearingTime = 1;
+      harvestFeedback(fruit.position,fruit.userData.name.toLowerCase(),state,true,chainStep);
       if(index>previousStage)sound.cue('stage');
-      showToast(index > previousStage ? 'Stage ' + (index+1) + ' · The ' + MAPS[currentMap].enemy.name + ' are awake' : fruit.userData.name + '  +' + points);
+      if (index > previousStage) showToast('Stage ' + (index+1) + ' · The ' + MAPS[currentMap].enemy.name + ' are awake');
+      else if (chainCount > 1) showToast(chainCount + '-fruit chain  +' + points);
+      else showToast(fruit.userData.name + '  +' + points + ' · Link another in ' + chainWindow + 's');
       break;
     }
   }
@@ -1126,6 +1139,20 @@ function chase(dt) {
   desiredCamera.copy(state.position).add(cameraOffset);
   desiredCamera.lerpVectors(camera.position,desiredCamera,1-Math.exp(-dt*4.2));
   cameraGuard.solve(camera,state.position,desiredCamera,currentMap,!!race?.joined);
+  // A view must never end up inside or beyond the arena shell: snakes die hard
+  // against the boundary, and a frozen camera pressed through the rock rendered
+  // the aftermath as a black void. Clamp into the analytic relief each frame.
+  const camFlat = Math.hypot(camera.position.x, camera.position.z);
+  const camInside = wallR(currentMap, Math.atan2(camera.position.z, camera.position.x), camera.position.y) - 1.1;
+  if (camFlat > camInside) {
+    const k = camInside / camFlat;
+    camera.position.x *= k;
+    camera.position.z *= k;
+  }
+  camera.position.y = Math.min(
+    roofY(currentMap, camera.position.x, camera.position.z, !!race?.joined) - .6,
+    Math.max(camera.position.y, floorY(camera.position.x, camera.position.z) + .5),
+  );
   aim.copy(state.position).addScaledVector(state.direction, 5.5);
   aim.y += .45;
   camera.lookAt(aim);
@@ -1185,6 +1212,7 @@ function animate(time) {
   }
   const animating=sparks.tick(moving || gameOver ? dt : 0,canvas.height);
   if (moving || (animating && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
+    drawHarvestMarker(inPlay && !race?.joined ? markedFruit : null, clamp((chainExpires-runTime)/chainWindow, 0, 1));
     habitat.update(time/1000);
     ambience.update(dt,state.position,state.direction);
     bubbleVents.update(dt);
@@ -1333,7 +1361,7 @@ function racerCollar(slot) {
 let localCollar;
 function removePeer(peer) {
   if(peer.root!==snakeRoot) {
-    world.remove(peer.root);peer.geometry.dispose();peer.tint.dispose();peer.head.children.at(-1).material.dispose();
+    world.remove(peer.root);peer.geometry.dispose();peer.tint.dispose();peer.head.children[0].material.dispose();peer.head.children.at(-1).material.dispose();
   }
 }
 function clearRace() {
@@ -1349,7 +1377,9 @@ function makePeer(slot) {
     root=new THREE.Group();head=headRoot.clone();geometry=bodyGeometry.clone();
     tint=bodyMaterial.clone();tint.vertexColors=false;tint.color.setHex(RACERS[slot].color);
     tint.emissive.setHex(RACERS[slot].color);tint.emissiveIntensity=.28;
-    head.children[0].material=tint;
+    const headTint=headMaterial.clone();
+    headTint.color.setHex(RACERS[slot].color);
+    head.children[0].material=headTint;
     if(localCollar)head.remove(head.getObjectByName('local-collar'));
     head.add(racerCollar(slot));
     const body=new THREE.Mesh(geometry,tint);body.frustumCulled=false;
@@ -1385,6 +1415,7 @@ race=setupRooms({
   map:()=>currentMap,
   input:()=>mixer.open?[0,0]:axes(), // live axis read for timer-driven steer packets
   join(map,slot,mode){
+    delete document.querySelector('#app').dataset.screen;
     mySlot=slot; gameOver=false;paused=false; // race motion gates on race.joined; a stale 'paused' here would deafen mouse/joystick steering for the whole race
     document.querySelector('.status-pill').classList.remove('paused');
     localCollar=racerCollar(slot);localCollar.name='local-collar';headRoot.add(localCollar);
@@ -1449,7 +1480,10 @@ camera.position.copy(state.position).addScaledVector(state.direction,-7.5);
 camera.position.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
 camera.position.y += 2.6;
 updateSnake(0,0);
-if (!new URLSearchParams(location.search).get('run')) setPaused(true); // ?run=1 starts the swim immediately (preview link)
+if (!new URLSearchParams(location.search).get('run')) {
+  setPaused(true);
+  document.querySelector('#app').dataset.screen = 'title';
+}
 document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
 document.querySelector('.message-card h1').textContent = 'Orbit Snake';
 document.querySelector('.message-card p').textContent = `Collect the fruit. After three catches, angry ${MAPS[currentMap].enemy.name} start patrolling the harvest.`;

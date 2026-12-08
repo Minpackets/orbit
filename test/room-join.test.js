@@ -20,19 +20,16 @@ test("a join retry restores the same seat and current round only to the requesti
   assert.equal(room.size, 2);
 });
 
-test("duplicate tabs cannot take another seat or evict the original player", () => {
+test("a replacement connection keeps its seat after the stale connection closes", () => {
   const log = [];
   const room = createRace("A1B2C3", "reef", (to, msg) => log.push({ to, msg }));
   const hostId = "a".repeat(32), guestId = "b".repeat(32);
   room.add("host", undefined, 3, hostId);
   room.add("guest", undefined, 3, guestId);
-  for (const id of [hostId, guestId]) {
-    assert.equal(room.add("duplicate", undefined, 3, id), false);
-    assert.match(log.at(-1).msg.message, /already in this room/);
-    room.remove("duplicate");
-    assert.equal(room.size, 2);
-  }
+  assert.equal(room.add("replacement", undefined, 3, guestId), true);
+  assert.equal(log.findLast(({ msg }) => msg.type === "joined").msg.slot, 1);
   room.remove("guest");
-  assert.equal(room.add("new tab", undefined, 3, guestId), true);
-  assert.deepEqual(log.at(-1).msg.members, [0, 1]);
+  assert.equal(room.size, 2);
+  room.input("host", { type: "start" });
+  assert.deepEqual(log.filter(({ msg }) => msg.type === "frame").map(({ to }) => to), ["host", "replacement"]);
 });

@@ -13,6 +13,8 @@ bubbles, a rippling tide sheet and snapfish; the **Crystal Cavern** — pitch
 dark, lit by torches, with bats that flutter and swoop; and the **Cloud
 Garden**, where angry birds glide on high arcs.
 
+In solo play, catch another fruit within six seconds to extend your chain. Consecutive catches earn an extra 5, 10, then 15 points. The gold arc around the next fruit shows how much time you have left.
+
 ## Controls
 
 | Key | Action |
@@ -72,3 +74,12 @@ headphones.
 
 Pushes to `main` build the site and publish it to GitHub Pages via
 [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml).
+
+<details>
+<summary>Title artwork credit and generation prompt</summary>
+
+The [reef title illustration](public/textures/title-reef.webp) was created for Orbit Snake with the built-in OpenAI image generation tool. The gameplay scenes use real-time three.js geometry.
+
+> Create wide landscape key art for Orbit Snake, an underwater arcade game. A single emerald tree python swims in a loose S-curve through a luminous turquoise reef toward one small red apple. Frame its sculpted green head and golden eye at 65% across and 45% down, with the arcing body stretching back toward the darker left. Finely patterned jade scales, rounded snout, pale cream jaw, sunbeams and restrained coral silhouettes. Painterly 3D game cover art with bold shapes readable at thumbnail size. No lettering, UI or border.
+
+</details>
