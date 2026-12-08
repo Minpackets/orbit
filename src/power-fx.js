@@ -56,7 +56,7 @@ export function createPowerFx(world) {
         magnet.quaternion.setFromUnitVectors(AXIS_Z, direction);
         for (const ring of rings) {
           const p = (t * .75 + ring.userData.offset) % 1;
-          const s = .8 + p * 2.6;
+          const s = .8 + p * 6.2; // reaches the ~7 m suction radius
           ring.scale.set(s, s, 1);
           ring.rotation.z = t * ring.userData.spin;
           // Waver: opacity ripples along the expansion so the field "hums".

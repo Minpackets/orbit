@@ -959,6 +959,15 @@ function updateBearing(dt) {
   if (bearing.textContent !== label) bearing.textContent = label;
 }
 
+const MAGNET_PULL = 7.5;
+const magnetTo = new THREE.Vector3();
+const magnetSide = new THREE.Vector3();
+function releasePull(fruit) {
+  const u = fruit.userData;
+  u.pulled = false;
+  u.vel?.set(0, 0, 0);
+  u.baseY = fruit.position.y; // resume bobbing from wherever it was dropped
+}
 function updateSnake(dt, elapsed) {
   updateSteering(dt);
   const velocity = 7.4 * speed;
@@ -970,10 +979,29 @@ function updateSnake(dt, elapsed) {
   headRoot.quaternion.setFromUnitVectors(forward, state.direction);
   updateSoloBoost(dt);
   for (const fruit of fruitMeshes) {
-    fruit.position.y = fruit.userData.baseY + Math.sin(elapsed * 2.2 + fruit.position.x) * 0.17;
-    fruit.rotation.y += dt * 0.48;
+    const u = fruit.userData;
+    const magnetOn = soloEffect === 'magnet';
+    // Visible suction: inside the field the fruit accelerates into the head,
+    // corkscrewing gently, and only pops on contact instead of blinking out.
+    if (magnetOn) {
+      const to = magnetTo.subVectors(state.position, fruit.position);
+      const d = to.length() || 1e-4;
+      if (d < MAGNET_PULL) {
+        const k = 1 - d / MAGNET_PULL;
+        to.multiplyScalar(1 / d);
+        u.vel ??= new THREE.Vector3();
+        u.vel.addScaledVector(to, (14 + 64 * k * k) * dt);
+        magnetSide.crossVectors(to, bodyWorldUp);
+        if (magnetSide.lengthSq() > 0.01) u.vel.addScaledVector(magnetSide.normalize(), Math.sin(elapsed * 6 + fruit.id) * 16 * k * dt);
+        u.vel.multiplyScalar(1 - Math.min(0.9, dt * 2.1));
+        fruit.position.addScaledVector(u.vel, dt);
+        u.pulled = true;
+      } else if (u.pulled) releasePull(fruit);
+    } else if (u.pulled) releasePull(fruit);
+    if (!u.pulled) fruit.position.y = u.baseY + Math.sin(elapsed * 2.2 + fruit.position.x) * 0.17;
+    fruit.rotation.y += dt * (u.pulled ? 3.4 : 0.48);
     fruit.scale.setScalar(1 + Math.sin(elapsed * 3 + fruit.position.z) * 0.06);
-    if (fruit.position.distanceTo(state.position) < catchRadius(soloEffect)) {
+    if (fruit.position.distanceTo(state.position) < (magnetOn ? 1.35 : catchRadius(soloEffect))) {
       world.remove(fruit);
       fruitMeshes = fruitMeshes.filter(item => item !== fruit);
       state.length = Math.min(MAX_LENGTH, state.length + GROWTH_PER_FRUIT);
