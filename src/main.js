@@ -9,7 +9,7 @@ import { buildSnakeHead } from './snake-head.js';
 import { createPatrolModel } from './patrol-models.js';
 import { setupRooms } from './rooms.js';
 import { boostModels } from './boosts.js';
-import { EFFECTS, RACERS, SHOALS, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, spawnYaw, catchRadius, reward } from './race-rules.js';
+import { EFFECTS, RACERS, SHOALS, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, spawnYaw, FRUIT_CATCH_RADIUS, MAGNET_PULL, reward } from './race-rules.js';
 import { createSound } from './sound.js';
 import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
 import { createAmbience, createBubbleVents, createBreath } from './particles.js';
@@ -18,7 +18,7 @@ import { createUnderwaterPass } from './underwater.js';
 import { createPowerFx } from './power-fx.js';
 import { createHabitat, detail, RADIUS, HEIGHT, floorY, roofY, wallR } from './habitat.js';
 import { createCameraGuard } from './chase-camera.js';
-import { createCaveFlashlight } from './cave-flashlight.js';
+import { createCaveFlashlight, createRivalCaveLamp } from './cave-flashlight.js';
 import { gardenOak } from './garden-oak.js';
 import { touchesGardenTree } from './garden-tree.js';
 import { landform, scatterHabitat, gardenTreeGeometry } from './habitat-flora.js';
@@ -521,29 +521,31 @@ function buildMap(key) {
       scale:new THREE.Vector3(1.45, shoal.height/2, 1.45),
       color:new THREE.Color(data.accent).multiplyScalar(i%2?1:.66)
     }));
-    // Luminous hoops mark occupied start lanes. Racers can fly through them.
-    // Hoops for empty lanes were floating circles with nothing in them.
-    const gateSize = 3.2;
-    const gates=RACERS.map((r,i)=>{
-      const a=i*Math.PI/2;
-      const yaw=spawnYaw(i,race.mode,key);
-      return { position:new THREE.Vector3(17*Math.sin(a)+6*Math.sin(yaw),-2,17*Math.cos(a)-6*Math.cos(yaw)),rotation:-yaw,
-        scale:gateSize,color:new THREE.Color(r.color) };
-    });
-    const gateMaterial = data.dark ? new THREE.MeshStandardMaterial({ roughness:.52 })
-      : new THREE.MeshBasicMaterial({transparent:true,opacity:.65});
-    const gateMesh=addInstances(new THREE.TorusGeometry(1,.03,6,64),gateMaterial,gates,entry=>entry);
-    gateMesh.castShadow = false;
-    raceGateUpdater=(slots)=>{
-      const g=new THREE.Object3D();
-      gates.forEach((entry,i)=>{
-        g.position.copy(entry.position); g.rotation.set(0,entry.rotation,0);
-        g.scale.setScalar(slots.includes(i)?entry.scale:0);
-        g.updateMatrix(); gateMesh.setMatrixAt(i,g.matrix);
+    if (race.mode === 'harvest') {
+      // Start gates mark Harvest Race lanes.
+      const gateSize = 3.2;
+      const gates=RACERS.map((r,i)=>{
+        const a=i*Math.PI/2;
+        const yaw=spawnYaw(i,race.mode,key);
+        return { position:new THREE.Vector3(17*Math.sin(a)+6*Math.sin(yaw),-2,17*Math.cos(a)-6*Math.cos(yaw)),rotation:-yaw,
+          scale:gateSize,color:new THREE.Color(r.color) };
       });
-      gateMesh.instanceMatrix.needsUpdate=true;
-    };
-    raceGateUpdater(roomSlots.length ? roomSlots : [mySlot]);
+      const gateMaterial = data.dark ? new THREE.MeshStandardMaterial({ roughness:.52 })
+        : new THREE.MeshBasicMaterial({transparent:true,opacity:.65});
+      const gateMesh=addInstances(new THREE.TorusGeometry(1,.03,6,64),gateMaterial,gates,entry=>entry);
+      gateMesh.name = 'Race start gates';
+      gateMesh.castShadow = false;
+      raceGateUpdater=(slots)=>{
+        const g=new THREE.Object3D();
+        gates.forEach((entry,i)=>{
+          g.position.copy(entry.position); g.rotation.set(0,entry.rotation,0);
+          g.scale.setScalar(slots.includes(i)?entry.scale:0);
+          g.updateMatrix(); gateMesh.setMatrixAt(i,g.matrix);
+        });
+        gateMesh.instanceMatrix.needsUpdate=true;
+      };
+      raceGateUpdater(roomSlots.length ? roomSlots : [mySlot]);
+    }
   }
   if (data.obstacles === 'coral') {
     const geometry = makeCoralGeometry();
@@ -991,7 +993,6 @@ function updateBearing(dt) {
   if (bearing.textContent !== label) bearing.textContent = label;
 }
 
-const MAGNET_PULL = 7.5;
 const magnetTo = new THREE.Vector3();
 const magnetSide = new THREE.Vector3();
 function releasePull(fruit) {
@@ -1033,7 +1034,7 @@ function updateSnake(dt, elapsed) {
     if (!u.pulled) fruit.position.y = u.baseY + Math.sin(elapsed * 2.2 + fruit.position.x) * 0.17;
     fruit.rotation.y += dt * (u.pulled ? 3.4 : 0.48);
     fruit.scale.setScalar(1 + Math.sin(elapsed * 3 + fruit.position.z) * 0.06);
-    if (fruit.position.distanceTo(state.position) < (magnetOn ? 1.35 : catchRadius(soloEffect))) {
+    if (fruit.position.distanceTo(state.position) < (magnetOn ? 1.35 : FRUIT_CATCH_RADIUS)) {
       world.remove(fruit);
       fruitMeshes = fruitMeshes.filter(item => item !== fruit);
       state.length = Math.min(MAX_LENGTH, state.length + GROWTH_PER_FRUIT);
@@ -1301,6 +1302,7 @@ document.querySelectorAll('.map-option').forEach(button => button.addEventListen
 window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); setRenderScale(); renderer.setSize(innerWidth, innerHeight); composer?.setSize(innerWidth, innerHeight); });
 
 const peers=new Map();
+const rivalLamps=[];
 const raceItems=new Map();
 let mySlot=0;
 let raceGateUpdater=null, roomSlots=[];
@@ -1322,6 +1324,11 @@ function removePeer(peer) {
     // Only dispose materials the peer cloned; the detail mesh shares the
     // local head's, and disposing it used to blacken the player's own eyes.
     world.remove(peer.root);peer.geometry.dispose();peer.tint.dispose();peer.headTint.dispose();peer.collar.material.dispose();
+    if (peer.lamp) {
+      peer.lamp.dispose();
+      rivalLamps.splice(rivalLamps.indexOf(peer.lamp),1);
+      ambience.setRivalLamps(rivalLamps);
+    }
   }
 }
 function clearRace() {
@@ -1332,7 +1339,7 @@ function clearRace() {
   raceItems.clear();fruitMeshes=[];
 }
 function makePeer(slot) {
-  let root=snakeRoot, head=headRoot, geometry=bodyGeometry, snake=state,tint,headTint,collar;
+  let root=snakeRoot, head=headRoot, geometry=bodyGeometry, snake=state,tint,headTint,collar,lamp;
   if(slot!==mySlot) {
     root=new THREE.Group();head=headRoot.clone();geometry=bodyGeometry.clone();
     tint=bodyMaterial.clone();tint.vertexColors=false;tint.color.setHex(RACERS[slot].color);
@@ -1347,21 +1354,32 @@ function makePeer(slot) {
     if(localCollar)head.remove(head.getObjectByName('local-collar'));
     head.add(collar);
     const body=new THREE.Mesh(geometry,tint);body.frustumCulled=false;
+    if (currentMap === 'crystal') {
+      body.receiveShadow = true;
+      head.traverse(part=>{if(part.isMesh)part.receiveShadow=true;});
+      lamp = createRivalCaveLamp(scene,head,RACERS[slot].color);
+      rivalLamps.push(lamp);
+      ambience.setRivalLamps(rivalLamps);
+    }
     root.add(head,body);world.add(root);
     snake={position:new THREE.Vector3(),direction:new THREE.Vector3(),length:5,trail:[]};
   }
-  return {root,head,geometry,snake,tint,target:new THREE.Vector3(),facing:new THREE.Vector3(),life:-1,headTint,collar};
+  return {root,head,geometry,snake,tint,target:new THREE.Vector3(),facing:new THREE.Vector3(),life:-1,headTint,collar,lamp};
 }
 function raceItem(item) {
   let mesh=raceItems.get(item.id);
   if(!mesh) {
     const template=(currentMap === 'crystal' ? caveBoosts : boosts)[item.kind] || produce[['apple','pear','mandarin'].indexOf(item.kind)];
+    if (!template) return;
     mesh=template.clone();
+    mesh.userData.raceTarget = new THREE.Vector3();
     mesh.traverse(part=>{ if(part.isMesh)part.receiveShadow=currentMap === 'crystal'; });
     world.add(mesh);raceItems.set(item.id,mesh);
     if(!boosts[item.kind])fruitMeshes.push(mesh);
   }
   mesh.position.set(item.x,item.y,item.z);
+  mesh.userData.raceTarget.copy(mesh.position);
+  mesh.userData.pulling = false;
 }
 function drawRace(dt) {
   runTime+=dt;
@@ -1372,8 +1390,12 @@ function drawRace(dt) {
     root.position.copy(snake.position);
     head.quaternion.setFromUnitVectors(forward,snake.direction);
     updateSnakeBody(snake,geometry);
+    peer.lamp?.aim(snake.position,snake.direction);
   }
-  for (const mesh of raceItems.values()) mesh.rotation.y+=dt*.7;
+  for (const mesh of raceItems.values()) {
+    mesh.position.lerp(mesh.userData.raceTarget,alpha);
+    mesh.rotation.y+=dt*(mesh.userData.pulling ? 3.4 : .7);
+  }
   chase(dt);updateBearing(dt);
 }
 race=setupRooms({
@@ -1397,11 +1419,17 @@ race=setupRooms({
   items(items){items.forEach(raceItem);},
   pickup(msg,slot){
     const item=raceItems.get(msg.item.id);
-    if(item)harvestFeedback(item.position,msg.kind,peers.get(msg.slot)?.snake,msg.slot===slot);
+    if(item)harvestFeedback(msg.collectedAt || item.position,msg.kind,peers.get(msg.slot)?.snake,msg.slot===slot);
     raceItem(msg.item);
     if(msg.slot===slot)showToast(EFFECTS[msg.kind]?.name || '+'+msg.points);
   },
-  frame(players,slot){
+  frame(players,slot,fruitMoves=[]){
+    for(const {id,x,y,z,pulling} of fruitMoves){
+      const mesh=raceItems.get(id);
+      if(!mesh)continue;
+      mesh.userData.raceTarget.set(x,y,z);
+      mesh.userData.pulling=pulling;
+    }
     for(const p of players){
       if(!peers.has(p.slot))peers.set(p.slot,makePeer(p.slot));
       const peer=peers.get(p.slot),snake=peer.snake;

@@ -1,7 +1,8 @@
 import {
   GOAL,
   EFFECTS,
-  catchRadius,
+  FRUIT_CATCH_RADIUS,
+  MAGNET_PULL,
   reward,
   roundLength,
   spawnYaw,
@@ -14,6 +15,25 @@ import { seedTrail, recordTrail, snakeContacts } from "./snake-contact.js";
 const dt = 1 / 30;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+function terrainHit(map, point, margin) {
+  if (map === "garden" && touchesGardenTree(point, margin)) return "tree";
+  if (touchesShoal(point, margin)) return "shoal";
+  return null;
+}
+
+function clearPull(map, item, player, length) {
+  if (length <= .65) return true;
+  const samples = Math.ceil(length / .65);
+  const step = { x:(player.x-item.x)/samples, y:(player.y-item.y)/samples, z:(player.z-item.z)/samples };
+  const sample = { x:item.x, y:item.y, z:item.z };
+  for (let i=1; i<samples; i++) {
+    sample.x += step.x;
+    sample.y += step.y;
+    sample.z += step.z;
+    if (terrainHit(map,sample,.30)) return false;
+  }
+  return true;
+}
 function home(p, mode, map) {
   const a = (p.slot * Math.PI) / 2;
   Object.assign(p, {
@@ -39,6 +59,9 @@ export function createRace(code, map, send, selectedMode) {
     host: 0,
     phase: "waiting",
   };
+  // Include shifted fruit in subsequent snapshots so a dropped frame can't
+  // leave a guest looking at the original spawn position.
+  const displaced = new Map();
   function publish(room, type, fields, recipient) {
     if (recipient !== undefined) return send(recipient, { type, ...fields });
     for (const socket of room.players.keys()) send(socket, { type, ...fields });
@@ -54,6 +77,10 @@ export function createRace(code, map, send, selectedMode) {
   }
   function snapshot(room, recipient) {
     publish(room, "frame", {
+      ...(displaced.size ? {
+        fruitMoves: room.items.filter(item=>displaced.has(item.id))
+          .map(({id,x,y,z})=>({id,x,y,z,pulling:displaced.get(id)})),
+      } : {}),
       players: [...room.players.values()].map((p) => ({
         slot: p.slot,
         x: p.x,
@@ -80,8 +107,7 @@ export function createRace(code, map, send, selectedMode) {
         z: r * Math.sin(a),
       };
       if (
-        !touchesShoal(spot, 2) &&
-        (room.map !== "garden" || !touchesGardenTree(spot, 2)) &&
+        !terrainHit(room.map,spot,2) &&
         room.items.every((o) => o === item || distance(spot, o) > 3) &&
         [...room.players.values()].every((p) => distance(spot, p) > 5)
       )
@@ -90,6 +116,7 @@ export function createRace(code, map, send, selectedMode) {
   }
   function start(room) {
     room.items = [];
+    displaced.clear();
     room.phase = "playing";
     room.winner = null;
     room.result = null;
@@ -97,10 +124,8 @@ export function createRace(code, map, send, selectedMode) {
     for (const p of room.players.values()) {
       home(p, mode, room.map);
       Object.assign(p, { score: 0, catches: 0, length: 5, grace: 0, effect: null, time: 0 });
-      for (const [kind, d] of [
-        ["magnet", 4],
-        ["apple", 10],
-      ]) {
+      const opening = mode === "deathsnake" ? [["apple",10]] : [["magnet",4],["apple",10]];
+      for (const [kind, d] of opening) {
         room.items.push({
           id: room.items.length,
           kind,
@@ -110,16 +135,9 @@ export function createRace(code, map, send, selectedMode) {
         });
       }
     }
-    for (const kind of [
-      "pear",
-      "mandarin",
-      "apple",
-      "pear",
-      "double",
-      "double",
-      "sprint",
-      "sprint",
-    ])
+    const powers = mode === "deathsnake" ? ["magnet","sprint"]
+      : ["double","double","sprint","sprint"];
+    for (const kind of ["pear","mandarin","apple","pear",...powers])
       room.items.push({ id: room.items.length, kind, ...randomSpot(room) });
     lobby(room);
     publish(room, "items", { items: room.items });
@@ -133,6 +151,38 @@ export function createRace(code, map, send, selectedMode) {
     };
     snapshot(room);
     lobby(room);
+  }
+  function pullFruit(players, hits) {
+    const magnets = players.filter(p=>p.effect==="magnet" && !hits.has(p.slot));
+    if (!magnets.length && !displaced.size) return;
+    for (const item of room.items) {
+      if (EFFECTS[item.kind]) continue;
+      let target;
+      let nearest = MAGNET_PULL;
+      for (const player of magnets) {
+        const length = distance(player,item);
+        if (length >= nearest || !clearPull(room.map,item,player,length)) continue;
+        target = player;
+        nearest = length;
+      }
+      if (!target || nearest < .001) {
+        if (displaced.has(item.id)) displaced.set(item.id,false);
+        continue;
+      }
+      const pullSpeed = 10 + 12 * (1 - nearest/MAGNET_PULL);
+      const fraction = Math.min(1,pullSpeed*dt/nearest);
+      const next = {
+        x:item.x+(target.x-item.x)*fraction,
+        y:item.y+(target.y-item.y)*fraction,
+        z:item.z+(target.z-item.z)*fraction,
+      };
+      if (terrainHit(room.map,next,.30)) {
+        if (displaced.has(item.id)) displaced.set(item.id,false);
+        continue;
+      }
+      Object.assign(item,next);
+      displaced.set(item.id,true);
+    }
   }
   function step(room) {
     const players = [...room.players.values()];
@@ -155,13 +205,16 @@ export function createRace(code, map, send, selectedMode) {
     const hits = snakeContacts(players, mode === "deathsnake");
     for (const p of players) {
       if (Math.hypot(p.x, p.z) > 36 || Math.abs(p.y) > 11.4) hits.set(p.slot, "wall");
-      else if (room.map === "garden" && touchesGardenTree(p, 0.4)) hits.set(p.slot, "tree");
-      else if (touchesShoal(p, 0.4)) hits.set(p.slot, "shoal");
+      else {
+        const terrain = terrainHit(room.map,p,.4);
+        if (terrain) hits.set(p.slot,terrain);
+      }
     }
     if (mode === "deathsnake" && hits.size) {
       finishDeathsnake(hits);
       return;
     }
+    pullFruit(players,hits);
     for (const p of players) {
       if (hits.has(p.slot)) {
         p.grace = 30;
@@ -174,7 +227,7 @@ export function createRace(code, map, send, selectedMode) {
       recordTrail(p);
       for (const item of room.items) {
         const power = EFFECTS[item.kind];
-        if (distance(p, item) > (power ? 1.35 : catchRadius(p.effect)))
+        if (distance(p, item) > (power ? 1.35 : FRUIT_CATCH_RADIUS))
           continue;
         let points = 0;
         if (power) {
@@ -186,12 +239,15 @@ export function createRace(code, map, send, selectedMode) {
           p.catches++;
           p.length = roundLength(mode, p.catches, room.elapsed);
         }
+        const collectedAt = {x:item.x, y:item.y, z:item.z};
         Object.assign(item, randomSpot(room, item));
+        displaced.delete(item.id);
         publish(room, "pickup", {
           slot: p.slot,
           kind: item.kind,
           points,
-          item,
+          collectedAt,
+          item: { ...item },
         });
         if (mode === "harvest" && p.score >= GOAL) {
           room.phase = "finished";

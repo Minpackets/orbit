@@ -10,11 +10,9 @@ export const RACERS = [
   { name: "Iris", color: 0xc4a0ff },
   { name: "Lagoon", color: 0x85dfff },
 ];
-export function catchRadius(effect) {
-  // Fruit is picked up slightly generously (head ~0.5 + fruit ~0.5 with room to
-  // spare); obstacle hits keep their own, untuned margins.
-  return effect === "magnet" ? 4.2 : 1.5;
-}
+// Give pickups a little clearance around the visible head and fruit.
+export const FRUIT_CATCH_RADIUS = 1.5;
+export const MAGNET_PULL = 7.5;
 export function reward(base, effect) {
   return effect === "double" ? base * 2 : base;
 }

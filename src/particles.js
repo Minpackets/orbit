@@ -59,6 +59,10 @@ export function createAmbience(world, mobile) {
   const TOTAL = mobile ? 260 : 520;
   const eye={value:new THREE.Vector3()}, heading={value:new THREE.Vector3()}, cavern={value:0};
   const glow={value:new THREE.Vector3()};
+  const emptyLamp = new THREE.Vector3();
+  const rivalCount = {value:0};
+  const rivalOrigins = {value:Array(3).fill(emptyLamp)};
+  const rivalDirections = {value:Array(3).fill(emptyLamp)};
   // Sunlit petals tumble separately from the pollen and are batched together.
   const petalMesh=new THREE.InstancedMesh(new THREE.SphereGeometry(1,6,3),
     new THREE.MeshBasicMaterial({color:0xffc5b2}),mobile?24:48);
@@ -90,13 +94,31 @@ export function createAmbience(world, mobile) {
     material.onBeforeCompile=shader=>{
       shader.uniforms.torchEye=eye;shader.uniforms.torchDirection=heading;shader.uniforms.caveMode=cavern;
       shader.uniforms.glowOrigin=glow;
-      shader.vertexShader='varying float moteLight;uniform vec3 torchEye,torchDirection,glowOrigin;uniform float caveMode;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-        vec3 ray=position-torchEye;
-        float d=max(.01,length(ray));
-        float lit=smoothstep(${caveLightShape.outer.toFixed(6)},${caveLightShape.inner.toFixed(6)},dot(ray/d,torchDirection))
-          *(1.-smoothstep(9.,24.,d));
-        float nearby=.32*(1.-smoothstep(1.,${caveLightShape.glowRange.toFixed(1)},distance(position,glowOrigin)));
-        moteLight=mix(1.,max(lit,nearby),caveMode);`);
+      shader.uniforms.rivalCount=rivalCount;
+      shader.uniforms.rivalOrigins=rivalOrigins;
+      shader.uniforms.rivalDirections=rivalDirections;
+      shader.vertexShader=`
+        varying float moteLight;
+        uniform vec3 torchEye,torchDirection,glowOrigin,rivalOrigins[3],rivalDirections[3];
+        uniform float caveMode;
+        uniform int rivalCount;
+        float litDust(vec3 ray, vec3 heading, float startFade, float endFade) {
+          float d=max(.01,length(ray));
+          return smoothstep(${caveLightShape.outer.toFixed(6)},${caveLightShape.inner.toFixed(6)},dot(ray/d,heading))
+            *(1.-smoothstep(startFade,endFade,d));
+        }
+      `+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        moteLight=1.;
+        if(caveMode>.5) {
+          float nearby=.32*(1.-smoothstep(1.,${caveLightShape.glowRange.toFixed(1)},distance(position,glowOrigin)));
+          moteLight=max(nearby,litDust(position-torchEye,torchDirection,9.,24.));
+          for(int i=0;i<3;i++) {
+            if(i>=rivalCount) break;
+            float rival=.62*litDust(position-rivalOrigins[i],rivalDirections[i],6.,${caveLightShape.rivalRange.toFixed(1)});
+            moteLight=max(moteLight,rival);
+          }
+        }
+      `);
       shader.fragmentShader='varying float moteLight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', 'diffuseColor.a*=moteLight;\n#include <opaque_fragment>');
     };
     const points = new THREE.Points(geometry, material);
@@ -120,6 +142,13 @@ export function createAmbience(world, mobile) {
         cloud.count = Math.max(1, Math.round(layer.share * TOTAL));
         cloud.points.geometry.setDrawRange(0,cloud.count);
       });
+    },
+    setRivalLamps(lamps) {
+      rivalCount.value = Math.min(lamps.length,3);
+      for(let i=0;i<3;i++) {
+        rivalOrigins.value[i] = lamps[i]?.origin ?? emptyLamp;
+        rivalDirections.value[i] = lamps[i]?.direction ?? emptyLamp;
+      }
     },
     update(dt,origin,direction,glowOrigin) {
       eye.value.copy(origin);heading.value.copy(direction);glow.value.copy(glowOrigin);

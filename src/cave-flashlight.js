@@ -7,7 +7,14 @@ const outer = Math.cos(angle);
 const inner = Math.cos(angle * (1 - penumbra));
 const glowRange = 5.8;
 
-export const caveLightShape = { outer, inner, glowRange };
+const rivalRange = 19;
+export const caveLightShape = { outer, inner, glowRange, rivalRange };
+
+function aimLamp(light,position,direction) {
+  light.position.copy(position).addScaledVector(direction,.86);
+  light.position.y += .42;
+  light.target.position.copy(light.position).addScaledVector(direction,light.distance);
+}
 
 // A grayscale projector mask shapes the hotspot and the spill around it.
 function lensTexture() {
@@ -59,9 +66,7 @@ export function createCaveFlashlight(scene, renderer, mobile) {
       heading.copy(direction);
       glow.position.copy(position).addScaledVector(heading,-.92);
       glow.position.y += .85;
-      light.position.copy(position).addScaledVector(heading,.86);
-      light.position.y += .42;
-      light.target.position.copy(light.position).addScaledVector(heading,range);
+      aimLamp(light,position,heading);
       light.shadow.needsUpdate = light.visible;
     },
     strength(point) {
@@ -71,6 +76,35 @@ export function createCaveFlashlight(scene, renderer, mobile) {
       const { smoothstep } = THREE.MathUtils;
       return smoothstep(delta.dot(heading)/distance,outer,inner)
         * (1 - smoothstep(distance,range*.6,range));
+    },
+  };
+}
+
+const lensGeometry = new THREE.SphereGeometry(.112,10,6);
+export function createRivalCaveLamp(scene, head, tint) {
+  const color = new THREE.Color(tint).lerp(new THREE.Color(0xffead1),.52);
+  const light = new THREE.SpotLight(color,580,rivalRange,angle,.56,2);
+  light.name = 'Rival flashlight';
+  light.visible = false;
+  const lens = new THREE.Mesh(lensGeometry,new THREE.MeshBasicMaterial({color}));
+  lens.position.set(0,.42,-.86);
+  lens.visible = false;
+  head.add(lens);
+  scene.add(light,light.target);
+
+  const direction = new THREE.Vector3(0,0,-1);
+  return {
+    origin: light.position,
+    direction,
+    aim(position,heading) {
+      direction.copy(heading);
+      aimLamp(light,position,heading);
+      light.visible = lens.visible = true;
+    },
+    dispose() {
+      scene.remove(light,light.target);
+      lens.removeFromParent();
+      lens.material.dispose();
     },
   };
 }

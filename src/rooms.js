@@ -4,7 +4,7 @@ import { newPlayerId, roomPlayerId } from "./room-identity.js";
 
 const rules = {
   harvest: "First to 100 points wins. A collision with terrain or another snake costs 10 points.",
-  deathsnake: "First crash ends the round. Grow four segments per fruit and one every four seconds. Dodge snakes, your own tail and the arena walls.",
+  deathsnake: "First crash ends the round. Grow four segments per fruit and one every four seconds. Share one Fruit Magnet and one Speed Burst.",
 };
 function survivalResult(result) {
   const names = result.survivors.map(slot => RACERS[slot].name);
@@ -141,7 +141,7 @@ export function setupRooms(game) {
       if (m.type === "items") game.items(m.items);
       if (m.type === "pickup") game.pickup(m, slot);
       if (m.type === "frame") {
-        game.frame(m.players, slot);
+        game.frame(m.players, slot, m.fruitMoves);
         for (const p of m.players) scores.set(p.slot, p.score);
         const byLength = mode === "deathsnake";
         const lines = [...m.players]

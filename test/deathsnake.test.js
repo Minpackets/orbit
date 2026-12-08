@@ -112,3 +112,51 @@ for (const [name, turn, out, survivors] of [
     assert.deepEqual(last("lobby").result, { out, survivors });
   });
 }
+
+test("Deathsnake shares two power-ups and publishes the magnet's fruit motion to both racers", t => {
+  let elapsed = 1000;
+  t.mock.method(performance, "now", () => elapsed);
+  const opening = (along,side) => ({
+    x: .5*along + Math.sqrt(.75)*side,
+    y: -2,
+    z: 17 - Math.sqrt(.75)*along + .5*side,
+  });
+  const offLane = opening(9.5,4.8);
+  const positions = [
+    offLane, {x:-14,y:1,z:-13}, {x:-16,y:-2,z:1}, {x:5,y:4,z:-14},
+    opening(5.5,0), {x:-7,y:4,z:-10},
+  ];
+  const draws = positions.flatMap(({x,y,z})=>[
+    (x*x+z*z)/26**2, (Math.atan2(z,x)+2*Math.PI)%(2*Math.PI)/(2*Math.PI), (y+7)/13,
+  ]);
+  let seed = 9827;
+  t.mock.method(Math,"random",()=>draws.shift() ??
+    ((seed = (Math.imul(1664525,seed)+1013904223) >>> 0) / 4294967296));
+  const clients = [[],[]];
+  const room = createRace("AB22CD","reef",(client,message)=>{
+    clients[client].push(structuredClone(message));
+  },"deathsnake");
+  room.add(0);
+  room.add(1);
+  room.input(0,{type:"start"});
+  const items = clients[0].find(message=>message.type==="items").items;
+  assert.deepEqual(items.filter(item=>["magnet","sprint","double"].includes(item.kind)).map(item=>item.kind),["magnet","sprint"]);
+  const pear = items.find(item=>item.kind==="pear");
+  assert.ok(Math.hypot(pear.x-offLane.x,pear.z-offLane.z)<.01);
+
+  for(let tick=0;tick<70;tick++){
+    elapsed += 1000/30;
+    room.tick();
+  }
+  const log = clients[0];
+  const magnet = log.find(message=>message.type==="pickup"&&message.slot===0&&message.kind==="magnet");
+  const moving = log.find(message=>message.fruitMoves?.some(item=>item.id===pear.id&&item.pulling));
+  const picked = log.find(message=>message.type==="pickup"&&message.slot===0&&message.item.id===pear.id);
+  assert.ok(magnet && moving && picked);
+  assert.ok(log.indexOf(magnet)<log.indexOf(moving) && log.indexOf(moving)<log.indexOf(picked));
+  const fruit = moving.fruitMoves.find(item=>item.id===pear.id);
+  assert.ok(Math.hypot(fruit.x-pear.x,fruit.z-pear.z)>.1);
+  assert.deepEqual(clients[1].find(message=>message.fruitMoves?.some(item=>item.id===pear.id)),moving);
+  assert.ok(log.findLast(message=>message.type==="frame").players[0].length>=13);
+  assert.ok(!log.findLast(message=>message.type==="frame").fruitMoves?.some(item=>item.id===pear.id));
+});
