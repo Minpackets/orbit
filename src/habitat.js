@@ -1,6 +1,7 @@
 // Shell profiles are sampled both by the visible mesh and the camera/arena bounds.
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { createReefSurface, reefWaterline } from "./reef-surface.js";
 
 export const RADIUS = 40,
   HEIGHT = 13;
@@ -128,8 +129,10 @@ export function detail(material, map, face, clock) {
       #endif
       site=(modelMatrix*siteVertex).xyz;`,
       );
+    const reefWall = map === "reef" && face === "wall";
     shader.fragmentShader =
-      "varying vec3 site; uniform float habitatTime;\n" + shader.fragmentShader;
+      "varying vec3 site; uniform float habitatTime;\n" +
+      (reefWall ? reefWaterline + "\n" : "") + shader.fragmentShader;
     const reef = `
       vec2 p=(site.xz+site.y*vec2(.36,.18))*.89;
       p+=vec2(sin(p.y*.92+habitatTime*.42),cos(p.x*.84-habitatTime*.35))*.64;
@@ -140,6 +143,16 @@ export function detail(material, map, face, clock) {
       outgoingLight*=mix(vec3(.71,.86,.91),vec3(1.08,1.07,.98),pool);
       outgoingLight+=vec3(.094,.24,.17)*caustic*mix(.24,.95,pool);
     `;
+    const contact = reefWall ? `
+      float drop = ${HEIGHT.toFixed(1)} - site.y;
+      float footprint = fwidth(drop);
+      if (drop < 2.2) {
+        vec2 shore = normalize(site.xz);
+        float wet = 1. - smoothstep(.10,1.50,drop-.18*tidePhase(shore,habitatTime));
+        outgoingLight *= 1. - wet*.37;
+        outgoingLight += vec3(.098,.34,.31)*tideFoam(shore,drop,habitatTime,footprint);
+      }
+    ` : "";
     const cave = `
       float fault=site.y*.92+site.x*.24-site.z*.17+
         1.25*sin(site.z*.34+site.x*.18)+.38*sin(site.x*.83-site.z*.56);
@@ -164,57 +177,12 @@ export function detail(material, map, face, clock) {
     `;
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <opaque_fragment>",
-      (map === "reef" ? reef : map === "crystal" ? cave : garden) +
+      (map === "reef" ? reef + contact : map === "crystal" ? cave : garden) +
         "\n#include <opaque_fragment>",
     );
   };
   material.customProgramCacheKey = () => map + "-" + face;
 }
-function waterSurface(clock) {
-  return new THREE.ShaderMaterial({
-    side: THREE.FrontSide,
-    uniforms: { t: clock },
-    vertexShader:
-      "varying vec3 site;void main(){site=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-    fragmentShader: `varying vec3 site;uniform float t;
-    void main(){
-      vec3 v=normalize(site-cameraPosition);
-      vec2 p=site.xz;
-      float rad=length(p);
-      // Chop tightens as the swell shallows toward the walls, and the water
-      // darkens against the glass - a straight textureless line was reading
-      // as a painted-on horizon.
-      float near=smoothstep(26.,38.,rad);
-      vec2 slope=vec2(sin(p.x*.78+t*.92+sin(p.y*.4)),cos(p.y*.89-t*.76+sin(p.x*.33)))*.12;
-      slope+=vec2(cos(p.y*2.1+t),sin(p.x*1.7-t))*.035;
-      slope+=smoothstep(33.,38.,rad)*vec2(sin(rad*3.4+t*2.1-p.y),cos(rad*3.1-t*1.7+p.x))*.05;
-      vec3 n=normalize(vec3(slope.x,1.,slope.y));
-      float facing=dot(v,n);
-      float window=smoothstep(.59,.72,facing);
-      vec3 reflected=reflect(v,n);
-      float swell=.5+.5*sin(dot(p,vec2(.31,.22))+sin(p.y*.43-t*.4))*
-                            cos(dot(p,vec2(-.18,.39))+t*.34);
-      float fleck=smoothstep(.78,.98,swell)*smoothstep(-.1,.6,reflected.x);
-      vec3 c=mix(vec3(.027,.205,.295),vec3(.055,.30,.355),swell);
-      c+=vec3(.08,.15,.12)*fleck;
-      c=mix(c,vec3(.48,1.06,1.01),window);
-      c*=mix(vec3(1.),vec3(.62,.8,.82),near*.5);
-      // Foam tracing the waterline: patchy, broken into bright dashes where
-      // the surface actually meets the rock, with a thin dark contact band.
-      float a=atan(p.y,p.x);
-      float line=smoothstep(37.4,39.3,rad);
-      float lace=smoothstep(.35,.75,fract(sin(a*23.+rad*.9)*43748.9+t*.6));
-      c=mix(c,vec3(.55,.92,.85),line*lace*.5);
-      c*=1.-.4*line*line*(1.-lace);
-      float sun=pow(max(0.,dot(reflect(-v,n),normalize(vec3(.36,.84,-.4)))),36.);
-      c+=vec3(1.8,1.57,.87)*sun;
-      gl_FragColor=vec4(c,1.);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }`,
-  });
-}
-
 // Curved glazing bars give the glasshouse roof and its perimeter a physical scale.
 function glasshouse() {
   const bars = [];
@@ -290,12 +258,15 @@ export function createHabitat(scene, world, surface, mobile) {
     current = new THREE.Group();
     world.add(current);
     scene.background = new THREE.Color(data.color);
-    if (key === "garden") {
-      panorama ??= new THREE.TextureLoader().load(
+    if ((key === "garden" || key === "reef") && !panorama) {
+      panorama = new THREE.TextureLoader().load(
         import.meta.env.BASE_URL + "textures/garden-sky.webp",
       );
       panorama.colorSpace = THREE.SRGBColorSpace;
+      panorama.wrapS = THREE.RepeatWrapping;
       panorama.mapping = THREE.EquirectangularReflectionMapping;
+    }
+    if (key === "garden") {
       scene.background = panorama;
       current.add(glasshouse());
     }
@@ -303,9 +274,10 @@ export function createHabitat(scene, world, surface, mobile) {
       const roof = face === "ceiling",
         wall = face === "wall";
       const repeat = wall ? [8, 1.6] : roof ? [4, 4] : [6, 6];
-      const tex = surface(key, ...repeat);
+      const water = roof && key === "reef";
+      const tex = water ? surface("reef", 6, 6) : surface(key, ...repeat);
       let mat;
-      if (roof && key === "reef") mat = waterSurface(clock);
+      if (water) mat = createReefSurface(clock, panorama, tex, mobile, RADIUS, HEIGHT);
       else if (key === "garden" && (roof || wall)) {
         mat = new THREE.MeshBasicMaterial({
           color: 0xc6f2e2,
