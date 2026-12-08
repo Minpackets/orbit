@@ -257,6 +257,10 @@ const rimLights = [0, 1, 2, 3].map(i => {
 const headLight = new THREE.PointLight(0xffffff, 10, 22, 2);
 headLight.position.copy(state.position);
 scene.add(headLight);
+// Fill glow centered on the snake's own body so the immediate bubble reads as
+// lit, not just the far wall the torch happens to hit.
+const auraLight = new THREE.PointLight(0xffb066, 0, 26, 1.6);
+scene.add(auraLight);
 
 // In the cavern the snake's own mouth throws the light: a warm spotlight aimed
 // along its heading, plus two additive cones that make the beam itself visible.
@@ -369,9 +373,11 @@ function buildMap(key) {
   glowMaterial.color.setHex(data.accent).multiplyScalar(2.2);
   for (const light of rimLights) { light.color.setHex(data.light); light.intensity = data.dark ? 14 : 150; }
   headLight.color.setHex(data.dark ? 0xffa156 : data.light);
-  headLight.intensity = data.dark ? 110 : 10;
-  headLight.distance = data.dark ? 34 : 22;
+  headLight.intensity = data.dark ? 340 : 10;
+  headLight.distance = data.dark ? 42 : 22;
   ambient.intensity = data.dark ? 0.3 : 1.35;
+  bodyMaterial.emissiveIntensity = data.dark ? 0.45 : 0.22;
+  headMaterial.emissiveIntensity = data.dark ? 0.55 : 0.22;
   keyLight.intensity = data.dark ? 0.4 : 1.9;
   scene.fog.density = race?.joined ? .021 : data.dark ? .036 : .028;
   torches.setActive(!!data.dark);
@@ -464,7 +470,7 @@ function buildMap(key) {
     });
   } else if (data.obstacles === 'crystal') {
     const geometry = new THREE.OctahedronGeometry(1, 0);
-    const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.27, metalness: 0.26, emissive: 0x241c48, emissiveIntensity: 0.28 });
+    const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.27, metalness: 0.26, emissive: 0x241c48, emissiveIntensity: data.dark ? 0.6 : 0.28 });
     addInstances(geometry, material, placements, (p, i) => {
       const size = rand(1.4, 2.1), heightScale = rand(1.15, 1.75), scale = p.scale * size;
       const center = p.position.clone().add(new THREE.Vector3(0, size * heightScale * p.scale, 0));
@@ -934,6 +940,8 @@ function chase(dt) {
   camera.lookAt(aim);
   headLight.position.copy(state.position).addScaledVector(state.direction, 1.6);
   headLight.position.y += 1.1;
+  auraLight.position.copy(state.position).addScaledVector(state.direction, 0.4);
+  auraLight.position.y += 1.3;
   mouthTorch.position.copy(state.position).addScaledVector(state.direction, 0.6);
   mouthTorch.position.y += 0.05;
   mouthAim.position.copy(state.position).addScaledVector(state.direction, 13);
@@ -981,12 +989,14 @@ function animate(time) {
     torches.animate(time / 1000);
     if (MAPS[currentMap].dark) {
       const flick = 0.86 + 0.09 * Math.sin(time * 0.011) + 0.06 * Math.sin(time * 0.037 + 2);
-      headLight.intensity = 95 * flick;
+      headLight.intensity = 340 * flick;
+      auraLight.intensity = 170 * flick;
       mouthTorch.intensity = 380 * flick;
       beamMaterials[0].opacity = 0.055 * flick;
       beamMaterials[1].opacity = 0.08 * flick;
     } else {
       headLight.intensity = 10;
+      auraLight.intensity = 0;
       mouthTorch.intensity = 0;
     }
     beamGroup.visible = !!MAPS[currentMap].dark;
