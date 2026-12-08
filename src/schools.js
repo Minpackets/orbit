@@ -1,6 +1,7 @@
-// Ambient schools of tiny fish. Pure background life: they are never
-// collidable (they don't join obstacleMeshes), and they freeze on menus
-// with the rest of the habitat ambience.
+// Ambient swarm life. Purely decorative: never in obstacleMeshes, so nothing
+// here bites. Reefs hold schooling minnows; the cavern holds glow-bugs that
+// hover, pulse and scatter from the snake's passage; the garden is sky, so
+// both stay quiet there.
 import * as THREE from 'three';
 import { floorY, roofY, HEIGHT } from './habitat.js';
 
@@ -21,137 +22,209 @@ function minnowGeometry() {
   return geometry;
 }
 
-const PALETTES = {
-  reef: { a: 0xf2c14e, b: 0xbfe8d8, speed: 1, seed: 51423 }, // gold and silver runs
-  crystal: { a: 0x9d93c9, b: 0xe4def8, speed: 0.7, seed: 90217 }, // pale blind fish
+// A lantern: a tiny faceted bead, additive, so it smoulders in the dark.
+function moteGeometry() {
+  const geometry = new THREE.OctahedronGeometry(0.09, 0);
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+const BIOMES = {
+  reef: { kind: 'fish', seed: 51423, a: 0xf2c14e, b: 0xbfe8d8,
+    groups: [6, 4], per: [34, 22], speed: 1 },
+  crystal: { kind: 'bug', seed: 90217, a: 0x9effc9, b: 0xc9b8ff,
+    groups: [8, 5], per: [10, 7], speed: 0.5 },
 };
 
 export function createSchools(mobile) {
-  const GROUPS = mobile ? 4 : 6;
-  const PER = mobile ? 22 : 34;
-  const TOTAL = GROUPS * PER;
-  const mesh = new THREE.InstancedMesh(
+  const fishMesh = new THREE.InstancedMesh(
     minnowGeometry(),
     new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
-    TOTAL,
+    6 * 34,
   );
-  mesh.frustumCulled = false;
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  mesh.visible = false;
+  const bugMesh = new THREE.InstancedMesh(
+    moteGeometry(),
+    new THREE.MeshBasicMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    }),
+    8 * 10,
+  );
+  for (const mesh of [fishMesh, bugMesh]) {
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.visible = false;
+  }
+  const object = new THREE.Group();
+  object.add(fishMesh, bugMesh);
 
   const dummy = new THREE.Object3D();
   dummy.rotation.order = 'YXZ';
   const tint = new THREE.Color();
-  const groups = Array.from({ length: GROUPS }, () => ({
-    home: new THREE.Vector3(),
-    center: new THREE.Vector3(),
-    flee: new THREE.Vector3(),
-    away: new THREE.Vector3(),
-    wander: [Math.random(), Math.random(), Math.random()], // phases, seeded below
-    spin: 0, dir: 1,
-    fish: Array.from({ length: PER }, () => ({
-      ph: 0, radius: 1, speed: 1, yAmp: 0.3, yPh: 0, size: 1,
-      pos: new THREE.Vector3(), prev: new THREE.Vector3(), ready: false,
-    })),
-  }));
+  const scratch = new THREE.Vector3();
 
+  let kind = null;
+  let groups = [];
   let clock = 0;
   let mapKey = 'reef';
 
+  function seeded(n) {
+    let s = n >>> 0;
+    return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
+  }
+
   function layout(key) {
-    let s = PALETTES[key].seed >>> 0;
-    const rand = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
-    const { a, b, speed } = PALETTES[key];
-    groups.forEach((g, gi) => {
-      const angle = rand() * TAU;
-      const radius = 9 + rand() * 18;
-      g.home.set(Math.cos(angle) * radius, -9 + rand() * 17, Math.sin(angle) * radius);
-      g.spin = (rand() < 0.5 ? -1 : 1) * (0.05 + rand() * 0.07);
-      g.dir = rand() < 0.5 ? -1 : 1;
-      g.wander = [rand() * TAU, rand() * TAU, rand() * TAU];
-      for (let i = 0; i < PER; i++) {
-        const fish = g.fish[i];
-        fish.ph = rand() * TAU;
-        // Tight core, loose edges: squares bias the bell toward the leader.
-        fish.radius = 0.35 + rand() * rand() * 2.3;
-        // One heading per school: fish travel with the run, only lagging or surging.
-        fish.speed = speed * g.dir * (0.8 + rand() * 0.5);
-        fish.yAmp = 0.16 + rand() * 0.5;
-        fish.yPh = rand() * TAU;
-        fish.size = 0.75 + rand() * 0.6;
-        fish.ready = false;
-        tint.setHex(rand() < 0.5 ? a : b).multiplyScalar(0.7 + rand() * 0.55);
-        mesh.setColorAt(gi * PER + i, tint);
+    const biome = BIOMES[key];
+    const rand = seeded(biome.seed);
+    kind = biome.kind;
+    fishMesh.visible = bugMesh.visible = false;
+    const mesh = biome.kind === 'fish' ? fishMesh : bugMesh;
+    mesh.visible = true;
+    const count = biome.groups[mobile ? 1 : 0];
+    const per = biome.per[mobile ? 1 : 0];
+    mesh.count = count * per;
+    groups = [];
+    for (let g = 0; g < count; g++) {
+      const angle = rand() * TAU, radius = 9 + rand() * 18;
+      const group = {
+        home: new THREE.Vector3(Math.cos(angle) * radius, -9 + rand() * 17, Math.sin(angle) * radius),
+        center: new THREE.Vector3(),
+        flee: new THREE.Vector3(),
+        wander: [rand() * TAU, rand() * TAU, rand() * TAU],
+        spin: (rand() < 0.5 ? -1 : 1) * (0.05 + rand() * 0.07),
+        dir: rand() < 0.5 ? -1 : 1,
+        members: [],
+      };
+      for (let i = 0; i < per; i++) {
+        tint.setHex(rand() < 0.5 ? biome.a : biome.b);
+        if (biome.kind === 'fish') {
+          tint.multiplyScalar(0.7 + rand() * 0.55);
+          mesh.setColorAt(g * per + i, tint);
+          // One heading per school: fish travel with the run, lagging or surging.
+          group.members.push({
+            ph: rand() * TAU, radius: 0.35 + rand() * rand() * 2.3,
+            speed: biome.speed * group.dir * (0.8 + rand() * 0.5),
+            yAmp: 0.16 + rand() * 0.5, yPh: rand() * TAU, size: 0.75 + rand() * 0.6,
+            pos: new THREE.Vector3(), prev: new THREE.Vector3(), ready: false,
+          });
+        } else {
+          tint.multiplyScalar(0.6 + rand() * 0.55); // some embers burn dim
+          mesh.setColorAt(g * per + i, tint);
+          const bug = {
+            off: new THREE.Vector3((rand() - .5) * 4.4, (rand() - .5) * 2.6, (rand() - .5) * 4.4),
+            target: new THREE.Vector3(),
+            until: rand() * 4,
+            flutter: rand() * TAU, rate: 0.5 + rand() * 0.9,
+            tw: rand() * TAU, twF: 1.6 + rand() * 2.4,
+            pos: new THREE.Vector3(group.home.x, group.home.y, group.home.z).add(
+              new THREE.Vector3((rand() - .5) * 4, (rand() - .5) * 2, (rand() - .5) * 4)),
+            vel: new THREE.Vector3(),
+          };
+          bug.target.copy(bug.off);
+          group.members.push(bug);
+        }
       }
-    });
+      groups.push(group);
+    }
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
+  // Group anchor: wander, panic away from the snake, then stay in open water.
+  function anchor(group, dt, snakePosition) {
+    const t = clock;
+    group.center.set(
+      group.home.x + Math.sin(t * 0.11 + group.wander[0]) * 4.4,
+      group.home.y + Math.sin(t * 0.16 + group.wander[1]) * 2.7,
+      group.home.z + Math.cos(t * 0.09 + group.wander[2]) * 4.4,
+    );
+    group.flee.multiplyScalar(Math.exp(-dt * 0.7));
+    const distance = group.center.distanceTo(snakePosition);
+    if (distance < 11) {
+      scratch.subVectors(group.center, snakePosition).normalize();
+      group.flee.addScaledVector(scratch, (11 - distance) * dt * 2.2);
+      group.flee.clampLength(0, 9);
+    }
+    group.center.add(group.flee);
+    const flat = Math.hypot(group.center.x, group.center.z);
+    if (flat > 30) group.center.multiplyScalar(30 / flat);
+    group.center.y = Math.min(
+      Math.min(roofY(mapKey, group.center.x, group.center.z), HEIGHT) - 2.6,
+      Math.max(group.center.y, floorY(group.center.x, group.center.z) + 2.6),
+    );
+    return distance;
+  }
+
   return {
-    object: mesh,
+    object,
     setMap(key) {
-      const palette = PALETTES[key];
       mapKey = key;
-      mesh.visible = !!palette; // the garden is sky: fish stay below it
-      if (palette) layout(key);
+      kind = BIOMES[key] ? BIOMES[key].kind : null;
+      fishMesh.visible = bugMesh.visible = false;
+      if (kind) layout(key);
     },
     update(dt, snakePosition) {
-      if (!mesh.visible) return;
+      if (!kind) return;
       clock += Math.min(dt, 0.1);
       const t = clock;
+      const step = Math.min(dt, 0.1);
       let index = 0;
-      for (const g of groups) {
-        g.center.set(
-          g.home.x + Math.sin(t * 0.11 + g.wander[0]) * 4.4,
-          g.home.y + Math.sin(t * 0.16 + g.wander[1]) * 2.7,
-          g.home.z + Math.cos(t * 0.09 + g.wander[2]) * 4.4,
-        );
-        // Schools scatter from the snake and re-group as the panic fades.
-        g.flee.multiplyScalar(Math.exp(-dt * 0.7));
-        const distance = g.center.distanceTo(snakePosition);
-        if (distance < 11) {
-          g.away.subVectors(g.center, snakePosition).normalize();
-          g.flee.addScaledVector(g.away, (11 - distance) * dt * 2.2);
-          g.flee.clampLength(0, 9);
-        }
-        g.center.add(g.flee);
-        const flat = Math.hypot(g.center.x, g.center.z);
-        if (flat > 30) g.center.multiplyScalar(30 / flat);
-        g.center.y = Math.min(
-          Math.min(roofY(mapKey, g.center.x, g.center.z), HEIGHT) - 2.6,
-          Math.max(g.center.y, floorY(g.center.x, g.center.z) + 2.6),
-        );
-        const scatter = 1 + g.flee.length() * 0.2;
-        const spin = t * g.spin;
+      const mesh = kind === 'fish' ? fishMesh : bugMesh;
+      for (const group of groups) {
+        const near = anchor(group, step, snakePosition);
+        // Panic widens the formation while the adrenaline is up.
+        const scatter = 1 + group.flee.length() * 0.2;
+        const spin = t * group.spin;
         const cos = Math.cos(spin), sin = Math.sin(spin);
-        for (const fish of g.fish) {
-          const a = t * fish.speed + fish.ph;
-          const ox = Math.cos(a) * fish.radius * scatter;
-          const oz = Math.sin(a) * fish.radius * 0.72 * scatter;
-          fish.pos.set(
-            g.center.x + ox * cos - oz * sin,
-            g.center.y + Math.sin(a * 2 + fish.yPh) * fish.yAmp,
-            g.center.z + ox * sin + oz * cos,
-          );
-          dummy.position.copy(fish.pos);
-          if (fish.ready) {
-            const vx = fish.pos.x - fish.prev.x, vy = fish.pos.y - fish.prev.y,
-              vz = fish.pos.z - fish.prev.z;
-            const flat2 = Math.hypot(vx, vz);
-            if (flat2 > 1e-4) {
-              // The nose faces -Z: yaw maps -Z onto the heading, pitch rides it.
-              dummy.rotation.set(
-                -Math.atan2(vy, flat2),
-                Math.atan2(-vx, -vz) + Math.sin(t * 7 + fish.ph) * 0.18, // tail waggle
-                0,
-              );
+        for (const m of group.members) {
+          if (kind === 'fish') {
+            const a = t * m.speed + m.ph;
+            const ox = Math.cos(a) * m.radius * scatter;
+            const oz = Math.sin(a) * m.radius * 0.72 * scatter;
+            m.pos.set(
+              group.center.x + ox * cos - oz * sin,
+              group.center.y + Math.sin(a * 2 + m.yPh) * m.yAmp,
+              group.center.z + ox * sin + oz * cos,
+            );
+            dummy.position.copy(m.pos);
+            if (m.ready) {
+              const vx = m.pos.x - m.prev.x, vy = m.pos.y - m.prev.y, vz = m.pos.z - m.prev.z;
+              const flat2 = Math.hypot(vx, vz);
+              if (flat2 > 1e-4) {
+                // The nose faces -Z: yaw maps -Z onto the heading, pitch rides it.
+                dummy.rotation.set(-Math.atan2(vy, flat2),
+                  Math.atan2(-vx, -vz) + Math.sin(t * 7 + m.ph) * 0.18, 0); // tail waggle
+              }
             }
+            dummy.scale.setScalar(m.size);
+            m.prev.copy(m.pos);
+            m.ready = true;
+          } else {
+            // Each bug loiters around a drifting offset and re-decides where
+            // to hover every few seconds; the snake's light sends them off.
+            if (t > m.until) {
+              m.until = t + 1.4 + Math.sin(t * 3.7 + m.tw) * 0.5 + Math.random() * 2.6;
+              scratch.set(Math.sin(m.flutter * 91.7 + t * 0.13) * 2.3,
+                Math.sin(m.tw * 57.3 + t * 0.17) * 1.4,
+                Math.cos(m.flutter * 73.1 + t * 0.11) * 2.3);
+              if (near < 10) {
+                scratch.subVectors(m.pos, snakePosition).clampLength(2, 6);
+              }
+              m.target.copy(group.center).add(scratch);
+            }
+            m.vel.lerp(scratch.subVectors(m.target, m.pos).multiplyScalar(0.5), step * 1.4);
+            m.pos.addScaledVector(m.vel, step);
+            const fl = 0.14 * Math.sin(t * 6.5 * m.rate + m.flutter);
+            dummy.position.set(
+              m.pos.x + fl,
+              m.pos.y + 0.1 * Math.sin(t * 5.1 * m.rate + m.tw),
+              m.pos.z + 0.14 * Math.cos(t * 6.1 * m.rate + m.flutter),
+            );
+            dummy.rotation.set(0, t * 0.7 + m.tw, 0);
+            // Fireflies pulse: a bright beat, then a long dim watch.
+            const beat = Math.max(0, Math.sin(t * m.twF + m.tw));
+            dummy.scale.setScalar(0.6 + 1.9 * beat * beat);
           }
-          dummy.scale.setScalar(fish.size);
           dummy.updateMatrix();
           mesh.setMatrixAt(index++, dummy.matrix);
-          fish.prev.copy(fish.pos);
-          fish.ready = true;
         }
       }
       mesh.instanceMatrix.needsUpdate = true;
