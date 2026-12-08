@@ -521,8 +521,10 @@ function buildMap(key) {
     const geometry = makeCoralGeometry();
     const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.56, metalness: 0.08, emissive: 0x092a28, emissiveIntensity: 0.32 });
     addInstances(geometry, material, placements, (p, i) => {
-      const center = p.position.clone().add(new THREE.Vector3(0, 1.8, 0));
-      obstacleMeshes.push({ center, radius: 1.15 * p.scale, verticalRadius: 2.3 * p.scale });
+      // Hugs the measured coral: solid crown tops at 3.72*s. The old fixed
+      // +1.8 lift floated the kill zone an arm's length above small colonies.
+      const center = p.position.clone().add(new THREE.Vector3(0, 1.85 * p.scale, 0));
+      obstacleMeshes.push({ center, radius: 1.1 * p.scale, verticalRadius: 1.85 * p.scale });
       return { position: p.position, rotation: p.yaw, scale: p.scale, color: new THREE.Color(i % 2 ? 0xd77768 : 0xe3ae73) };
     });
   } else if (data.obstacles === 'crystal') {
@@ -1140,8 +1142,11 @@ function chase(dt) {
   desiredCamera.lerpVectors(camera.position,desiredCamera,1-Math.exp(-dt*4.2));
   cameraGuard.solve(camera,state.position,desiredCamera,currentMap,!!race?.joined);
   // A view must never end up inside or beyond the arena shell: snakes die hard
-  // against the boundary, and a frozen camera pressed through the rock rendered
-  // the aftermath as a black void. Clamp into the analytic relief each frame.
+  // against the boundary, and a frozen camera pressed through the wall rendered
+  // the aftermath as a black void. Only the radial case needs enforcing - the
+  // guard's own view-ray march keeps floor and ceiling clearance, and a hard y
+  // clamp here floated the view above rugged terrain and made honest contacts
+  // look like phantom hits (the snake read as airborne over rock it grazed).
   const camFlat = Math.hypot(camera.position.x, camera.position.z);
   const camInside = wallR(currentMap, Math.atan2(camera.position.z, camera.position.x), camera.position.y) - 1.1;
   if (camFlat > camInside) {
@@ -1149,10 +1154,7 @@ function chase(dt) {
     camera.position.x *= k;
     camera.position.z *= k;
   }
-  camera.position.y = Math.min(
-    roofY(currentMap, camera.position.x, camera.position.z, !!race?.joined) - .6,
-    Math.max(camera.position.y, floorY(camera.position.x, camera.position.z) + .5),
-  );
+  camera.position.y = Math.min(camera.position.y, roofY(currentMap, camera.position.x, camera.position.z, !!race?.joined) - .6);
   aim.copy(state.position).addScaledVector(state.direction, 5.5);
   aim.y += .45;
   camera.lookAt(aim);
