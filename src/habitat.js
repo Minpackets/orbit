@@ -19,13 +19,31 @@ export function floorY(x, z) {
 export function roofY(map, x, z, race = false) {
   const dome = Math.max(0, 1 - (x * x + z * z) / (RADIUS * RADIUS));
   if (map === "garden") return HEIGHT + 7.2 * dome;
-  if (map === "reef")
+  if (map === "reef") {
+    const shelf = race
+      ? 0
+      : THREE.MathUtils.clamp((Math.hypot(x, z) - 20) / 12, 0, 1) *
+        THREE.MathUtils.clamp((RADIUS - Math.hypot(x, z)) / 1.4, 0, 1);
+    // Swell that keeps biting into the walls. The dome term above fades to
+    // nothing at the rim (that keeps the shell watertight), which used to
+    // leave the waterline a dead-straight circle. The shelf swell takes
+    // over where the dome lets go and dips only - the eye and the kill
+    // plane never climb past the wall-top line. It must vanish within the
+    // last metre like the dome does: the disc ends on the rim circle, and
+    // a displaced end would open slits in the shell.
+    const a = Math.atan2(z, x);
+    const flat = Math.hypot(x, z);
     return (
       HEIGHT +
       dome *
         (0.32 * Math.sin(x * 0.38 + z * 0.21) +
-          0.24 * Math.sin(z * 0.58 - x * 0.18))
+          0.24 * Math.sin(z * 0.58 - x * 0.18)) +
+      shelf *
+        (-0.62 +
+          0.5 * Math.sin(a * 5.3 + flat * 0.22) +
+          0.16 * Math.sin(a * 11.7 - flat * 0.31))
     );
+  }
   const vault =
     1.2 +
     2.1 * Math.sin(z * 0.26 + 1.1 * Math.sin(x * 0.14)) +
@@ -162,8 +180,14 @@ function waterSurface(clock) {
     void main(){
       vec3 v=normalize(site-cameraPosition);
       vec2 p=site.xz;
+      float rad=length(p);
+      // Chop tightens as the swell shallows toward the walls, and the water
+      // darkens against the glass - a straight textureless line was reading
+      // as a painted-on horizon.
+      float near=smoothstep(26.,38.,rad);
       vec2 slope=vec2(sin(p.x*.78+t*.92+sin(p.y*.4)),cos(p.y*.89-t*.76+sin(p.x*.33)))*.12;
       slope+=vec2(cos(p.y*2.1+t),sin(p.x*1.7-t))*.035;
+      slope+=smoothstep(33.,38.,rad)*vec2(sin(rad*3.4+t*2.1-p.y),cos(rad*3.1-t*1.7+p.x))*.05;
       vec3 n=normalize(vec3(slope.x,1.,slope.y));
       float facing=dot(v,n);
       float window=smoothstep(.59,.72,facing);
@@ -174,6 +198,14 @@ function waterSurface(clock) {
       vec3 c=mix(vec3(.027,.205,.295),vec3(.055,.30,.355),swell);
       c+=vec3(.08,.15,.12)*fleck;
       c=mix(c,vec3(.48,1.06,1.01),window);
+      c*=mix(vec3(1.),vec3(.62,.8,.82),near*.5);
+      // Foam tracing the waterline: patchy, broken into bright dashes where
+      // the surface actually meets the rock, with a thin dark contact band.
+      float a=atan(p.y,p.x);
+      float line=smoothstep(37.4,39.3,rad);
+      float lace=smoothstep(.35,.75,fract(sin(a*23.+rad*.9)*43748.9+t*.6));
+      c=mix(c,vec3(.55,.92,.85),line*lace*.5);
+      c*=1.-.4*line*line*(1.-lace);
       float sun=pow(max(0.,dot(reflect(-v,n),normalize(vec3(.36,.84,-.4)))),36.);
       c+=vec3(1.8,1.57,.87)*sun;
       gl_FragColor=vec4(c,1.);

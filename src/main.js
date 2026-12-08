@@ -12,6 +12,7 @@ import { EFFECTS, RACERS, SHOALS, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, spawn
 import { createSound } from './sound.js';
 import { createHarvestMarker, createPickupEffects } from './pickup-effects.js';
 import { createAmbience, createTorches, createBubbleVents, createBreath } from './particles.js';
+import { createSchools } from './schools.js';
 import { createUnderwaterPass } from './underwater.js';
 import { createPowerFx } from './power-fx.js';
 import { createHabitat, detail, RADIUS, HEIGHT, floorY, roofY, wallR } from './habitat.js';
@@ -216,6 +217,8 @@ for (const [length, spread, opacity] of [[16, 4.4, 0.05], [11, 2.2, 0.07]]) {
 beamGroup.visible = false;
 world.add(beamGroup);
 const ambience = createAmbience(world, MOBILE);
+const schools = createSchools(MOBILE);
+world.add(schools.object);
 
 const torches = createTorches(world, scene, WORLD_RADIUS, -3, 6);
 const bubbleVents = createBubbleVents(world, -WORLD_HALF_HEIGHT);
@@ -308,6 +311,7 @@ function buildMap(key) {
   scene.fog.density = race?.joined ? .021 : data.dark ? .036 : key === 'reef' ? .021 : .012;
   torches.setActive(!!data.dark);
   ambience.setMap(key);
+  schools.setMap(key);
 
   breath.setActive(key === 'reef');
   if (waterPass) waterPass.setActive(key === 'reef');
@@ -1218,6 +1222,7 @@ function animate(time) {
     drawHarvestMarker(inPlay && !race?.joined ? markedFruit : null, clamp((chainExpires-runTime)/chainWindow, 0, 1));
     habitat.update(time/1000);
     ambience.update(dt,state.position,state.direction);
+    schools.update(dt,state.position);
     bubbleVents.update(dt);
     breath.update(dt, breathOrigin.copy(state.position).addScaledVector(state.direction, .7), inPlay && !race?.joined);
     if (inPlay) fxTime += dt;
