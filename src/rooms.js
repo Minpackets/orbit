@@ -2,10 +2,8 @@ import { RACERS, GOAL } from "./race-rules.js";
 
 export function setupRooms(game) {
   const raceUrl = import.meta.env.VITE_RACE_URL;
-  if (import.meta.env.VITE_PAGES_BUILD === "true" && !raceUrl) {
-    document.querySelectorAll("[data-open-race]").forEach(button => button.remove());
-    return null;
-  }
+  const peerRooms = import.meta.env.VITE_PAGES_BUILD === "true" && !raceUrl;
+  let attempt = 0;
   const dialog = document.querySelector("#race-dialog");
   const joinPanel = document.querySelector("#race-entry");
   const lobby = document.querySelector("#race-lobby");
@@ -26,6 +24,7 @@ export function setupRooms(game) {
     if (!dialog.open) dialog.showModal();
   }
   function close() {
+    attempt++;
     const old = socket;
     socket = null;
     old?.close();
@@ -43,25 +42,19 @@ export function setupRooms(game) {
     info.textContent = "";
     dialog.close();
   }
-  function connect(type) {
+  async function connect(type) {
     if (type === "join" && !/^[0-9a-f]{6}$/i.test(field.value.trim())) {
       info.textContent = "Enter the six-character room code.";
       field.focus();
       return;
     }
+    const id = ++attempt;
     socket?.close();
-    const ws = new WebSocket(
-      raceUrl || ((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/race"),
-    );
-    socket = ws;
+    socket = null;
+    const request = { type, code: field.value.trim(), map: game.map() };
     info.textContent = "Connecting…";
-    ws.onopen = () =>
-      ws.send(
-        JSON.stringify({ type, code: field.value.trim(), map: game.map() }),
-      );
-    ws.onmessage = (e) => {
-      if (socket !== ws) return;
-      const m = JSON.parse(e.data);
+    function receive(m) {
+      if (attempt !== id) return;
       if (m.type === "error") {
         info.textContent = m.message;
         return;
@@ -98,7 +91,7 @@ export function setupRooms(game) {
           phase === "finished"
             ? RACERS[m.winner].name + " wins!"
             : m.members.length < 2
-              ? "Waiting for a second racer."
+              ? (peerRooms && m.host === slot ? "Share the code and keep this game open while hosting." : "Waiting for a second racer.")
               : m.host === slot
                 ? "Ready to race."
                 : "Waiting for the host.";
@@ -134,17 +127,31 @@ export function setupRooms(game) {
           boardText = next;
         }
       }
-    };
-    ws.onclose = () => {
-      if (socket !== ws) return;
+    }
+    function disconnected(message) {
+      if (attempt !== id) return;
       close();
       open();
-      info.textContent =
-        "Connection closed. Create or join a room to reconnect.";
-    };
-    ws.onerror = () => {
-      info.textContent = "Could not reach the room server.";
-    };
+      info.textContent = message;
+    }
+    try {
+      if (peerRooms) {
+        const { connectPeerRoom } = await import("./peer-rooms.js");
+        if (attempt === id) socket = connectPeerRoom(request, receive, disconnected);
+      } else {
+        const ws = new WebSocket(raceUrl || ((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/race"));
+        const send = message => {
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+        };
+        socket = { close: () => ws.close(), send };
+        ws.onopen = () => send(request);
+        ws.onmessage = event => receive(JSON.parse(event.data));
+        ws.onclose = () => disconnected("Connection closed. Create or join a room to reconnect.");
+        ws.onerror = () => disconnected("Could not reach the room server. Try again.");
+      }
+    } catch {
+      disconnected("Could not open multiplayer. Check your connection and try again.");
+    }
   }
   document.querySelectorAll("[data-open-race]").forEach(
     (button) =>
@@ -167,7 +174,7 @@ export function setupRooms(game) {
       if (phase === "playing") dialog.close();
     } else close();
   });
-  start.onclick = () => socket?.send(JSON.stringify({ type: "start" }));
+  start.onclick = () => socket?.send({ type: "start" });
   const invite = new URLSearchParams(location.search).get("room");
   if (invite) {
     field.value = invite.toUpperCase().slice(0, 6);
@@ -175,7 +182,7 @@ export function setupRooms(game) {
   }
   document.querySelector("#copy-invite").onclick = async () => {
     const url = new URL(location.href);
-    if (inviteHost) url.hostname = inviteHost;
+    if (inviteHost && !raceUrl) url.hostname = inviteHost;
     url.searchParams.set("room", code);
     try {
       await navigator.clipboard.writeText(url.href);
@@ -194,20 +201,13 @@ export function setupRooms(game) {
       return phase === "playing";
     },
     tick(time, x, y) {
-      if (
-        phase !== "playing" ||
-        time - lastInput < 50 ||
-        socket?.readyState !== 1
-      )
-        return;
+      if (phase !== "playing" || time - lastInput < 50 || !socket) return;
       lastInput = time;
-      socket.send(
-        JSON.stringify({
-          type: "steer",
-          x: dialog.open ? 0 : x,
-          y: dialog.open ? 0 : y,
-        }),
-      );
+      socket.send({
+        type: "steer",
+        x: dialog.open ? 0 : x,
+        y: dialog.open ? 0 : y,
+      });
     },
   };
 }

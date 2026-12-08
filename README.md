@@ -32,7 +32,16 @@ npm run dev        # Vite dev server (with LAN race rooms, see below)
 npm run build      # static build in dist/
 ```
 
-## Multiplayer race rooms (optional, needs a server)
+## Play with friends
+
+1. Open [Orbit Snake](https://dcbz.github.io/orbit/) and tap **Multiplayer** on the start screen.
+2. Tap **Create room**, then **Copy invite** and send the link to a friend.
+3. Your friend opens the link and taps **Join**. They can also enter the six-character room code in Multiplayer.
+4. When both names appear, the host taps **Start race**. Up to four players can race.
+
+Keep the host’s tab open and in the foreground during the race. On GitHub Pages the host’s browser runs the room. PeerJS Cloud connects the browsers over WebRTC.
+
+## Run a dedicated race server
 
 The "Race" mode syncs players through a small WebSocket server (`server/`), which
 is included for running the game on your own machine or LAN:
@@ -42,7 +51,7 @@ npm run build
 npm start          # serves dist/ + race rooms on http://<host>:4173
 ```
 
-The Pages build offers solo play by default. To enable public rooms, host the Node
+To use a dedicated server for the Pages build, host the Node
 server behind HTTPS and set the Actions repository variable `ORBIT_PUBLIC_RACE_URL`
 to its public WebSocket endpoint (for example, `wss://your-host.example/race`).
 Redeploy Pages after changing the variable. This URL is visible to every player,

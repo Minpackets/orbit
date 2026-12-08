@@ -36,3 +36,12 @@ body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}dialog
 @media (pointer:fine){.touch-controls{display:none}}
 #app[data-habitat="garden"] .vignette{background:linear-gradient(0deg,rgba(13,38,28,.26),transparent 24%,transparent 80%,rgba(9,39,53,.18))}
 #app[data-habitat="garden"] .stage-display,#app[data-habitat="garden"] .speed-label,#app[data-habitat="garden"] .rail-label{color:#fffbed;text-shadow:0 1px 4px #263c32}
+
+@media (pointer:coarse) {
+  .menu-race, #race-dialog button, #join-form input { min-height:44px }
+  #join-form input { font-size:16px }
+  .center-message.show .message-card { max-height:90dvh; overflow-y:auto }
+}
+@media (pointer:coarse) and (max-width:400px) {
+  .brand > span:last-child { display:none }
+}
