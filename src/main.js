@@ -108,16 +108,20 @@ const bodyNormals = new Float32Array(bodyPositions.length);
 const bodyColors = new Float32Array(bodyPositions.length);
 const bodyUvs = new Float32Array(BODY_RINGS * BODY_STRIDE * 2);
 const bodyIndices = [];
+// Keep the pattern at the same physical scale as the snake grows or the length cap changes.
+const skinTileLength = 3;
 const dorsal = new THREE.Color(0x8ef0bd), flank = new THREE.Color(0x2a9b77), belly = new THREE.Color(0xc5dea0);
+const crossSectionColors = Array.from({length: BODY_STRIDE}, (_, side) => {
+  const up = Math.cos(side * Math.PI * 2 / BODY_RADIALS);
+  return up < -0.46 ? belly : flank.clone().lerp(dorsal, Math.pow(Math.max(0, up), 5));
+});
 for (let ring = 0; ring < BODY_RINGS; ring++) {
   for (let side = 0; side <= BODY_RADIALS; side++) {
-    const angle = side * Math.PI * 2 / BODY_RADIALS;
-    const up = Math.cos(angle);
-    const color = up < -0.46 ? belly : flank.clone().lerp(dorsal, Math.pow(Math.max(0, up), 5));
+    const color = crossSectionColors[side];
     const i = (ring * BODY_STRIDE + side) * 3;
     bodyColors[i] = color.r; bodyColors[i + 1] = color.g; bodyColors[i + 2] = color.b;
     const uv = (ring * BODY_STRIDE + side) * 2;
-    bodyUvs[uv] = ring / (BODY_RINGS - 1); bodyUvs[uv + 1] = side / BODY_RADIALS;
+    bodyUvs[uv] = ring * SEGMENT_SPACING * 0.5 / skinTileLength; bodyUvs[uv + 1] = side / BODY_RADIALS;
     if (side === BODY_RADIALS) continue;
     const next = side + 1;
     const a = ring * BODY_STRIDE + side, b = ring * BODY_STRIDE + next;
@@ -132,7 +136,7 @@ bodyGeometry.setAttribute('uv', new THREE.BufferAttribute(bodyUvs, 2));
 bodyGeometry.setIndex(bodyIndices);
 bodyGeometry.setDrawRange(0, 0);
 bodyGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), WORLD_RADIUS);
-const scaleTexture = surface('scales', 15, 1);
+const scaleTexture = surface('scales', 1, 1);
 const bodyMaterial = new THREE.MeshStandardMaterial({ map: scaleTexture, vertexColors: true, roughness: 0.46, metalness: 0.04, emissive: 0x092c20, emissiveIntensity: 0.22, flatShading: false });
 const bodyMesh = new THREE.Mesh(bodyGeometry, bodyMaterial);
 bodyMesh.frustumCulled = false;
