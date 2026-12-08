@@ -12,6 +12,7 @@ import { createSound } from './sound.js';
 import { createPickupEffects } from './pickup-effects.js';
 import { createAmbience, createWater, createTorches, createBubbleVents } from './particles.js';
 import { createUnderwaterPass } from './underwater.js';
+import { createPowerFx } from './power-fx.js';
 import './style.css';
 
 // World state and map definitions are independent of the renderer so a remote
@@ -64,6 +65,8 @@ const world = new THREE.Group();
 scene.add(world);
 const sound=createSound();
 const sparks=createPickupEffects(world,MOBILE);
+const powerFx = createPowerFx(world);
+let fxTime = 0;
 const ambient = new THREE.HemisphereLight(0xb9dbd4, 0x172322, 1.35);
 scene.add(ambient);
 const keyLight = new THREE.DirectionalLight(0xc3f5dc, 1.9);
@@ -1180,6 +1183,8 @@ function animate(time) {
   if (moving || (animating && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
     ambience.update(dt);
     bubbleVents.update(dt);
+    if (inPlay) fxTime += dt;
+    powerFx.update(fxTime, state.position, state.direction, soloEffect);
     water.update(time / 1000);
     if (waterPass) waterPass.update(time / 1000);
     torches.animate(time / 1000);
@@ -1406,6 +1411,7 @@ race=setupRooms({
         if(score!==p.score)setScore(p.score);
         const length=String(snake.length).padStart(2,'0');
         if(document.querySelector('#length').textContent!==length)document.querySelector('#length').textContent=length;
+        soloEffect=p.effect||null;effectTime=p.remaining||0; // server-driven, also feeds the power FX
         effectHud(p.effect,p.remaining);
         headMaterial.color.setHex(RACERS[slot].color);
       }
@@ -1420,7 +1426,8 @@ race=setupRooms({
 });
 document.querySelector('#length').textContent = String(state.length).padStart(2, '0');
 refreshStage();
-{ const wanted = new URLSearchParams(location.search).get('map'); buildMap(wanted in MAPS ? wanted : 'reef'); } // accepts ?map=crystal/garden deep links;
+{ const wanted = new URLSearchParams(location.search).get('map'); buildMap(wanted in MAPS ? wanted : 'reef'); } // accepts ?map=crystal/garden deep links
+{ const fx = new URLSearchParams(location.search).get('fx'); if (fx in EFFECTS) { soloEffect = fx; effectTime = 999; } } // ?fx=magnet|double previews the power FX;
 camera.position.copy(state.position).addScaledVector(state.direction,-7.5);
 camera.position.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
 camera.position.y += 2.6;

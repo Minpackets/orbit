@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // Soft round sprite for all point effects, generated once so the build stays
 // asset-free.
-const softSprite = (() => {
+export const softSprite = (() => {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext('2d');
