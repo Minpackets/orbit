@@ -8,9 +8,10 @@ Steer the snake, eat, grow, and thread the lanes. Every run regenerates the
 arena layout: two rings of lane walls with open gaps, radial fins between them,
 and a central plaza to maneuver out of.
 
-Three rooms to play in: the **Neon Reef** with rising bubbles and a rippling
-tide sheet, the **Crystal Cavern** — pitch dark, lit only by flickering torches
-and your own glow — and the **Cloud Garden** with drifting pollen.
+Three rooms to play in, each with its own hazards: **Neon Reef** with rising
+bubbles, a rippling tide sheet and snapfish; the **Crystal Cavern** — pitch
+dark, lit by torches, with bats that flutter and swoop; and the **Cloud
+Garden**, where angry birds glide on high arcs.
 
 ## Controls
 
