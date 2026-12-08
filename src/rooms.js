@@ -1,6 +1,11 @@
 import { RACERS, GOAL } from "./race-rules.js";
 
 export function setupRooms(game) {
+  const raceUrl = import.meta.env.VITE_RACE_URL;
+  if (import.meta.env.VITE_PAGES_BUILD === "true" && !raceUrl) {
+    document.querySelectorAll("[data-open-race]").forEach(button => button.remove());
+    return null;
+  }
   const dialog = document.querySelector("#race-dialog");
   const joinPanel = document.querySelector("#race-entry");
   const lobby = document.querySelector("#race-lobby");
@@ -46,9 +51,7 @@ export function setupRooms(game) {
     }
     socket?.close();
     const ws = new WebSocket(
-      (location.protocol === "https:" ? "wss://" : "ws://") +
-        location.host +
-        "/race",
+      raceUrl || ((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/race"),
     );
     socket = ws;
     info.textContent = "Connecting…";

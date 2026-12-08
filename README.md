@@ -41,9 +41,11 @@ npm run build
 npm start          # serves dist/ + race rooms on http://<host>:4173
 ```
 
-GitHub Pages only hosts static files, so race rooms can't connect there — the
-button will report "Could not reach the room server." Single-player works
-everywhere.
+The Pages build offers solo play by default. To enable public rooms, host the Node
+server behind HTTPS and set the Actions repository variable `ORBIT_PUBLIC_RACE_URL`
+to its public WebSocket endpoint (for example, `wss://your-host.example/race`).
+Redeploy Pages after changing the variable. This URL is visible to every player,
+so it must contain no credentials.
 
 ## Deployment
 
