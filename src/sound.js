@@ -224,6 +224,7 @@ export function createSound() {
       const phrase = {
         magnet: [0, 7, 19],
         double: [12, 16, 19, 24],
+        sprint: [7, 12, 16, 22, 28],
         stage: [7, 12, 16, 19],
         win: [12, 16, 19, 24, 28],
         finish: [19, 16, 12],

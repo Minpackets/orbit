@@ -6,6 +6,7 @@ const palettes = {
   mandarin: [0xff972d, 0xffdf74],
   magnet: [0x55dcff, 0xc5ffff],
   double: [0xffb126, 0xffefa8],
+  sprint: [0xff7a4a, 0xffd2a8],
   collision: [0xff6744, 0xffcc90],
 };
 

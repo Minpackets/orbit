@@ -109,6 +109,8 @@ export function attachRooms(server) {
       "pear",
       "double",
       "double",
+      "sprint",
+      "sprint",
     ])
       room.items.push({ id: room.items.length, kind, ...randomSpot(room) });
     lobby(room);
@@ -119,7 +121,7 @@ export function attachRooms(server) {
     for (const p of room.players.values()) {
       p.yaw += p.sx * 1.65 * dt;
       p.pitch = clamp(p.pitch - p.sy * 1.22 * dt, -1.35, 1.35);
-      const travel = (6.6 + 0.12 * Math.min(p.catches, 12)) * dt;
+      const travel = (6.6 + 0.12 * Math.min(p.catches, 12)) * dt * (p.effect === "sprint" ? 1.55 : 1);
       p.x += Math.sin(p.yaw) * Math.cos(p.pitch) * travel;
       p.z -= Math.cos(p.yaw) * Math.cos(p.pitch) * travel;
       p.y += Math.sin(p.pitch) * travel;

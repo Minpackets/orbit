@@ -30,6 +30,15 @@ export function boostModels() {
           end.position.set(side * 0.34, 0.19, 0);
           model.add(end);
         }
+      } else if (kind === "sprint") {
+        // Two forward chevrons ">>".
+        const chevron = new THREE.ConeGeometry(0.24, 0.34, 4);
+        for (const side of [-1, 1]) {
+          const arrow = new THREE.Mesh(chevron, enamel);
+          arrow.rotation.x = -Math.PI / 2; arrow.position.set(0, side * 0.05, -side * 0.18);
+          arrow.scale.set(1.25, 0.5, 1);
+          model.add(arrow);
+        }
       } else {
         const gem = new THREE.OctahedronGeometry(0.31);
         for (const side of [-1, 1]) {

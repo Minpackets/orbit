@@ -610,7 +610,7 @@ function placeSoloBoost() {
   if (soloBoost) world.remove(soloBoost);
   soloBoost=boosts[nextBoost].clone();
   soloBoost.userData.kind=nextBoost;
-  nextBoost=nextBoost==='magnet'?'double':'magnet';
+  { const ks = Object.keys(EFFECTS); nextBoost = ks[(ks.indexOf(nextBoost) + 1) % ks.length]; }
   const p=state.position.clone().addScaledVector(state.direction,5);
   if (!clearForFruit(p) || Math.hypot(p.x,p.z)>34 || Math.abs(p.y)>10) {
     do {p.set(rand(-21,21),rand(-5,8),rand(-21,21));} while(!clearForFruit(p)||p.distanceToSquared(state.position)<25);
@@ -970,7 +970,7 @@ function releasePull(fruit) {
 }
 function updateSnake(dt, elapsed) {
   updateSteering(dt);
-  const velocity = 7.4 * speed;
+  const velocity = 7.4 * speed * (soloEffect === 'sprint' && !race?.joined ? 1.8 : 1);
   state.position.addScaledVector(state.direction, velocity * dt);
   const last = state.trail[0];
   if (!last || last.distanceTo(state.position) >= SEGMENT_SPACING * 0.52) state.trail.unshift(state.trail.pop().copy(state.position));
@@ -1071,6 +1071,9 @@ function chase(dt) {
   aim.copy(state.position).addScaledVector(state.direction, 5.5);
   aim.y += .45;
   camera.lookAt(aim);
+  // Speed burst pulls the horizon wider - the classic sense-of-velocity kick.
+  const fovWant = 63 + (soloEffect === 'sprint' && !race?.joined ? 11 : 0);
+  if (Math.abs(camera.fov - fovWant) > 0.05) { camera.fov += (fovWant - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
   headLight.position.copy(state.position).addScaledVector(state.direction, 1.6);
   headLight.position.y += 1.1;
   auraLight.position.copy(state.position).addScaledVector(state.direction, 0.4);

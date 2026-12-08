@@ -47,10 +47,44 @@ export function createPowerFx(world) {
   double.visible = false;
   world.add(double);
 
+  // Sprint: streaks of spray peeling off behind the head.
+  const STREAKS = 70;
+  const streakPos = new Float32Array(STREAKS * 3);
+  const streakSeeds = Float32Array.from({ length: STREAKS }, () => Math.random() * 997);
+  const streakGeo = new THREE.BufferGeometry();
+  const streakAttr = new THREE.BufferAttribute(streakPos, 3);
+  streakAttr.setUsage(THREE.DynamicDrawUsage);
+  streakGeo.setAttribute('position', streakAttr);
+  streakGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 9);
+  const sprintGroup = new THREE.Group();
+  sprintGroup.add(new THREE.Points(streakGeo, new THREE.PointsMaterial({
+    map: softSprite, color: EFFECTS.sprint.color, size: .3, transparent: true, opacity: .8,
+    depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
+  })));
+  sprintGroup.visible = false;
+  world.add(sprintGroup);
+  const BACK = new THREE.Vector3();
+
   return {
     update(t, position, direction, kind) {
       magnet.visible = kind === 'magnet';
       double.visible = kind === 'double';
+      sprintGroup.visible = kind === 'sprint';
+      if (sprintGroup.visible) {
+        sprintGroup.position.copy(position);
+        sprintGroup.quaternion.setFromUnitVectors(AXIS_Z, BACK.copy(direction).negate());
+        const p = streakAttr.array;
+        for (let i = 0; i < STREAKS; i++) {
+          const s = streakSeeds[i], j = i * 3;
+          const cyc = (t * 2.4 + (s % 1)) % 1;
+          const spread = (0.3 + cyc * 0.8) * (0.35 + (s * 0.13) % 1);
+          const ang = s * 5 + cyc * 2;
+          p[j] = Math.cos(ang) * spread;
+          p[j + 1] = Math.sin(ang) * spread;
+          p[j + 2] = 0.6 + cyc * 5.2;
+        }
+        streakAttr.needsUpdate = true;
+      }
       if (magnet.visible) {
         magnet.position.copy(position).addScaledVector(direction, .25);
         magnet.quaternion.setFromUnitVectors(AXIS_Z, direction);

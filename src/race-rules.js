@@ -2,6 +2,7 @@ export const GOAL = 100;
 export const EFFECTS = {
   magnet: { name: "Fruit magnet", duration: 10, color: 0x64e0ff },
   double: { name: "Double harvest", duration: 8, color: 0xffbf52 },
+  sprint: { name: "Speed burst", duration: 5, color: 0xff7a4a },
 };
 export const RACERS = [
   { name: "Jade", color: 0x9af1af },
