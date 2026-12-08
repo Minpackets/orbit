@@ -38,19 +38,20 @@ export function createRace(code, map, send, selectedMode) {
     host: 0,
     phase: "waiting",
   };
-  function publish(room, type, fields) {
+  function publish(room, type, fields, recipient) {
+    if (recipient !== undefined) return send(recipient, { type, ...fields });
     for (const socket of room.players.keys()) send(socket, { type, ...fields });
   }
-  function lobby(room) {
+  function lobby(room, recipient) {
     publish(room, "lobby", {
       phase: room.phase,
       host: room.host,
       members: [...room.players.values()].map((p) => p.slot),
       winner: room.winner,
       result: room.result,
-    });
+    }, recipient);
   }
-  function snapshot(room) {
+  function snapshot(room, recipient) {
     publish(room, "frame", {
       players: [...room.players.values()].map((p) => ({
         slot: p.slot,
@@ -66,7 +67,7 @@ export function createRace(code, map, send, selectedMode) {
         effect: p.effect,
         remaining: Math.ceil(p.time),
       })),
-    });
+    }, recipient);
   }
   function randomSpot(room, item) {
     for (;;) {
@@ -199,10 +200,28 @@ export function createRace(code, map, send, selectedMode) {
       }
     }
   }
+  function confirmSeat(socket, slot, lanAddress) {
+    send(socket, { type: "joined", slot, code: room.code, map: room.map, mode, lanAddress });
+  }
   let tick = 0;
   return {
     get size() { return room.players.size; },
-    add(socket, lanAddress, protocol = 2) {
+    add(socket, lanAddress, protocol = 2, playerId) {
+      const current = room.players.get(socket);
+      if (current) {
+        confirmSeat(socket, current.slot, lanAddress);
+        lobby(room, socket);
+        if (room.phase === "playing") {
+          send(socket, { type: "items", items: room.items });
+          snapshot(room, socket);
+        }
+        return true;
+      }
+      if (typeof playerId !== "string" || !/^[0-9a-f]{32}$/.test(playerId)) playerId = undefined;
+      if (playerId && [...room.players.values()].some(p => p.playerId === playerId)) {
+        send(socket, { type: "error", message: "You’re already in this room in another tab. Return to that tab to play." });
+        return false;
+      }
       if (mode === "deathsnake" && protocol < 2) {
         send(socket, { type: "error", message: "Reload Orbit Snake to join this Deathsnake room." });
         return false;
@@ -214,15 +233,8 @@ export function createRace(code, map, send, selectedMode) {
       }
       const used = new Set([...room.players.values()].map((p) => p.slot));
       const slot = [0, 1, 2, 3].find((i) => !used.has(i));
-      room.players.set(socket, { slot, life: 0 });
-      send(socket, {
-        type: "joined",
-        slot,
-        code: room.code,
-        map: room.map,
-        mode,
-        lanAddress,
-      });
+      room.players.set(socket, { slot, life: 0, playerId });
+      confirmSeat(socket, slot, lanAddress);
       lobby(room);
       return true;
     },

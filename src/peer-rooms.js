@@ -1,25 +1,45 @@
 import { Peer } from "peerjs";
 import { createRace } from "./race-engine.js";
+import { newPlayerId } from "./room-identity.js";
 
 const roomId = code => "orbit-snake-race-v1-" + code;
-const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(3)),
-  byte => byte.toString(16).padStart(2, "0")).join("").toUpperCase();
+const newCode = () => newPlayerId().slice(0, 6).toUpperCase();
+const connectionFailed = "Could not connect to the host. Keep the host’s game open and try another network.";
 
-export function connectPeerRoom(request, receive, disconnected) {
+export function connectPeerRoom(request, receive, disconnected, status) {
   const hosting = request.type === "create";
-  const code = hosting ? newCode() : request.code.toUpperCase();
-  const peer = new Peer(hosting ? roomId(code) : undefined, { secure: true });
+  const code = hosting ? newCode() : request.code;
+  const hostId = roomId(code);
+  const attemptId = newPlayerId();
+  const peer = new Peer(hosting ? hostId : "orbit-guest-" + attemptId, {
+    secure: true,
+    config: { iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" },
+    ] },
+  });
   const local = {};
-  let closed = false, guest, race, timer;
-  const timeout = setTimeout(() => fail(hosting
-    ? "Could not open a room. Try creating one again."
-    : "Could not reach the host. Keep their game open and try again on a different network."), 25000);
+  const pendingTimers = new Set();
+  let closed = false, joined = false, ready = false, started = false;
+  let guest, outbound, race, tickTimer, helloTimer, attempts = 0;
+
+  function later(fn, ms) {
+    const timer = setTimeout(() => {
+      pendingTimers.delete(timer);
+      if (!closed) fn();
+    }, ms);
+    pendingTimers.add(timer);
+    return timer;
+  }
+  const deadline = later(() => fail(hosting
+    ? "Could not open a room. Try creating one again." : connectionFailed), 35000);
 
   function close() {
     if (closed) return;
     closed = true;
-    clearTimeout(timeout);
-    clearInterval(timer);
+    for (const timer of pendingTimers) clearTimeout(timer);
+    clearInterval(tickTimer);
+    clearInterval(helloTimer);
     peer.destroy();
   }
   function fail(message) {
@@ -28,9 +48,18 @@ export function connectPeerRoom(request, receive, disconnected) {
     disconnected(message);
   }
   function deliver(message) {
-    if (closed) return;
-    if (message?.type === "joined") clearTimeout(timeout);
-    if (message?.type === "error") return fail(message.message);
+    if (closed || !message || typeof message !== "object") return;
+    if (message.type === "error") return fail(message.message);
+    if (message.type === "joined") {
+      if (joined) return;
+      joined = true;
+    }
+    if (!joined) return;
+    if (!ready && message.type === "lobby") {
+      ready = true;
+      clearTimeout(deadline);
+      clearInterval(helloTimer);
+    }
     receive(message);
   }
   function broadcastTo(player, message) {
@@ -39,46 +68,125 @@ export function connectPeerRoom(request, receive, disconnected) {
       player.send(message);
   }
 
+  // Either side can open the channel. Only the guest chooses a path and sends
+  // a join request. Probing a second path therefore never consumes a seat.
+  function guestChannel(channel) {
+    function select() {
+      if (closed || (guest && guest !== channel)) return channel.close();
+      if (guest === channel) return;
+      guest = channel;
+      status("Connected to the host. Joining the room…");
+      const hello = () => {
+        if (!ready && channel.open) channel.send({ type: "join" });
+      };
+      hello();
+      helloTimer = setInterval(hello, 1000);
+    }
+    channel.on("open", select);
+    channel.on("data", message => {
+      if (channel === guest) deliver(message);
+    });
+    function lost() {
+      if (closed || channel !== guest) return;
+      if (joined) return fail("Lost the connection to the host. Reopen the invite to join again.");
+      guest = undefined;
+      clearInterval(helloTimer);
+      dial();
+    }
+    channel.on("close", lost);
+    channel.on("error", lost);
+    if (channel.open) select();
+  }
+  function dial() {
+    if (closed || guest || peer.disconnected || attempts >= 2) return;
+    attempts++;
+    outbound?.close();
+    if (attempts > 1) status("Retrying the connection to the host…");
+    outbound = peer.connect(hostId, {
+      reliable: true, serialization: "json",
+      metadata: { protocol: 3, attemptId, playerId: request.playerId },
+    });
+    guestChannel(outbound);
+    if (attempts === 1) later(dial, 14000);
+  }
+  function hostChannel(channel, metadata) {
+    function admit() {
+      if (!closed && channel.open && !race.add(channel, undefined, metadata.protocol ?? 1, metadata.playerId))
+        channel.close({ flush: true });
+    }
+    // Older guests expect the host to announce their seat on open.
+    if (!(metadata.protocol >= 3)) channel.on("open", admit);
+    channel.on("data", message => {
+      if (!message || typeof message !== "object") return;
+      if (message.type === "join") admit();
+      else race.input(channel, message);
+    });
+    channel.on("close", () => { if (!closed) race.remove(channel); });
+    channel.on("error", () => {
+      if (!closed) race.remove(channel);
+      channel.close();
+    });
+  }
   peer.on("open", () => {
-    if (closed || race || guest) return;
+    if (closed) return;
+    if (started) {
+      if (!hosting && !guest && !outbound) dial();
+      return;
+    }
+    started = true;
     if (hosting) {
       race = createRace(code, request.map, broadcastTo, request.mode);
-      race.add(local);
-      timer = setInterval(() => race.tick(), 1000 / 30);
+      race.add(local, undefined, 3, request.playerId);
+      tickTimer = setInterval(() => race.tick(), 1000 / 30);
     } else {
-      guest = peer.connect(roomId(code), { reliable: true, serialization: "json", metadata: { protocol: 2 } });
-      guest.on("data", deliver);
-      guest.on("close", () => fail("The host left the room. Create or join another race."));
-      guest.on("error", () => fail("Lost the connection to the host."));
+      status("Contacting the host…");
+      dial();
     }
   });
-  peer.on("connection", connection => {
-    connection.on("open", () => {
-      if (!race || !race.add(connection, undefined, connection.metadata?.protocol ?? 1)) connection.close({ flush: true });
-    });
-    connection.on("data", message => {
-      if (message && typeof message === "object") race?.input(connection, message);
-    });
-    connection.on("close", () => { if (!closed) race?.remove(connection); });
-    connection.on("error", () => { race?.remove(connection); connection.close(); });
+  peer.on("connection", channel => {
+    const meta = channel.metadata || {};
+    if (!hosting) {
+      if (channel.peer === hostId && meta.replyTo === attemptId) guestChannel(channel);
+      else channel.close();
+      return;
+    }
+    if (!race) return channel.close();
+    hostChannel(channel, meta);
+    if (meta.protocol >= 3 && meta.attemptId && !meta.replyTo) {
+      // When the first offer stalls, try the opposite negotiation direction.
+      later(() => {
+        if (channel.open || !channel.peerConnection || peer.disconnected) return;
+        const reply = peer.connect(channel.peer, { reliable: true, serialization: "json",
+          metadata: { replyTo: meta.attemptId } });
+        hostChannel(reply, meta);
+        later(() => { if (!reply.open) reply.close(); }, 16000);
+      }, 5000);
+    }
+    later(() => { if (!channel.open) channel.close(); }, 22000);
   });
   peer.on("error", error => {
     if (error.type === "peer-unavailable") {
-      if (!hosting) fail("Room unavailable. Check the code or ask the host for a new invite.");
+      if (!hosting && !guest && attempts >= 2)
+        fail("Room unavailable. Check the code or ask the host for a new invite.");
     } else if (error.type === "unavailable-id") {
-      fail("That room code is in use. Tap Create room again.");
-    } else {
+      fail("Room address is already in use. Try again.");
+    } else if (error.type !== "webrtc" && !(started && error.type === "network")) {
+      // Candidate failures and signaling interruptions have their own retry
+      // paths and can occur even when the game channel is still healthy.
       fail("Could not connect to multiplayer. Check your connection and try again.");
     }
   });
   peer.on("disconnected", () => {
-    if (!closed && !peer.destroyed) peer.reconnect();
+    if (closed) return;
+    later(() => {
+      if (peer.disconnected && !peer.destroyed) peer.reconnect();
+    }, 750);
   });
   return {
     close,
     send(message) {
       if (closed) return;
-      if (hosting) race?.input(local, message);
+      if (hosting) race.input(local, message);
       else if (guest?.open) guest.send(message);
     },
   };

@@ -1,5 +1,7 @@
 import { RACERS, GOAL, MODE_NAMES } from "./race-rules.js";
 
+import { newPlayerId, roomPlayerId } from "./room-identity.js";
+
 const rules = {
   harvest: "First to 100 points wins. A collision with terrain or another snake costs 10 points.",
   deathsnake: "First crash ends the round. Grow four segments per fruit and one every four seconds. Dodge snakes, your own tail and the arena walls.",
@@ -29,7 +31,7 @@ export function setupRooms(game) {
     phase,
     boardText = "";
   const scores = new Map();
-  let inviteHost, mode;
+  let inviteHost, mode, tabChannel;
   const modes = document.querySelector("#room-modes");
   const selectedMode = () => modes.querySelector(":checked").value;
   function displayMode(value) {
@@ -47,6 +49,8 @@ export function setupRooms(game) {
     attempt++;
     const old = socket;
     socket = null;
+    tabChannel?.close();
+    tabChannel = null;
     old?.close();
     if (joined) {
       joined = false;
@@ -71,9 +75,29 @@ export function setupRooms(game) {
     }
     const id = ++attempt;
     socket?.close();
+    tabChannel?.close();
+    tabChannel = null;
     socket = null;
-    const request = { type, protocol: 2, code: field.value.trim(), map: game.map(), mode: selectedMode() };
+    const roomCode = field.value.trim().toUpperCase();
+    const playerId = type === "create" ? newPlayerId() : roomPlayerId(roomCode);
+    const request = { type, protocol: 3, code: roomCode, playerId, map: game.map(), mode: selectedMode() };
     info.textContent = "Connecting…";
+    function watchTabs(room) {
+      if (!window.BroadcastChannel) return;
+      try {
+        tabChannel = new BroadcastChannel("orbit-seat-" + room);
+      } catch {
+        return; // The room still checks the player token if tab messaging is unavailable.
+      }
+      tabChannel.onmessage = event => {
+        if (attempt !== id) return;
+        if (event.data === "joining" && joined) tabChannel.postMessage("occupied");
+        if (event.data === "occupied" && !joined)
+          disconnected("You’re already in this room in another tab. Return to that tab to play.");
+      };
+      if (!joined) tabChannel.postMessage("joining");
+    }
+    if (type === "join") watchTabs(roomCode);
     function receive(m) {
       if (attempt !== id) return;
       if (m.type === "error") {
@@ -81,7 +105,10 @@ export function setupRooms(game) {
         return;
       }
       if (m.type === "joined") {
+        if (joined) return;
         joined = true;
+        roomPlayerId(m.code, playerId);
+        if (type === "create") watchTabs(m.code);
         inviteHost = m.lanAddress;
         slot = m.slot;
         code = m.code;
@@ -160,7 +187,9 @@ export function setupRooms(game) {
     try {
       if (peerRooms) {
         const { connectPeerRoom } = await import("./peer-rooms.js");
-        if (attempt === id) socket = connectPeerRoom(request, receive, disconnected);
+        if (attempt === id) socket = connectPeerRoom(request, receive, disconnected, message => {
+          if (attempt === id && !joined) info.textContent = message;
+        });
       } else {
         const ws = new WebSocket(raceUrl || ((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/race"));
         const send = message => {
