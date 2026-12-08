@@ -70,8 +70,38 @@ const keyLight = new THREE.DirectionalLight(0xc3f5dc, 1.9);
 keyLight.position.set(-12, 20, 10);
 scene.add(keyLight);
 
-const arenaFloor = new THREE.Mesh(new THREE.CircleGeometry(WORLD_RADIUS, 64), new THREE.MeshStandardMaterial({ color: 0x123039, roughness: 0.82, metalness: 0.08 }));
-arenaFloor.rotation.x = -Math.PI / 2;
+// Organic rock shell: one analytic undulation drives both the arena geometry
+// and the boundary collision, so touching rock is exactly dying.
+const relief = (x, z) => {
+  const r = Math.hypot(x, z);
+  const fade = Math.min(1, Math.max(0, (37 - r) / 3));
+  return fade * (0.42 * Math.sin(x * .17 + z * .11 + 1.9) + 0.36 * Math.sin(x * .09 - z * .16 + .7)
+    + 0.26 * Math.sin((x + z) * .13 + 4.1) + 0.3);
+};
+const wallBump = (theta, y) => {
+  const t = Math.abs(y) / WORLD_HALF_HEIGHT;
+  return (1 - t * t * t) * (0.5 * Math.sin(3 * theta + .8) + 0.34 * Math.sin(5 * theta + 2.3)
+    + 0.26 * Math.sin(8 * theta + .4) + 0.16 * Math.sin(13 * theta + 5) + 0.18 * Math.sin(2 * theta - y * .7));
+};
+// A plane clamped to the arena disc, so the rim stays a clean seam with the
+// wall even after displacement (relief fades to zero before r = WORLD_RADIUS).
+const disc = (segments) => {
+  const geometry = new THREE.PlaneGeometry(WORLD_RADIUS * 2, WORLD_RADIUS * 2, segments, segments);
+  geometry.rotateX(-Math.PI / 2);
+  const pos = geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), r = Math.hypot(x, z);
+    if (r > WORLD_RADIUS) { pos.setX(i, x * WORLD_RADIUS / r); pos.setZ(i, z * WORLD_RADIUS / r); }
+  }
+  return geometry;
+};
+const floorGeometry = disc(72);
+{
+  const pos = floorGeometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, relief(pos.getX(i), pos.getZ(i)));
+  floorGeometry.computeVertexNormals();
+}
+const arenaFloor = new THREE.Mesh(floorGeometry, new THREE.MeshStandardMaterial({ color: 0x123039, roughness: 0.82, metalness: 0.08 }));
 arenaFloor.position.y = -WORLD_HALF_HEIGHT;
 world.add(arenaFloor);
 const arenaWall = new THREE.Mesh(
@@ -93,9 +123,24 @@ const arenaWall = new THREE.Mesh(
   }
   arenaWall.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 }
+{
+  // Radial rock undulation; zero at both seams so floor/ceiling rims still join.
+  const pos = arenaWall.geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), y = pos.getY(i);
+    const k = (WORLD_RADIUS + wallBump(Math.atan2(z, x), y)) / WORLD_RADIUS;
+    pos.setX(i, x * k); pos.setZ(i, z * k);
+  }
+  arenaWall.geometry.computeVertexNormals();
+}
 world.add(arenaWall);
-const arenaCeiling = new THREE.Mesh(new THREE.CircleGeometry(WORLD_RADIUS, 64), new THREE.MeshStandardMaterial({ color: 0x4a5a5e, roughness: 1, metalness: 0, side: THREE.DoubleSide }));
-arenaCeiling.rotation.x = -Math.PI / 2;
+const ceilGeometry = disc(52);
+{
+  const pos = ceilGeometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, -relief(pos.getX(i), pos.getZ(i)) * 1.15);
+  ceilGeometry.computeVertexNormals();
+}
+const arenaCeiling = new THREE.Mesh(ceilGeometry, new THREE.MeshStandardMaterial({ color: 0x4a5a5e, roughness: 1, metalness: 0, side: THREE.DoubleSide }));
 arenaCeiling.position.y = WORLD_HALF_HEIGHT;
 world.add(arenaCeiling);
 const arenaLinePositions = [];
@@ -957,7 +1002,10 @@ function updateSnake(dt, elapsed) {
 
   chase(dt);
   // Collision rules are part of the local world simulation and can be mirrored server-side.
-  const outsideArena = Math.hypot(state.position.x, state.position.z) > WORLD_RADIUS - 1.6 || Math.abs(state.position.y) > WORLD_HALF_HEIGHT - 1.4;
+  const rNow = Math.hypot(state.position.x, state.position.z);
+  const outsideArena = rNow > WORLD_RADIUS + wallBump(Math.atan2(state.position.z, state.position.x), state.position.y) - 0.45
+    || state.position.y < -WORLD_HALF_HEIGHT + 0.45 + relief(state.position.x, state.position.z)
+    || state.position.y > WORLD_HALF_HEIGHT - 0.45 - relief(state.position.x, state.position.z) * 1.15;
   updateBearing(dt);
   const hitObstacle = obstacleMeshes.some(o => {
     // Kill only when the head sphere (radius ~0.45) actually overlaps: the
@@ -999,7 +1047,8 @@ function chase(dt) {
   desiredCamera.copy(state.position).add(cameraOffset);
   desiredCamera.y = clamp(desiredCamera.y,-WORLD_HALF_HEIGHT+.4,WORLD_HALF_HEIGHT-.4);
   const radial = Math.hypot(desiredCamera.x,desiredCamera.z);
-  if (radial > WORLD_RADIUS-1) { desiredCamera.x *= (WORLD_RADIUS-1)/radial; desiredCamera.z *= (WORLD_RADIUS-1)/radial; }
+  const wallHere = WORLD_RADIUS + wallBump(Math.atan2(desiredCamera.z, desiredCamera.x), desiredCamera.y) - 1.1;
+  if (radial > wallHere) { desiredCamera.x *= wallHere/radial; desiredCamera.z *= wallHere/radial; }
   // The follow camera never tunnels through arena geometry.
   for (const o of obstacleMeshes) {
     const dx = desiredCamera.x - o.center.x, dz = desiredCamera.z - o.center.z;
