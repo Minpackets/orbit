@@ -56,6 +56,13 @@ const AMBIENCE = {
 
 export function createAmbience(world, mobile) {
   const TOTAL = mobile ? 260 : 520;
+  const eye={value:new THREE.Vector3()}, heading={value:new THREE.Vector3()}, cavern={value:0};
+  // Sunlit petals tumble separately from the pollen and are batched together.
+  const petalMesh=new THREE.InstancedMesh(new THREE.SphereGeometry(1,6,3),
+    new THREE.MeshBasicMaterial({color:0xffc5b2}),mobile?24:48);
+  petalMesh.frustumCulled=false;
+  const dummy=new THREE.Object3D();
+  world.add(petalMesh);
   let cfg = AMBIENCE.reef;
   let time = 0;
   const clouds = [0, 1, 2].map(() => {
@@ -78,6 +85,15 @@ export function createAmbience(world, mobile) {
       transparent: true, depthWrite: false,
       blending: THREE.AdditiveBlending, sizeAttenuation: true,
     });
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.torchEye=eye;shader.uniforms.torchDirection=heading;shader.uniforms.caveMode=cavern;
+      shader.vertexShader='varying float moteLight;uniform vec3 torchEye,torchDirection;uniform float caveMode;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        vec3 ray=position-torchEye;
+        float d=max(.01,length(ray));
+        float lit=smoothstep(.80,.98,dot(ray/d,torchDirection))*(1.-smoothstep(8.,30.,d));
+        moteLight=mix(1.,.14+2.7*lit,caveMode);`);
+      shader.fragmentShader='varying float moteLight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', 'diffuseColor.a*=moteLight;\n#include <opaque_fragment>');
+    };
     const points = new THREE.Points(geometry, material);
     points.frustumCulled = false;
     world.add(points);
@@ -86,6 +102,7 @@ export function createAmbience(world, mobile) {
   return {
     setMap(key) {
       cfg = AMBIENCE[key] || AMBIENCE.reef;
+      petalMesh.visible=key==='garden';cavern.value=key==='crystal'?1:0;
       clouds.forEach((cloud, i) => {
         const layer = cfg.layers[i];
         cloud.points.visible = !!layer;
@@ -96,12 +113,21 @@ export function createAmbience(world, mobile) {
         cloud.material.size = layer.size;
         cloud.material.opacity = layer.opacity;
         cloud.count = Math.max(1, Math.round(layer.share * TOTAL));
-        const p = cloud.attribute.array;
-        for (let n = cloud.count; n < TOTAL; n++) p[n * 3 + 1] = 1e4;
-        cloud.attribute.needsUpdate = true;
+        cloud.points.geometry.setDrawRange(0,cloud.count);
       });
     },
-    update(dt) {
+    update(dt,origin,direction) {
+      eye.value.copy(origin);heading.value.copy(direction);
+      if(petalMesh.visible){
+        for(let i=0;i<petalMesh.count;i++){
+          const phase=i*2.39996, radius=6+(i*7.31)%28;
+          dummy.position.set(radius*Math.cos(phase)+1.7*Math.sin(time*.44+phase),
+            13-((i*3.17+time*.59)%25),radius*Math.sin(phase)+.8*Math.cos(time*.55+phase));
+          dummy.rotation.set(phase+time*.9,.3*time+phase,time*.63+phase);
+          dummy.scale.set(.10,.028,.17);dummy.updateMatrix();petalMesh.setMatrixAt(i,dummy.matrix);
+        }
+        petalMesh.instanceMatrix.needsUpdate=true;
+      }
       time += Math.min(dt, 0.1);
       for (const cloud of clouds) {
         if (!cloud.points.visible) continue;
@@ -118,44 +144,6 @@ export function createAmbience(world, mobile) {
         }
         cloud.attribute.needsUpdate = true;
       }
-    },
-  };
-}
-
-// A thin translucent sheet that ripples near the reef floor, catching light
-// the way surface caustics do without any real refraction cost.
-export function createWater(world, y) {
-  const RADIUS = 38.2;
-  const geometry = new THREE.PlaneGeometry(78, 78, 42, 42);
-  geometry.rotateX(-Math.PI / 2);
-  const attribute = geometry.attributes.position;
-  attribute.setUsage(THREE.DynamicDrawUsage);
-  for (let i = 0; i < attribute.count; i++) {
-    const x = attribute.getX(i), z = attribute.getZ(i);
-    const r = Math.hypot(x, z);
-    if (r > RADIUS) { attribute.setX(i, x * RADIUS / r); attribute.setZ(i, z * RADIUS / r); }
-  }
-  const material = new THREE.MeshBasicMaterial({
-    color: 0x86e6c4, transparent: true, opacity: 0.09, depthWrite: false,
-    blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
-  });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.y = y;
-  mesh.visible = false;
-  mesh.frustumCulled = false;
-  world.add(mesh);
-  return {
-    mesh,
-    update(t) {
-      if (!mesh.visible) return;
-      const p = attribute.array;
-      for (let i = 0; i < p.length; i += 3) {
-        const x = p[i], z = p[i + 2];
-        p[i + 1] = 0.55 * Math.sin(x * 0.34 + t * 1.05)
-          + 0.45 * Math.sin(z * 0.27 - t * 0.86)
-          + 0.32 * Math.sin((x + z) * 0.19 + t * 1.7);
-      }
-      attribute.needsUpdate = true;
     },
   };
 }

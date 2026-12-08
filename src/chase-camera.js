@@ -1,0 +1,108 @@
+import * as THREE from "three";
+import { floorY, roofY, wallR } from "./habitat.js";
+
+// Cache solid instances once per layout. Raycasting their individual bounds skips
+// whole thickets without traversing every triangle in every instance each frame.
+export function createCameraGuard() {
+  const solids = [],
+    candidates = [];
+  const proxyMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const local = new THREE.Matrix4();
+  const direction = new THREE.Vector3(),
+    sample = new THREE.Vector3(),
+    offset = new THREE.Vector3();
+  const right = new THREE.Vector3(),
+    up = new THREE.Vector3(),
+    normalUp = new THREE.Vector3(0, 1, 0);
+  const ray = new THREE.Raycaster(),
+    hits = [];
+  const probes = [
+    [0, 0],
+    [-1, -1],
+    [-1, 1],
+    [1, -1],
+    [1, 1],
+  ];
+  function rebuild(meshes) {
+    solids.length = 0;
+    for (const mesh of meshes) {
+      if (!mesh.isInstancedMesh) continue;
+      const geometry = mesh.geometry;
+      geometry.computeBoundingSphere();
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, local);
+        const proxy = new THREE.Mesh(geometry, proxyMaterial);
+        proxy.matrixWorld.multiplyMatrices(mesh.matrixWorld, local);
+        const bounds = geometry.boundingSphere
+          .clone()
+          .applyMatrix4(proxy.matrixWorld);
+        solids.push({ proxy, bounds });
+      }
+    }
+  }
+  function solve(camera, anchor, wanted, map, racing) {
+    direction.subVectors(wanted, anchor);
+    let length = direction.length();
+    if (length < 0.001) {
+      camera.position.copy(anchor);
+      return;
+    }
+    direction.multiplyScalar(1 / length);
+    const halfY =
+      camera.near * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const halfX = halfY * camera.aspect;
+    const clearance = 0.18 + Math.hypot(halfX, halfY);
+    const shellClearance = clearance + (map === "garden" ? 0.32 : 0); // Allow for the inward face of each glazing bar.
+    function margin(d) {
+      sample.copy(anchor).addScaledVector(direction, d);
+      const { x, y, z } = sample;
+      return (
+        Math.min(
+          y - floorY(x, z),
+          roofY(map, x, z, racing) - y,
+          wallR(map, Math.atan2(z, x), y) - Math.hypot(x, z),
+        ) - shellClearance
+      );
+    }
+    // March conservatively over the analytic relief, including the near-plane
+    // footprint and the small interpolation error of the tessellated shell.
+    for (let d = 0; d <= length;) {
+      const free = margin(d);
+      if (free <= 0.035) {
+        length = Math.max(0, d - 0.05);
+        break;
+      }
+      if (d === length) break;
+      d = Math.min(length, d + Math.max(0.025, free * 0.45));
+    }
+    candidates.length = 0;
+    ray.set(anchor, direction);
+    for (const solid of solids) {
+      const { center, radius } = solid.bounds;
+      if (anchor.distanceToSquared(center) > (length + radius + clearance) ** 2)
+        continue;
+      if (ray.ray.distanceSqToPoint(center) <= (radius + clearance) ** 2)
+        candidates.push(solid.proxy);
+    }
+    if (candidates.length) {
+      right.crossVectors(direction, normalUp);
+      if (right.lengthSq() < 0.00001) right.set(1, 0, 0);
+      right.normalize();
+      up.crossVectors(right, direction).normalize();
+      for (const [sx, sy] of probes) {
+        offset
+          .copy(anchor)
+          .addScaledVector(right, sx * (halfX + 0.06))
+          .addScaledVector(up, sy * (halfY + 0.06));
+        ray.set(offset, direction);
+        ray.far = length + clearance;
+        hits.length = 0;
+        ray.intersectObjects(candidates, false, hits);
+        if (hits.length)
+          length = Math.min(length, Math.max(0, hits[0].distance - clearance));
+      }
+    }
+    camera.position.copy(anchor).addScaledVector(direction, length);
+  }
+  return { rebuild, solve };
+}

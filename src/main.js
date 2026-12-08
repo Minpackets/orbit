@@ -10,20 +10,23 @@ import { boostModels } from './boosts.js';
 import { EFFECTS, RACERS, SHOALS, catchRadius, reward } from './race-rules.js';
 import { createSound } from './sound.js';
 import { createPickupEffects } from './pickup-effects.js';
-import { createAmbience, createWater, createTorches, createBubbleVents, createBreath } from './particles.js';
+import { createAmbience, createTorches, createBubbleVents, createBreath } from './particles.js';
 import { createUnderwaterPass } from './underwater.js';
 import { createPowerFx } from './power-fx.js';
+import { createHabitat, detail, RADIUS, HEIGHT, floorY, roofY, wallR } from './habitat.js';
+import { createCameraGuard } from './chase-camera.js';
+import { landform, scatterHabitat } from './habitat-flora.js';
 import './style.css';
 
 // World state and map definitions are independent of the renderer so a remote
 // player can later use the same SnakeState shape and spawn rules.
 const MAPS = {
-  reef: { title: 'Neon Reef', tag: 'NEON REEF', color: 0x0b242a, fog: 0x09191f, accent: 0x58d9ae, fruit: 0xf5b965, obstacles: 'coral', floorTint: 0xbfd8cd, wallTint: 0x8fa9a4, ceilTint: 0x4a5a5e, light: 0x9fe8cf },
+  reef: { title: 'Neon Reef', tag: 'NEON REEF', color: 0x0b242a, fog: 0x1e6c77, accent: 0x58d9ae, fruit: 0xf5b965, obstacles: 'coral', floorTint: 0xbfd8cd, wallTint: 0x8fa9a4, ceilTint: 0x4a5a5e, light: 0x9fe8cf },
   crystal: { title: 'Crystal Cavern', tag: 'CRYSTAL CAVERN', color: 0x0b0c14, fog: 0x090a10, accent: 0xa99cec, fruit: 0x71dddb, obstacles: 'crystal', floorTint: 0x7d819c, wallTint: 0x6a6580, ceilTint: 0x2c2838, light: 0x9d93c9, dark: true },
-  garden: { title: 'Cloud Garden', tag: 'CLOUD GARDEN', color: 0x172827, fog: 0x12211e, accent: 0xb0d893, fruit: 0xf3c979, obstacles: 'garden', floorTint: 0xd2dcc3, wallTint: 0xa2b595, ceilTint: 0x556147, light: 0xd8ecc0 },
+  garden: { title: 'Cloud Garden', tag: 'CLOUD GARDEN', color: 0xc1e9fb, fog: 0xf0ebc3, accent: 0xb0d893, fruit: 0xf3c979, obstacles: 'garden', floorTint: 0xfff0c9, wallTint: 0xa2b595, ceilTint: 0x556147, light: 0xd8ecc0 },
 };
-const WORLD_RADIUS = 40;
-const WORLD_HALF_HEIGHT = 13;
+const WORLD_RADIUS = RADIUS;
+const WORLD_HALF_HEIGHT = HEIGHT;
 const SEGMENT_SPACING = 0.62;
 const START_LENGTH = 5;
 const MAX_LENGTH = 72;
@@ -73,96 +76,6 @@ const keyLight = new THREE.DirectionalLight(0xc3f5dc, 1.9);
 keyLight.position.set(-12, 20, 10);
 scene.add(keyLight);
 
-// Organic rock shell: one analytic undulation drives both the arena geometry
-// and the boundary collision, so touching rock is exactly dying.
-const relief = (x, z) => {
-  const r = Math.hypot(x, z);
-  const fade = Math.min(1, Math.max(0, (37 - r) / 3));
-  return fade * (0.42 * Math.sin(x * .17 + z * .11 + 1.9) + 0.36 * Math.sin(x * .09 - z * .16 + .7)
-    + 0.26 * Math.sin((x + z) * .13 + 4.1) + 0.3);
-};
-const wallBump = (theta, y) => {
-  const t = Math.abs(y) / WORLD_HALF_HEIGHT;
-  return (1 - t * t * t) * (0.5 * Math.sin(3 * theta + .8) + 0.34 * Math.sin(5 * theta + 2.3)
-    + 0.26 * Math.sin(8 * theta + .4) + 0.16 * Math.sin(13 * theta + 5) + 0.18 * Math.sin(2 * theta - y * .7));
-};
-// A plane clamped to the arena disc, so the rim stays a clean seam with the
-// wall even after displacement (relief fades to zero before r = WORLD_RADIUS).
-const disc = (segments) => {
-  const geometry = new THREE.PlaneGeometry(WORLD_RADIUS * 2, WORLD_RADIUS * 2, segments, segments);
-  geometry.rotateX(-Math.PI / 2);
-  const pos = geometry.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i), r = Math.hypot(x, z);
-    if (r > WORLD_RADIUS) { pos.setX(i, x * WORLD_RADIUS / r); pos.setZ(i, z * WORLD_RADIUS / r); }
-  }
-  return geometry;
-};
-const floorGeometry = disc(72);
-{
-  const pos = floorGeometry.attributes.position;
-  for (let i = 0; i < pos.count; i++) pos.setY(i, relief(pos.getX(i), pos.getZ(i)));
-  floorGeometry.computeVertexNormals();
-}
-const arenaFloor = new THREE.Mesh(floorGeometry, new THREE.MeshStandardMaterial({ color: 0x123039, roughness: 0.82, metalness: 0.08 }));
-arenaFloor.position.y = -WORLD_HALF_HEIGHT;
-world.add(arenaFloor);
-const arenaWall = new THREE.Mesh(
-  new THREE.CylinderGeometry(WORLD_RADIUS, WORLD_RADIUS, WORLD_HALF_HEIGHT * 2, 64, 24, true),
-  new THREE.MeshStandardMaterial({ color: 0x829b9b, roughness: 0.7, metalness: 0.06, side: THREE.BackSide, vertexColors: true }),
-);
-// A vertical light gradient plus slow angular undulation breaks up the texture
-// tiling so the wall reads as architecture instead of a repeated strip.
-{
-  const pos = arenaWall.geometry.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
-  for (let i = 0; i < pos.count; i++) {
-    const t = pos.getY(i) / WORLD_HALF_HEIGHT;                 // -1 bottom, 1 top
-    const band = 0.78 + 0.32 * Math.exp(-t * t * 2.4);         // brightest at mid-height
-    const angle = Math.atan2(pos.getZ(i), pos.getX(i));
-    const column = 0.93 + 0.1 * Math.sin(angle * 7.5 + 1.3);   // gentle unevenness
-    const shade = Math.min(1.05, band * column);
-    colors[i * 3] = colors[i * 3 + 1] = colors[i * 3 + 2] = shade;
-  }
-  arenaWall.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-}
-{
-  // Radial rock undulation; zero at both seams so floor/ceiling rims still join.
-  const pos = arenaWall.geometry.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i), y = pos.getY(i);
-    const k = (WORLD_RADIUS + wallBump(Math.atan2(z, x), y)) / WORLD_RADIUS;
-    pos.setX(i, x * k); pos.setZ(i, z * k);
-  }
-  arenaWall.geometry.computeVertexNormals();
-}
-world.add(arenaWall);
-const ceilGeometry = disc(52);
-{
-  const pos = ceilGeometry.attributes.position;
-  for (let i = 0; i < pos.count; i++) pos.setY(i, -relief(pos.getX(i), pos.getZ(i)) * 1.15);
-  ceilGeometry.computeVertexNormals();
-}
-const arenaCeiling = new THREE.Mesh(ceilGeometry, new THREE.MeshStandardMaterial({ color: 0x4a5a5e, roughness: 1, metalness: 0, side: THREE.DoubleSide }));
-arenaCeiling.position.y = WORLD_HALF_HEIGHT;
-world.add(arenaCeiling);
-const arenaLinePositions = [];
-for (let ring = 8; ring <= WORLD_RADIUS; ring += 8) {
-  for (let i = 0; i < 64; i++) {
-    const a = i * Math.PI * 2 / 64, b = (i + 1) * Math.PI * 2 / 64;
-    for (const y of [-WORLD_HALF_HEIGHT + 0.03, WORLD_HALF_HEIGHT - 0.03]) arenaLinePositions.push(Math.cos(a) * ring, y, Math.sin(a) * ring, Math.cos(b) * ring, y, Math.sin(b) * ring);
-  }
-}
-for (let i = 0; i < 32; i++) {
-  const a = i * Math.PI * 2 / 32;
-  arenaLinePositions.push(Math.cos(a) * WORLD_RADIUS, -WORLD_HALF_HEIGHT, Math.sin(a) * WORLD_RADIUS, Math.cos(a) * WORLD_RADIUS, WORLD_HALF_HEIGHT, Math.sin(a) * WORLD_RADIUS);
-  for (const y of [-WORLD_HALF_HEIGHT + 0.03, WORLD_HALF_HEIGHT - 0.03]) arenaLinePositions.push(0, y, 0, Math.cos(a) * WORLD_RADIUS, y, Math.sin(a) * WORLD_RADIUS);
-}
-const arenaLinesGeometry = new THREE.BufferGeometry();
-arenaLinesGeometry.setAttribute('position', new THREE.Float32BufferAttribute(arenaLinePositions, 3));
-const arenaLines = new THREE.LineSegments(arenaLinesGeometry, new THREE.LineBasicMaterial({ color: 0x398278, transparent: true, opacity: 0.09 }));
-world.add(arenaLines);
-
 const textureLoader = new THREE.TextureLoader();
 const surfaces = new Map();
 function surface(name, repeatX, repeatY) {
@@ -177,6 +90,9 @@ function surface(name, repeatX, repeatY) {
   }
   return surfaces.get(key);
 }
+
+const habitat=createHabitat(scene,world,surface,MOBILE);
+const cameraGuard=createCameraGuard();
 
 const snakeRoot = new THREE.Group();
 world.add(snakeRoot);
@@ -214,7 +130,7 @@ bodyGeometry.setIndex(bodyIndices);
 bodyGeometry.setDrawRange(0, 0);
 bodyGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), WORLD_RADIUS);
 const scaleTexture = surface('scales', 15, 1);
-const bodyMaterial = new THREE.MeshStandardMaterial({ map: scaleTexture, vertexColors: true, roughness: 0.3, metalness: 0.08, emissive: 0x092c20, emissiveIntensity: 0.22, flatShading: false });
+const bodyMaterial = new THREE.MeshStandardMaterial({ map: scaleTexture, vertexColors: true, roughness: 0.46, metalness: 0.04, emissive: 0x092c20, emissiveIntensity: 0.22, flatShading: false });
 const bodyMesh = new THREE.Mesh(bodyGeometry, bodyMaterial);
 bodyMesh.frustumCulled = false;
 snakeRoot.add(bodyMesh);
@@ -272,33 +188,8 @@ function resetTrail() {
 }
 resetTrail();
 
-// Atmosphere: emissive accent rings and wall beacons give the enclosure shape,
-// colored rim lights sculpt each map, and a soft glow trails the snake head.
+// Rim lights shape the perimeter, while the head carries its own local fill.
 const glowMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-const addGlowRing = (radius, y, tube) => {
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 6, Math.max(36, Math.round(radius * 5))), glowMaterial);
-  ring.rotation.x = Math.PI / 2; ring.position.y = y; world.add(ring);
-};
-addGlowRing(10, WORLD_HALF_HEIGHT - 0.25, 0.1);
-addGlowRing(20, WORLD_HALF_HEIGHT - 0.25, 0.1);
-addGlowRing(30, WORLD_HALF_HEIGHT - 0.25, 0.1);
-addGlowRing(WORLD_RADIUS - 0.7, -WORLD_HALF_HEIGHT + 0.35, 0.16);
-addGlowRing(WORLD_RADIUS - 0.7, 4.5, 0.07);
-addGlowRing(WORLD_RADIUS - 0.7, -6, 0.07);
-const beacons = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, WORLD_HALF_HEIGHT * 1.7, 0.18), glowMaterial, 16);
-{
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < 16; i++) {
-    const a = i * Math.PI / 8;
-    dummy.position.set(Math.cos(a) * (WORLD_RADIUS - 0.5), -1, Math.sin(a) * (WORLD_RADIUS - 0.5));
-    dummy.rotation.y = -a;
-    dummy.updateMatrix();
-    beacons.setMatrixAt(i, dummy.matrix);
-  }
-  beacons.instanceMatrix.needsUpdate = true;
-}
-beacons.frustumCulled = false;
-world.add(beacons);
 const rimLights = [0, 1, 2, 3].map(i => {
   const light = new THREE.PointLight(0xffffff, 150, 65, 1.9);
   const a = i * Math.PI / 2 + Math.PI / 4;
@@ -336,7 +227,7 @@ for (const [length, spread, opacity] of [[16, 4.4, 0.05], [11, 2.2, 0.07]]) {
 beamGroup.visible = false;
 world.add(beamGroup);
 const ambience = createAmbience(world, MOBILE);
-const water = createWater(world, -WORLD_HALF_HEIGHT + 2.5);
+
 const torches = createTorches(world, scene, WORLD_RADIUS, -3, 6);
 const bubbleVents = createBubbleVents(world, -WORLD_HALF_HEIGHT);
 const breath = createBreath(world);
@@ -373,6 +264,7 @@ function disposeObject(obj) {
   obj.traverse(child => {
     if (child.isInstancedMesh) child.dispose();
     child.geometry?.dispose();
+    if (child.material?.userData.ownsMap) child.material.map.dispose();
     if (Array.isArray(child.material)) child.material.forEach(m => m.dispose()); else child.material?.dispose();
   });
 }
@@ -406,38 +298,27 @@ function makeCoralGeometry() {
 
 function buildMap(key) {
   currentMap = key;
+  document.querySelector('#app').dataset.habitat=key;
   const data = MAPS[key];
-  scene.background.setHex(data.color);
+  habitat.rebuild(key,data,!!race?.joined);
   scene.fog.color.setHex(data.fog);
-  scene.fog.density = race?.joined ? .021 : .028;
-  arenaFloor.material.map = surface(key, 9, 9);
-  arenaWall.material.map = surface(key, 11, 2);
-  arenaCeiling.material.map = surface(key, 7, 7);
-  if (!MOBILE) {
-    arenaFloor.material.bumpMap = arenaFloor.material.map;
-    arenaFloor.material.bumpScale = .16;
-    arenaWall.material.bumpMap = arenaWall.material.map;
-    arenaWall.material.bumpScale = .2;
-    arenaCeiling.material.bumpMap = arenaWall.material.bumpMap;
-    arenaCeiling.material.bumpScale = .3;
-  }
-  arenaFloor.material.color.setHex(data.floorTint);
-  arenaWall.material.color.setHex(data.wallTint);
-  arenaCeiling.material.color.setHex(data.ceilTint);
-  arenaWall.material.needsUpdate = arenaFloor.material.needsUpdate = arenaCeiling.material.needsUpdate = true;
+  keyLight.position.set(-23,30,-17);
+  keyLight.color.setHex(key==='garden'?0xffdfa3:data.light);
+  ambient.color.setHex(key==='garden'?0xd4edff:key==='reef'?0x9fe6ed:0xa19bc3);
+  ambient.groundColor.setHex(key==='garden'?0xa6ac71:key==='reef'?0x30615e:0x1b1727);
   glowMaterial.color.setHex(data.accent).multiplyScalar(2.2);
   for (const light of rimLights) { light.color.setHex(data.light); light.intensity = data.dark ? 14 : 150; }
   headLight.color.setHex(data.dark ? 0xffa156 : data.light);
   headLight.intensity = data.dark ? 340 : 10;
   headLight.distance = data.dark ? 42 : 22;
-  ambient.intensity = data.dark ? 0.3 : key === 'reef' ? 1.8 : 1.35;
+  ambient.intensity = data.dark ? 0.3 : key === 'reef' ? 1.8 : 2.05;
   bodyMaterial.emissiveIntensity = data.dark ? 0.45 : 0.22;
   headMaterial.emissiveIntensity = data.dark ? 0.55 : 0.22;
-  keyLight.intensity = data.dark ? 0.4 : 1.9;
-  scene.fog.density = race?.joined ? .021 : data.dark ? .036 : key === 'reef' ? .019 : .028;
+  keyLight.intensity = data.dark ? 0.32 : key==='garden' ? 2.85 : 1.9;
+  scene.fog.density = race?.joined ? .021 : data.dark ? .036 : key === 'reef' ? .021 : .012;
   torches.setActive(!!data.dark);
   ambience.setMap(key);
-  water.mesh.visible = !data.dark && key === 'reef';
+
   breath.setActive(key === 'reef');
   if (waterPass) waterPass.setActive(key === 'reef');
   // In the dark map the fruit has to find itself: give the produce an
@@ -447,7 +328,7 @@ function buildMap(key) {
     if (material.vertexColors) material.emissive.setHex(data.dark ? 0x24301e : 0x000000);
     else { material.emissive.copy(material.color).multiplyScalar(data.dark ? 0.34 : 0); }
   }
-  arenaLines.material.color.setHex(data.accent);
+
   document.querySelector('#map-tag').textContent = data.tag;
   document.querySelectorAll('.map-option').forEach(button => button.classList.toggle('active', button.dataset.map === key));
   clearMap();
@@ -456,6 +337,7 @@ function buildMap(key) {
     const radius = rand(minR, maxR);
     return new THREE.Vector3(Math.cos(angle) * radius, -WORLD_HALF_HEIGHT, Math.sin(angle) * radius);
   };
+  const beds=[];
   const obstacleCount = race?.joined ? 0 : key === 'crystal' ? 26 : key === 'reef' ? 16 : 14;
   const placements = [];
   for (let i = 0; i < obstacleCount; i++) {
@@ -482,6 +364,8 @@ function buildMap(key) {
   const dummy = new THREE.Object3D();
   const addInstances = (geometry, material, entries, getTransform) => {
     if (!entries.length) { geometry.dispose(); material.dispose(); return; }
+    if (geometry.attributes.color && material.vertexColors)
+      detail(material,key,'outcrop',habitat.clock);
     const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
     mesh.frustumCulled = false;
     entries.forEach((entry, index) => {
@@ -507,9 +391,11 @@ function buildMap(key) {
     obstacleMeshes.push({ center: position.clone().add(new THREE.Vector3(0,height*.4,0)), radius:width*.85, verticalRadius:height*.45 });
     return { position, rotation:angle, scale:new THREE.Vector3(width,height,width), color:new THREE.Color().setScalar(.68+.19*Math.sin(i*3.2)) };
   });
-  addInstances(new THREE.IcosahedronGeometry(1,1), new THREE.MeshStandardMaterial({
-    map: surface(key, 1, 1), roughness:.9, flatShading:true
+  addInstances(landform(key), new THREE.MeshStandardMaterial({
+    map: surface(key, 1, 1), roughness:.9, vertexColors:true
   }), rim, entry => entry);
+
+  beds.push(...rim.filter((_,i)=>i%2===0));
 
   // Cave architecture: organic ridge lines of rock lobes that carve the arena
   // into chambers and tunnels - the same boulder language as the rim outcrops,
@@ -544,7 +430,7 @@ function buildMap(key) {
       ? [[13.5, 7, .55, .68, 15, 19], [21.5, 8, .55, .7, 16, 20]]
       : key === 'reef'
         ? [[15, 4, .38, .5, 7.5, 10], [22.5, 5, .38, .52, 9, 12]]
-        : [[14, 5, .42, .56, 8.5, 11], [21, 6, .42, .56, 9.5, 12.5]];
+        : [[14, 5, .42, .56, 3.8, 6], [21, 6, .42, .56, 4.5, 7.5]];
     const finCount = data.dark ? 5 : key === 'reef' ? 2 : 3;
     for (const [ringR, segs, gLo, gHi, hLo, hHi] of ringPlan) {
       const phase = Math.random() * Math.PI * 2;
@@ -556,27 +442,36 @@ function buildMap(key) {
     }
     for (let i = 0; i < finCount; i++) addRidge(
       Math.random() * Math.PI * 2, rand(15.5, 19),
-      rand(5, 8), rand(3.8, 5), rand(data.dark ? 14 : 9, data.dark ? 18 : 12.5), true);
-    addInstances(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({
-      map: surface(key, 1, 1), roughness: .92, flatShading: true,
+      rand(5, 8), rand(3.8, 5), rand(data.dark ? 14 : 5, data.dark ? 18 : 8.5), true);
+    beds.push(...ridges.filter((_,i)=>i%3===0));
+    addInstances(landform(key), new THREE.MeshStandardMaterial({
+      map: surface(key, 1, 1), roughness: .92, vertexColors: true,
       emissive: new THREE.Color(data.floorTint).multiplyScalar(data.dark ? .3 : .1),
     }), ridges, entry => entry);
     // Glowing crystal veins on selected lobes: lane markers that also make the
     // ridges legible inside the dark cavern's light pool. Cloned material
     // because per-map instances dispose theirs.
-    addInstances(new THREE.OctahedronGeometry(1, 0), glowMaterial.clone(),
+    if(data.dark)addInstances(new THREE.OctahedronGeometry(1, 0), glowMaterial.clone(),
       ridges.filter((_, i) => i % 3 === 1),
       e => ({ position: e.position.clone().add(new THREE.Vector3(0, e.scale.y * .92, 0)), rotation: e.rotation, scale: new THREE.Vector3(.3, .7, .3) }));
     // Cavern: a stalactite row hangs directly above each ridge line, closing
     // the corridor overhead so the rings read as tubes of connected caves.
     if (data.dark) {
-      const stalGeometry = new THREE.ConeGeometry(1, 1, 7);
-      stalGeometry.rotateX(Math.PI);
+      const stalGeometry = new THREE.LatheGeometry([
+        [.018,-.5],[.12,-.36],[.24,-.16],[.33,-.07],[.39,.1],[.52,.23],[.74,.39],[1,.53]
+      ].map(pair=>new THREE.Vector2(...pair)),9);
+      const tips=stalGeometry.attributes.position;
+      for(let i=0;i<tips.count;i++){
+        const y=tips.getY(i),angle=Math.atan2(tips.getZ(i),tips.getX(i));
+        const rib=1+.09*Math.cos(angle*4+y*2);
+        tips.setXYZ(i,tips.getX(i)*rib+.15*(.5-y)**2,y,tips.getZ(i)*rib);
+      }
+      stalGeometry.computeVertexNormals();
       const stalEntries = [];
       ridges.forEach((e, i) => {
         if (i % 2) return;
         const len = rand(4, 7), rad = rand(.55, 1.15);
-        const center = new THREE.Vector3(e.position.x, WORLD_HALF_HEIGHT - relief(e.position.x, e.position.z) * 1.15 - len / 2 + .3, e.position.z);
+        const center = new THREE.Vector3(e.position.x, roofY('crystal',e.position.x,e.position.z) - len / 2 + .3, e.position.z);
         stalEntries.push({ position: center, rotation: rand(0, 6.28), scale: new THREE.Vector3(rad, len, rad) });
         obstacleMeshes.push({ center: center.clone(), radius: rad * .75, verticalRadius: len * .45 });
       });
@@ -653,11 +548,19 @@ function buildMap(key) {
   } else {
     const stems = [], crowns = [];
     const stemGeometry = new THREE.CylinderGeometry(0.2, 0.38, 1, 7);
-    const crownGeometry = new THREE.IcosahedronGeometry(1, 0);
+    const crownPieces=[];
+    for(let i=0;i<7;i++){
+      const a=i*2.4;
+      const lobe=new THREE.IcosahedronGeometry(1,1);
+      lobe.scale(.71,.61,.68);lobe.translate(.42*Math.cos(a),.21*Math.sin(i*2.1),.42*Math.sin(a));
+      crownPieces.push(lobe);
+    }
+    const crownGeometry=mergeGeometries(crownPieces);
+    crownPieces.forEach(g=>g.dispose());
     const stemMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78 });
     const crownMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.74, emissive: 0x182d1d, emissiveIntensity: 0.24 });
     for (let i = 0; i < placements.length; i++) {
-      const p = placements[i], height = rand(5.5, 7.8), crownSize = rand(1.55, 2.25);
+      const p = placements[i], height = rand(6.8, 9.3), crownSize = rand(2.1, 3.1);
       const trunkPos = p.position.clone().add(new THREE.Vector3(0, height / 2, 0));
       const crownPos = p.position.clone().add(new THREE.Vector3(0, height - 0.45, 0));
       stems.push({ position: trunkPos, yaw: p.yaw, scale: new THREE.Vector3(p.scale, height, p.scale), color: new THREE.Color(i % 2 ? 0x66866d : 0x806d55) });
@@ -680,11 +583,15 @@ function buildMap(key) {
       emissive: new THREE.Color(data.floorTint).multiplyScalar(.1),
     }), rocks, entry => entry);
   }
+  const firstDecoration=mapVisuals.length;
+  scatterHabitat(key,beds,addInstances,habitat.clock);
+  for(const mesh of mapVisuals.slice(firstDecoration))mesh.userData.softFoliage=true;
   if (!race?.joined) {
     for (let i = 0; i < 3; i++) spawnFruit(i === 0);
     placeSoloBoost();
   }
   world.updateMatrixWorld(true);
+  cameraGuard.rebuild(mapVisuals.filter(m=>!m.userData.softFoliage));
   showToast(data.title.toUpperCase());
 }
 
@@ -1089,9 +996,9 @@ function updateSnake(dt, elapsed) {
   chase(dt);
   // Collision rules are part of the local world simulation and can be mirrored server-side.
   const rNow = Math.hypot(state.position.x, state.position.z);
-  const outsideArena = rNow > WORLD_RADIUS + wallBump(Math.atan2(state.position.z, state.position.x), state.position.y) - 0.45
-    || state.position.y < -WORLD_HALF_HEIGHT + 0.45 + relief(state.position.x, state.position.z)
-    || state.position.y > WORLD_HALF_HEIGHT - 0.45 - relief(state.position.x, state.position.z) * 1.15;
+  const outsideArena = rNow > wallR(currentMap,Math.atan2(state.position.z,state.position.x),state.position.y)-.45
+    || state.position.y < floorY(state.position.x,state.position.z)+.45
+    || state.position.y > roofY(currentMap,state.position.x,state.position.z)-.45;
   updateBearing(dt);
   const hitObstacle = obstacleMeshes.some(o => {
     // Kill only when the head sphere (radius ~0.45) actually overlaps: the
@@ -1131,22 +1038,8 @@ function chase(dt) {
   cameraOffset.y += 2.9;
   cameraOffset.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
   desiredCamera.copy(state.position).add(cameraOffset);
-  desiredCamera.y = clamp(desiredCamera.y,-WORLD_HALF_HEIGHT+.4,WORLD_HALF_HEIGHT-.4);
-  const radial = Math.hypot(desiredCamera.x,desiredCamera.z);
-  const wallHere = WORLD_RADIUS + wallBump(Math.atan2(desiredCamera.z, desiredCamera.x), desiredCamera.y) - 1.1;
-  if (radial > wallHere) { desiredCamera.x *= wallHere/radial; desiredCamera.z *= wallHere/radial; }
-  // The follow camera never tunnels through arena geometry.
-  for (const o of obstacleMeshes) {
-    const dx = desiredCamera.x - o.center.x, dz = desiredCamera.z - o.center.z;
-    const dd = dx * dx + dz * dz;
-    const clear = o.radius + 2.4;
-    if (dd < clear * clear && Math.abs(desiredCamera.y - o.center.y) < o.verticalRadius + 4) {
-      const d = Math.sqrt(dd) || 0.001;
-      desiredCamera.x += dx / d * (clear - d);
-      desiredCamera.z += dz / d * (clear - d);
-    }
-  }
-  camera.position.lerp(desiredCamera, 1 - Math.exp(-dt * 3.2));
+  desiredCamera.lerpVectors(camera.position,desiredCamera,1-Math.exp(-dt*4.2));
+  cameraGuard.solve(camera,state.position,desiredCamera,currentMap,!!race?.joined);
   aim.copy(state.position).addScaledVector(state.direction, 5.5);
   aim.y += .45;
   camera.lookAt(aim);
@@ -1157,7 +1050,7 @@ function chase(dt) {
   mouthTorch.position.copy(state.position).addScaledVector(state.direction, 0.6);
   mouthTorch.position.y += 0.05;
   mouthAim.position.copy(state.position).addScaledVector(state.direction, 13);
-  mouthAim.position.y += 1.4;
+  mouthAim.position.y += .05;
   beamGroup.position.copy(mouthTorch.position);
   beamGroup.quaternion.setFromUnitVectors(forward, state.direction);
 }
@@ -1196,19 +1089,20 @@ function animate(time) {
   sound.scene(inPlay || mixer.open,currentMap,race?.playing ? 2 : Math.min(2,stageIndex(fruitEaten)));
   const animating=sparks.tick(moving || gameOver ? dt : 0,canvas.height);
   if (moving || (animating && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
-    ambience.update(dt);
+    habitat.update(time/1000);
+    ambience.update(dt,state.position,state.direction);
     bubbleVents.update(dt);
     breath.update(dt, breathOrigin.copy(state.position).addScaledVector(state.direction, .7), inPlay && !race?.joined);
     if (inPlay) fxTime += dt;
     powerFx.update(fxTime, state.position, state.direction, soloEffect);
-    water.update(time / 1000);
+
     if (waterPass) waterPass.update(time / 1000);
     torches.animate(time / 1000);
     if (MAPS[currentMap].dark) {
-      const flick = 0.86 + 0.09 * Math.sin(time * 0.011) + 0.06 * Math.sin(time * 0.037 + 2);
-      headLight.intensity = 340 * flick;
-      auraLight.intensity = 170 * flick;
-      mouthTorch.intensity = 380 * flick;
+      const flick = 0.97 + 0.02 * Math.sin(time * 0.002) + 0.01 * Math.sin(time * 0.007 + 2);
+      headLight.intensity = 55 * flick;
+      auraLight.intensity = 16 * flick;
+      mouthTorch.intensity = 460 * flick;
       beamMaterials[0].opacity = 0.055 * flick;
       beamMaterials[1].opacity = 0.08 * flick;
     } else {

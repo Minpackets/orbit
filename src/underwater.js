@@ -59,7 +59,7 @@ const UnderwaterShader = {
       // Caustic filaments drifting with the current.
       vec2 cp = (uv - 0.5) * 8.0 + vec2(uTime * 0.22, uTime * 0.13);
       float k = caustics(cp + warp * 3.0, uTime) + 0.6 * caustics(cp * 1.7 - vec2(uTime * 0.11, uTime * 0.19), uTime * 0.8);
-      c += vec3(0.30, 0.92, 0.72) * k * 0.065 * uAmount * (1.0 - edge * 0.45);
+      c += vec3(0.30, 0.92, 0.72) * k * 0.025 * uAmount * (1.0 - edge * 0.45);
       // Sunlight shafts falling from the surface.
       float shaft = pow(max(0.0, sin(uv.x * 10.0 + sin(uv.y * 2.6 + uTime * 0.5) * 1.6 + uTime * 0.18)), 7.0);
       c += vec3(0.30, 0.92, 0.74) * shaft * 0.055 * uAmount * (0.25 + 0.75 * uv.y);
@@ -72,6 +72,7 @@ export function createUnderwaterPass() {
   return {
     pass,
     setActive(on) {
+      pass.enabled=on;
       pass.uniforms.uAmount.value = on ? 1 : 0;
     },
     update(t) {
