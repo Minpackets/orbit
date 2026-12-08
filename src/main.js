@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createHarvestModels, stages, stageIndex } from './harvest.js';
 import { buildSnakeHead } from './snake-head.js';
+import { createPatrolModel } from './patrol-models.js';
 import { setupRooms } from './rooms.js';
 import { boostModels } from './boosts.js';
 import { EFFECTS, RACERS, SHOALS, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, spawnYaw, catchRadius, reward } from './race-rules.js';
@@ -148,8 +149,6 @@ const headRoot = new THREE.Group();
 snakeRoot.add(headRoot);
 const headMaterial = new THREE.MeshStandardMaterial({ map: surface('scales', 1, 1), vertexColors: true, color: 0xc1eaba, roughness: .38, emissive: 0x174c36, emissiveIntensity: .22 });
 buildSnakeHead(headRoot, headMaterial);
-const eyeWhiteMaterial = new THREE.MeshStandardMaterial({ color: 0xe8efc4, roughness: 0.3 });
-const pupilMaterial = new THREE.MeshStandardMaterial({ color: 0x10251e, roughness: 0.2 });
 
 let race;
 let currentMap = 'reef';
@@ -687,94 +686,6 @@ function updateSoloBoost(dt) {
   }else if(!effectTime)placeSoloBoost();
   effectHud(soloEffect,effectTime);
 }
-const chompSkins = {
-  fish: new THREE.MeshStandardMaterial({ color: 0xc9684f, flatShading: true, roughness: .5 }),
-  bat: new THREE.MeshStandardMaterial({ color: 0x7c6280, flatShading: true, roughness: .62 }),
-  bird: new THREE.MeshStandardMaterial({ color: 0xc0a97f, flatShading: true, roughness: .58 }),
-};
-const batWingMaterial = new THREE.MeshStandardMaterial({ color: 0x4a3f57, flatShading: true, roughness: .8, side: THREE.DoubleSide });
-const chompFinGeo = new THREE.ConeGeometry(.34, .8, 4);
-const chompBodyGeo = new THREE.SphereGeometry(.72, 9, 7);
-const chompJawGeo = new THREE.SphereGeometry(.5, 8, 6);
-const chompToothGeo = new THREE.ConeGeometry(.055, .17, 6);
-const chompCollarGeo = new THREE.TorusGeometry(.98, .06, 6, 24);
-const chompEyeGeo = new THREE.SphereGeometry(.14, 8, 6);
-const chompPupilGeo = new THREE.SphereGeometry(.06, 6, 5);
-const chompBrowGeo = new THREE.BoxGeometry(.3, .05, .07);
-const warningMaterial = new THREE.MeshBasicMaterial({ color: 0xff603d });
-const mawMaterial = new THREE.MeshBasicMaterial({ color: 0x280d10 });
-const toothMaterial = new THREE.MeshStandardMaterial({ color: 0xf2edda, roughness: .4 });
-function createChomper(model = 'fish') {
-  const root = new THREE.Group();
-  const skin = chompSkins[model];
-  const body = new THREE.Mesh(chompBodyGeo, skin);
-  body.scale.set(model === 'fish' ? .95 : .85, model === 'fish' ? .8 : .9, model === 'fish' ? 1.45 : model === 'bird' ? 1.1 : .85);
-  root.add(body);
-  const collar = new THREE.Mesh(chompCollarGeo, warningMaterial);
-  collar.rotation.x = Math.PI / 2; collar.position.y = .16;
-  root.add(collar);
-  const maw = new THREE.Mesh(chompJawGeo, mawMaterial);
-  maw.scale.set(.86, .6, .6); maw.position.set(0, -.02, model === 'fish' ? -.52 : -.3);
-  root.add(maw);
-  const jawTop = new THREE.Group(); jawTop.position.set(0, .2, model === 'fish' ? -.56 : -.34); root.add(jawTop);
-  const jawBottom = new THREE.Group(); jawBottom.position.set(0, -.14, model === 'fish' ? -.56 : -.34); root.add(jawBottom);
-  const top = new THREE.Mesh(chompJawGeo, skin);
-  top.scale.set(.8, .22, .62); top.position.z = -.16;
-  jawTop.add(top);
-  const bottom = new THREE.Mesh(chompJawGeo, skin);
-  bottom.scale.set(.74, .2, .58); bottom.position.set(0, -.04, -.16);
-  jawBottom.add(bottom);
-  for (const x of [-.2, 0, .2]) {
-    const upper = new THREE.Mesh(chompToothGeo, toothMaterial);
-    upper.rotation.x = Math.PI; upper.position.set(x, -.1, -.4);
-    jawTop.add(upper);
-    const lower = new THREE.Mesh(chompToothGeo, toothMaterial);
-    lower.position.set(x, .08, -.4);
-    jawBottom.add(lower);
-  }
-  for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(chompEyeGeo, eyeWhiteMaterial);
-    eye.position.set(side * .26, .5, model === 'fish' ? -.62 : -.46);
-    root.add(eye);
-    const pupil = new THREE.Mesh(chompPupilGeo, pupilMaterial);
-    pupil.position.set(side * .22, .5, model === 'fish' ? -.74 : -.58);
-    root.add(pupil);
-    const brow = new THREE.Mesh(chompBrowGeo, pupilMaterial);
-    brow.position.set(side * .24, .66, model === 'fish' ? -.66 : -.5); brow.rotation.z = side * -.5;
-    root.add(brow);
-  }
-  // Species silhouettes: tails, wings, ears and crests over the same chomper core.
-  const wings = [];
-  let tail = null;
-  if (model === 'fish') {
-    tail = new THREE.Mesh(chompFinGeo, skin);
-    tail.position.set(0, .06, 1.1); tail.rotation.x = .4;
-    root.add(tail);
-    const dorsal = new THREE.Mesh(chompFinGeo, skin);
-    dorsal.scale.setScalar(.8); dorsal.position.set(0, .6, .05);
-    root.add(dorsal);
-  } else {
-    const wingGeo = new THREE.BoxGeometry(1.15, .05, .8);
-    for (const side of [-1, 1]) {
-      const wing = new THREE.Group(); wing.position.set(side * .5, .14, .05);
-      const panel = new THREE.Mesh(wingGeo, model === 'bat' ? batWingMaterial : skin);
-      panel.position.x = side * .55;
-      wing.add(panel);
-      root.add(wing);
-      wings.push({ wing, side });
-    }
-    if (model === 'bat') for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(chompToothGeo, skin);
-      ear.scale.set(1.5, 2.1, 1.5); ear.position.set(side * .24, .8, -.12);
-      root.add(ear);
-    } else {
-      const crest = new THREE.Mesh(chompToothGeo, skin);
-      crest.scale.set(1.2, 1.7, 1.2); crest.rotation.z = .5; crest.position.set(0, .78, .14);
-      root.add(crest);
-    }
-  }
-  return { root, body, jawTop, jawBottom, wings, tail };
-}
 let runTime = 0;
 const chainWindow = 6;
 let chainCount = 0, bestChain = 0, chainExpires = 0;
@@ -842,8 +753,7 @@ function spawnFruit(starter = false, bonus = false) {
 
 function addPatrol(target) {
   const enemy = MAPS[currentMap].enemy;
-  const chomper = createChomper(enemy.model);
-  const mine = chomper.root;
+  const { root: mine, ...rig } = createPatrolModel(enemy.model);
   const anchor = target.position.clone();
   // Patrol alongside the pickup, leaving a clear approach from the opposite side.
   anchor.x += anchor.x > 0 ? -4 : 4;
@@ -864,12 +774,8 @@ function addPatrol(target) {
   mine.userData.chomp = Math.random() * Math.PI * 2;
   mine.userData.anger = 0;
   mine.userData.prev = anchor.clone();
-  mine.userData.jawTop = chomper.jawTop;
-  mine.userData.jawBottom = chomper.jawBottom;
-  mine.userData.body = chomper.body;
-  mine.userData.bodyBaseY = chomper.body.scale.y;
-  mine.userData.wings = chomper.wings;
-  mine.userData.tail = chomper.tail;
+  mine.userData.rig = rig;
+  mine.userData.wingPhase = Math.random() * Math.PI * 2;
   mine.userData.model = enemy.model;
   mine.position.copy(anchor);
   world.add(mine);
@@ -909,17 +815,31 @@ function updatePatrols(dt) {
     if (currentMap === 'garden' && touchesGardenTree(mine.position, .85)) mine.position.copy(u.prev);
     const vx = mine.position.x - u.prev.x, vz = mine.position.z - u.prev.z;
     if (vx * vx + vz * vz > 1e-5) mine.rotation.y += shortestTurn(Math.atan2(-vx, -vz) - mine.rotation.y) * Math.min(1, dt * 6);
+    const { rig, model } = u;
+    const easeMotion = reducedMotion.matches;
+    const bat = model === 'bat', bird = model === 'bird';
+    const speed = bat ? 15 + u.anger * 10 : 4.4 + u.anger * 2;
+    u.wingPhase += dt * speed;
+    const glide = bird ? .45 + .55 * u.anger : 1;
+    const beat = easeMotion ? .22 : Math.sin(u.wingPhase) * glide;
+    for (const { wing, tip, side } of rig.wings) {
+      wing.rotation.z = side * (.17 + (bat ? .87 : .58) * beat);
+      tip.rotation.z = side * (.13 + (bat ? .60 : .38) *
+        (easeMotion ? 0 : Math.sin(u.wingPhase - .75) * glide));
+      tip.rotation.y = side * (bat ? -.28 * beat : -.13 * beat);
+    }
+    if (rig.tail) rig.tail.rotation.y = easeMotion ? 0 : Math.sin(u.wingPhase) * .39;
+    const dy = mine.position.y - u.prev.y;
+    const bank = Math.sin(w * 1.6) * (bird ? .2 : .12);
+    const pitch = Math.atan2(dy, Math.hypot(vx,vz));
+    mine.rotation.x = easeMotion ? 0 : mine.rotation.x + (clamp(pitch,-.34,.34)-mine.rotation.x)*Math.min(1,dt*4);
+    mine.rotation.z = easeMotion ? 0 : bank;
     u.prev.copy(mine.position);
-    for (const g of u.wings) g.wing.rotation.z = g.side * (u.model === 'bat'
-      ? .4 + .8 * Math.abs(Math.sin(w * (12 + u.anger * 12)))
-      : .15 + .5 * Math.sin(w * 4.2 + u.seed));
-    if (u.tail) u.tail.rotation.y = Math.sin(w * 6) * .55;
-    if (u.model === 'fish') mine.rotation.z = Math.sin(w * 1.6) * .12; // swimming roll
-    u.chomp += dt * (u.model === 'bird' ? 6.5 + u.anger * 14 : 5 + u.anger * 9);
-    const bite = reducedMotion.matches ? 0.5 : 0.5 + 0.5 * Math.sin(u.chomp);
-    u.jawBottom.rotation.x = -(0.04 + (0.5 + u.anger * 0.15) * bite);
-    u.jawTop.rotation.x = u.model === 'bird' ? -0.42 * bite : 0.06 * bite; // birds peck head-first
-    u.body.scale.y = u.bodyBaseY * (1 - .1 * bite);
+    u.chomp += dt * (bird ? 6.5 + u.anger * 14 : 5 + u.anger * 9);
+    const bite = easeMotion ? .28 : .5 + .5 * Math.sin(u.chomp);
+    rig.jawBottom.rotation.x = -(.035 + (.38 + u.anger * .16) * bite);
+    rig.jawTop.rotation.x = (.10 + u.anger*.06) * bite;
+    rig.body.scale.y = 1 - .045 * bite;
     mine.scale.setScalar(Math.min(1, age / 1.5));
     if (age > 1.5 && mine.position.distanceToSquared(state.position) < 1.65 ** 2) return true;
   }
