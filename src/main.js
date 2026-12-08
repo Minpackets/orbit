@@ -257,6 +257,28 @@ const rimLights = [0, 1, 2, 3].map(i => {
 const headLight = new THREE.PointLight(0xffffff, 10, 22, 2);
 headLight.position.copy(state.position);
 scene.add(headLight);
+
+// In the cavern the snake's own mouth throws the light: a warm spotlight aimed
+// along its heading, plus two additive cones that make the beam itself visible.
+const mouthTorch = new THREE.SpotLight(0xffb066, 0, 46, 0.55, 0.55, 1.8);
+const mouthAim = new THREE.Object3D();
+mouthTorch.target = mouthAim;
+scene.add(mouthTorch, mouthAim);
+const beamGroup = new THREE.Group();
+const beamMaterials = [];
+for (const [length, spread, opacity] of [[16, 4.4, 0.05], [11, 2.2, 0.07]]) {
+  const beamGeometry = new THREE.ConeGeometry(spread, length, 20, 1, true);
+  beamGeometry.rotateX(Math.PI / 2);
+  beamGeometry.translate(0, 0, -length / 2);
+  const beamMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffbb77, transparent: true, opacity, depthWrite: false,
+    side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
+  });
+  beamGroup.add(new THREE.Mesh(beamGeometry, beamMaterial));
+  beamMaterials.push(beamMaterial);
+}
+beamGroup.visible = false;
+world.add(beamGroup);
 const ambience = createAmbience(world, MOBILE);
 const water = createWater(world, -WORLD_HALF_HEIGHT + 2.5);
 const torches = createTorches(world, scene, WORLD_RADIUS, -3, 6);
@@ -912,6 +934,12 @@ function chase(dt) {
   camera.lookAt(aim);
   headLight.position.copy(state.position).addScaledVector(state.direction, 1.6);
   headLight.position.y += 1.1;
+  mouthTorch.position.copy(state.position).addScaledVector(state.direction, 0.6);
+  mouthTorch.position.y += 0.05;
+  mouthAim.position.copy(state.position).addScaledVector(state.direction, 13);
+  mouthAim.position.y += 1.4;
+  beamGroup.position.copy(mouthTorch.position);
+  beamGroup.quaternion.setFromUnitVectors(forward, state.direction);
 }
 
 function animate(time) {
@@ -951,9 +979,17 @@ function animate(time) {
     ambience.update(dt);
     water.update(time / 1000);
     torches.animate(time / 1000);
-    headLight.intensity = MAPS[currentMap].dark
-      ? 110 * (0.88 + 0.08 * Math.sin(time * 0.011) + 0.06 * Math.sin(time * 0.037 + 2))
-      : 10;
+    if (MAPS[currentMap].dark) {
+      const flick = 0.86 + 0.09 * Math.sin(time * 0.011) + 0.06 * Math.sin(time * 0.037 + 2);
+      headLight.intensity = 95 * flick;
+      mouthTorch.intensity = 380 * flick;
+      beamMaterials[0].opacity = 0.055 * flick;
+      beamMaterials[1].opacity = 0.08 * flick;
+    } else {
+      headLight.intensity = 10;
+      mouthTorch.intensity = 0;
+    }
+    beamGroup.visible = !!MAPS[currentMap].dark;
     if (composer) composer.render();
     else renderer.render(scene,camera);
     animate.lastDraw=time;
