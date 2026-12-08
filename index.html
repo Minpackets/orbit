@@ -16,7 +16,7 @@
           <span>ORBIT<span class="brand-light">SNAKE</span></span>
         </a>
         <div class="top-center"><span class="live-dot"></span><span id="mode">SOLO RUN</span><span class="divider">/</span><span id="map-tag">NEON REEF</span></div>
-        <div class="top-actions"><button class="room-button" data-open-race>Race room</button><button id="maps-toggle" aria-controls="maps" aria-expanded="false">Maps</button>
+        <div class="top-actions"><button class="room-button" data-open-race>Multiplayer</button><button id="maps-toggle" aria-controls="maps" aria-expanded="false">Maps</button>
           <button class="icon-button" id="fullscreen-button" aria-label="Toggle fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
           <button class="icon-button" id="sound-button" data-open-audio aria-label="Audio settings" title="Audio settings"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
           <button class="icon-button" id="pause-button" aria-label="Pause game" title="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
@@ -59,15 +59,19 @@
       </dialog>
       <div id="standings" hidden aria-label="Live standings"></div>
       <div id="active-power" hidden></div>
-      <dialog id="race-dialog">
-        <div class="message-eyebrow">MULTIPLAYER</div><h2>Harvest race</h2>
-        <p>First to 100 points wins. Fly through fruit and power-ups. Hitting terrain or the boundary costs 10 points.</p>
+      <dialog id="race-dialog" aria-labelledby="room-title">
+        <div class="message-eyebrow">MULTIPLAYER</div><h2 id="room-title">Harvest Race</h2>
+        <p id="room-rules">First to 100 points wins. Fly through fruit and power-ups. Hitting terrain or the boundary costs 10 points.</p>
         <div class="power-guide"><span>⌒ &nbsp;Magnet · 10s</span><span>◆ &nbsp;Double points · 8s</span><span>» &nbsp;Speed burst · 5s</span></div><section id="race-entry">
+          <fieldset id="room-modes"><legend>Host a game</legend>
+            <label><input type="radio" name="room-mode" value="harvest" checked><span>Harvest Race</span></label>
+            <label><input type="radio" name="room-mode" value="deathsnake"><span>Deathsnake</span></label>
+          </fieldset>
           <button class="primary-button" id="create-room">Create room</button>
           <form id="join-form"><label for="room-input">Room code</label><div><input id="room-input" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="A1B2C3"><button id="join-room">Join</button></div></form>
         </section>
         <section id="race-lobby" hidden><small>ROOM CODE</small><strong id="room-code"></strong><button id="copy-invite">Copy invite</button><p id="room-members"></p><button class="primary-button" id="race-start">Start race</button></section>
-        <p id="room-info" role="status"></p><button id="back-race" hidden>Back to race</button><button id="exit-room">Return to solo</button>
+        <p id="room-info" role="status"></p><button id="back-race" hidden>Back to game</button><button id="exit-room">Return to solo</button>
       </dialog>
       <div class="bottom-bar">
         <div class="control-hint"><span class="keycap">W</span><span class="keycap">A</span><span class="keycap">S</span><span class="keycap">D</span><span class="hint-copy">to steer</span><span class="hint-separator"></span><span class="mouse-glyph">⌖</span><span class="hint-copy">move mouse to steer</span></div>

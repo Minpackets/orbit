@@ -37,3 +37,15 @@ export function touchesShoal(p, margin) {
       Math.hypot(p.x - s.x, p.z - s.z) < s.radius + margin,
   );
 }
+
+export const SEGMENT_SPACING = 0.62;
+export const MAX_LENGTH = 72;
+export const MODE_NAMES = { harvest: "Harvest Race", deathsnake: "Deathsnake" };
+export function spawnYaw(slot, mode) {
+  return -slot * Math.PI / 2 + (mode === "deathsnake" ? Math.PI / 6 : 0);
+}
+export function roundLength(mode, catches, ticks) {
+  return Math.min(MAX_LENGTH, mode === "deathsnake"
+    ? 5 + catches * 4 + Math.floor(ticks / 120)
+    : 5 + catches * 2);
+}

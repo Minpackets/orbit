@@ -42,11 +42,11 @@ export function connectPeerRoom(request, receive, disconnected) {
   peer.on("open", () => {
     if (closed || race || guest) return;
     if (hosting) {
-      race = createRace(code, request.map, broadcastTo);
+      race = createRace(code, request.map, broadcastTo, request.mode);
       race.add(local);
       timer = setInterval(() => race.tick(), 1000 / 30);
     } else {
-      guest = peer.connect(roomId(code), { reliable: true, serialization: "json" });
+      guest = peer.connect(roomId(code), { reliable: true, serialization: "json", metadata: { protocol: 2 } });
       guest.on("data", deliver);
       guest.on("close", () => fail("The host left the room. Create or join another race."));
       guest.on("error", () => fail("Lost the connection to the host."));
@@ -54,7 +54,7 @@ export function connectPeerRoom(request, receive, disconnected) {
   });
   peer.on("connection", connection => {
     connection.on("open", () => {
-      if (!race || !race.add(connection)) connection.close({ flush: true });
+      if (!race || !race.add(connection, undefined, connection.metadata?.protocol ?? 1)) connection.close({ flush: true });
     });
     connection.on("data", message => {
       if (message && typeof message === "object") race?.input(connection, message);

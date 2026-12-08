@@ -3,28 +3,34 @@ import {
   EFFECTS,
   catchRadius,
   reward,
+  roundLength,
+  spawnYaw,
   touchesShoal,
 } from "./race-rules.js";
+
+import { seedTrail, recordTrail, snakeContacts } from "./snake-contact.js";
 
 const dt = 1 / 30;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-function home(p) {
+function home(p, mode) {
   const a = (p.slot * Math.PI) / 2;
   Object.assign(p, {
     x: 17 * Math.sin(a),
     y: -2,
     z: 17 * Math.cos(a),
-    yaw: -a,
+    yaw: spawnYaw(p.slot, mode),
     pitch: 0,
     sx: 0,
     sy: 0,
   });
   p.life++;
+  seedTrail(p);
 }
 
 // Each room has one simulation, owned by the Node server or the browser hosting the race.
-export function createRace(code, map, send) {
+export function createRace(code, map, send, selectedMode) {
+  const mode = selectedMode === "deathsnake" ? "deathsnake" : "harvest";
   const room = {
     code,
     map: ["reef", "garden", "crystal"].includes(map) ? map : "reef",
@@ -41,6 +47,7 @@ export function createRace(code, map, send) {
       host: room.host,
       members: [...room.players.values()].map((p) => p.slot),
       winner: room.winner,
+      result: room.result,
     });
   }
   function snapshot(room) {
@@ -55,6 +62,7 @@ export function createRace(code, map, send) {
         life: p.life,
         score: p.score,
         catches: p.catches,
+        length: p.length,
         effect: p.effect,
         remaining: Math.ceil(p.time),
       })),
@@ -81,9 +89,11 @@ export function createRace(code, map, send) {
     room.items = [];
     room.phase = "playing";
     room.winner = null;
+    room.result = null;
+    room.elapsed = 0;
     for (const p of room.players.values()) {
-      home(p);
-      Object.assign(p, { score: 0, catches: 0, effect: null, time: 0 });
+      home(p, mode);
+      Object.assign(p, { score: 0, catches: 0, length: 5, grace: 0, effect: null, time: 0 });
       for (const [kind, d] of [
         ["magnet", 4],
         ["apple", 10],
@@ -112,8 +122,24 @@ export function createRace(code, map, send) {
     publish(room, "items", { items: room.items });
     snapshot(room);
   }
+  function finishDeathsnake(hits) {
+    room.phase = "finished";
+    room.result = {
+      out: [...hits].map(([slot, cause]) => ({ slot, cause })),
+      survivors: [...room.players.values()].map(p => p.slot).filter(slot => !hits.has(slot)),
+    };
+    snapshot(room);
+    lobby(room);
+  }
   function step(room) {
-    for (const p of room.players.values()) {
+    const players = [...room.players.values()];
+    room.elapsed++;
+    for (const p of players) {
+      p.previous.x = p.x;
+      p.previous.y = p.y;
+      p.previous.z = p.z;
+      p.grace = Math.max(0, p.grace - 1);
+      p.length = roundLength(mode, p.catches, room.elapsed);
       p.yaw += p.sx * 1.65 * dt;
       p.pitch = clamp(p.pitch - p.sy * 1.22 * dt, -1.35, 1.35);
       const travel = (6.6 + 0.12 * Math.min(p.catches, 12)) * dt * (p.effect === "sprint" ? 1.55 : 1);
@@ -122,17 +148,26 @@ export function createRace(code, map, send) {
       p.y += Math.sin(p.pitch) * travel;
       p.time = Math.max(0, p.time - dt);
       if (!p.time) p.effect = null;
-      if (
-        Math.hypot(p.x, p.z) > 36 ||
-        Math.abs(p.y) > 11.4 ||
-        touchesShoal(p, 0.4)
-      ) {
+    }
+    const hits = snakeContacts(players, mode === "deathsnake");
+    for (const p of players) {
+      if (Math.hypot(p.x, p.z) > 36 || Math.abs(p.y) > 11.4) hits.set(p.slot, "wall");
+      else if (touchesShoal(p, 0.4)) hits.set(p.slot, "shoal");
+    }
+    if (mode === "deathsnake" && hits.size) {
+      finishDeathsnake(hits);
+      return;
+    }
+    for (const p of players) {
+      if (hits.has(p.slot)) {
+        p.grace = 30;
         home(p);
         p.score = Math.max(0, p.score - 10);
         p.effect = null;
         p.time = 0;
         continue;
       }
+      recordTrail(p);
       for (const item of room.items) {
         const power = EFFECTS[item.kind];
         if (distance(p, item) > (power ? 1.35 : catchRadius(p.effect)))
@@ -145,6 +180,7 @@ export function createRace(code, map, send) {
           points = reward(10, p.effect);
           p.score += points;
           p.catches++;
+          p.length = roundLength(mode, p.catches, room.elapsed);
         }
         Object.assign(item, randomSpot(room, item));
         publish(room, "pickup", {
@@ -153,7 +189,7 @@ export function createRace(code, map, send) {
           points,
           item,
         });
-        if (p.score >= GOAL) {
+        if (mode === "harvest" && p.score >= GOAL) {
           room.phase = "finished";
           room.winner = p.slot;
           snapshot(room);
@@ -166,7 +202,11 @@ export function createRace(code, map, send) {
   let tick = 0;
   return {
     get size() { return room.players.size; },
-    add(socket, lanAddress) {
+    add(socket, lanAddress, protocol = 2) {
+      if (mode === "deathsnake" && protocol < 2) {
+        send(socket, { type: "error", message: "Reload Orbit Snake to join this Deathsnake room." });
+        return false;
+      }
       if (room.players.size >= 4 || room.phase === "playing") {
         send(socket, { type: "error", message: room.phase === "playing"
           ? "Race underway. Join after the finish." : "Room is full." });
@@ -180,6 +220,7 @@ export function createRace(code, map, send) {
         slot,
         code: room.code,
         map: room.map,
+        mode,
         lanAddress,
       });
       lobby(room);
@@ -206,9 +247,14 @@ export function createRace(code, map, send) {
       }
     },
     remove(socket) {
+      const departed = room.players.get(socket);
       if (!room.players.delete(socket) || !room.players.size) return;
       if (![...room.players.values()].some((p) => p.slot === room.host))
         room.host = room.players.values().next().value.slot;
+      if (mode === "deathsnake" && room.phase === "playing") {
+        finishDeathsnake(new Map([[departed.slot, "left"]]));
+        return;
+      }
       if (room.phase === "playing" && room.players.size < 2) {
         room.phase = "waiting";
         room.winner = null;
@@ -218,7 +264,7 @@ export function createRace(code, map, send) {
     tick() {
       if (room.phase !== "playing") return;
       step(room);
-      if (++tick % 2 === 0) snapshot(room);
+      if (++tick % 2 === 0 && room.phase === "playing") snapshot(room);
     },
   };
 }

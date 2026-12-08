@@ -1,4 +1,15 @@
-import { RACERS, GOAL } from "./race-rules.js";
+import { RACERS, GOAL, MODE_NAMES } from "./race-rules.js";
+
+const rules = {
+  harvest: "First to 100 points wins. A collision with terrain or another snake costs 10 points.",
+  deathsnake: "First crash ends the round. Grow four segments per fruit and one every four seconds. Dodge snakes, your own tail and the arena walls.",
+};
+function survivalResult(result) {
+  const names = result.survivors.map(slot => RACERS[slot].name);
+  const verdict = names.length ? names.join(" & ") + (names.length === 1 ? " wins!" : " survive!") : "Draw!";
+  const causes = { wall: "hit the boundary", shoal: "hit a shoal", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", left: "left the room" };
+  return verdict + " " + result.out.map(({ slot, cause }) => RACERS[slot].name + " " + causes[cause]).join(" · ") + ".";
+}
 
 export function setupRooms(game) {
   const raceUrl = import.meta.env.VITE_RACE_URL;
@@ -18,7 +29,16 @@ export function setupRooms(game) {
     phase,
     boardText = "";
   const scores = new Map();
-  let inviteHost;
+  let inviteHost, mode;
+  const modes = document.querySelector("#room-modes");
+  const selectedMode = () => modes.querySelector(":checked").value;
+  function displayMode(value) {
+    mode = value === "deathsnake" ? value : "harvest";
+    document.querySelector("#room-title").textContent = MODE_NAMES[mode];
+    document.querySelector("#room-rules").textContent = rules[mode];
+  }
+  modes.onchange = () => displayMode(selectedMode());
+  displayMode(selectedMode());
   function open() {
     game.pause();
     if (!dialog.open) dialog.showModal();
@@ -41,6 +61,7 @@ export function setupRooms(game) {
     lobby.hidden = true;
     info.textContent = "";
     dialog.close();
+    displayMode(selectedMode());
   }
   async function connect(type) {
     if (type === "join" && !/^[0-9a-f]{6}$/i.test(field.value.trim())) {
@@ -51,7 +72,7 @@ export function setupRooms(game) {
     const id = ++attempt;
     socket?.close();
     socket = null;
-    const request = { type, code: field.value.trim(), map: game.map() };
+    const request = { type, protocol: 2, code: field.value.trim(), map: game.map(), mode: selectedMode() };
     info.textContent = "Connecting…";
     function receive(m) {
       if (attempt !== id) return;
@@ -67,12 +88,13 @@ export function setupRooms(game) {
         joinPanel.hidden = true;
         lobby.hidden = false;
         document.querySelector("#room-code").textContent = code;
-        game.join(m.map, slot);
+        displayMode(m.mode);
+        game.join(m.map, slot, mode);
       }
       if (m.type === "lobby") {
         const before = phase;
         phase = m.phase;
-        if (phase === "finished" && before === "playing") game.finish(m.winner === slot);
+        if (phase === "finished" && before === "playing") game.finish(m.result ? m.result.survivors.includes(slot) : m.winner === slot);
         if (phase === "playing" && before !== phase) scores.clear();
         document.querySelector("#back-race").hidden = phase !== "playing";
         document.querySelector("#room-members").textContent = m.members
@@ -80,16 +102,16 @@ export function setupRooms(game) {
             (i) =>
               RACERS[i].name +
               (i === slot ? " (you)" : "") +
-              (phase === "finished" ? " " + (scores.get(i) || 0) : ""),
+              (phase === "finished" && mode === "harvest" ? " " + (scores.get(i) || 0) : ""),
           )
           .join(" · ");
         game.members(m.members);
         start.hidden = m.host !== slot || phase === "playing";
         start.disabled = m.members.length < 2;
-        start.textContent = phase === "finished" ? "Race again" : "Start race";
+        start.textContent = phase === "finished" ? "Play again" : mode === "deathsnake" ? "Start Deathsnake" : "Start race";
         info.textContent =
           phase === "finished"
-            ? RACERS[m.winner].name + " wins!"
+            ? (m.result ? survivalResult(m.result) : RACERS[m.winner].name + " wins!")
             : m.members.length < 2
               ? (peerRooms && m.host === slot ? "Share the code and keep this game open while hosting." : "Waiting for a second racer.")
               : m.host === slot
@@ -98,7 +120,7 @@ export function setupRooms(game) {
         if (phase === "playing") {
           if (before !== "playing") {
             boardText = "";
-            game.start();
+            game.start(mode);
             dialog.close();
             board.hidden = false;
           }
@@ -112,14 +134,15 @@ export function setupRooms(game) {
       if (m.type === "frame") {
         game.frame(m.players, slot);
         for (const p of m.players) scores.set(p.slot, p.score);
+        const byLength = mode === "deathsnake";
         const lines = [...m.players]
-          .sort((a, b) => b.score - a.score || a.slot - b.slot)
+          .sort((a, b) => (byLength ? b.length - a.length : b.score - a.score) || a.slot - b.slot)
           .map(
             (p) =>
               RACERS[p.slot].name +
               (p.slot === slot ? " (you)" : "") +
               "  " +
-              p.score,
+              (byLength ? p.length + " seg" : p.score),
           );
         const next = lines.join("   ·   ");
         if (next !== boardText) {
@@ -158,7 +181,7 @@ export function setupRooms(game) {
       (button.onclick = () => {
         open();
         if (phase === "playing")
-          info.textContent = "Race in progress · First to " + GOAL;
+          info.textContent = mode === "deathsnake" ? "Deathsnake in progress · First crash ends the round" : "Race in progress · First to " + GOAL;
       }),
   );
   document.querySelector("#create-room").onclick = () => connect("create");
@@ -194,6 +217,7 @@ export function setupRooms(game) {
   };
   let lastInput = -1;
   return {
+    get mode() { return mode; },
     get joined() {
       return joined;
     },

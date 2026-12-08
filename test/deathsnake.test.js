@@ -1,0 +1,105 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRace } from "../src/race-engine.js";
+import { snakeContacts, seedTrail } from "../src/snake-contact.js";
+import { roundLength, MAX_LENGTH } from "../src/race-rules.js";
+
+function snake(slot, x, y, z) {
+  const p = { slot, length: 5, x, y, z, pitch: 0, yaw: 0 };
+  seedTrail(p);
+  return p;
+}
+
+test("crossing heads collide simultaneously, independent of slot order", () => {
+  const a = snake(0, -2, 0, 0), b = snake(1, 2, 0, 0);
+  a.x = 2;
+  b.x = -2;
+  for (const order of [[a,b], [b,a]]) {
+    const hits = snakeContacts(order, true);
+    assert.equal(hits.get(0), "head-on");
+    assert.equal(hits.get(1), "head-on");
+  }
+});
+
+test("a swept hit on a long rival only eliminates the attacking head", () => {
+  const attacker = snake(0, -2, 0, 17), rival = snake(1, 0, 0, 0);
+  attacker.x = 2;
+  assert.equal(snakeContacts([attacker, rival], false).size, 0, "past the short tail");
+  rival.length = 45;
+  assert.deepEqual([...snakeContacts([attacker, rival], false)], [[0, "body"]]);
+  attacker.y = attacker.previous.y = 2;
+  assert.equal(snakeContacts([attacker, rival], false).size, 0, "safe vertical overpass");
+});
+
+test("self hits use the visible body and skip the neck", () => {
+  const p = snake(0, 0, 0, 0);
+  assert.equal(snakeContacts([p], true).size, 0);
+  p.trail = [[0,0,2],[2,0,2],[2,0,0],[0,0,0]].map(([x,y,z]) => ({ x,y,z }));
+  assert.equal(snakeContacts([p], true).size, 0);
+  p.length = 20;
+  assert.equal(snakeContacts([p], true).get(0), "self");
+  assert.equal(snakeContacts([p], false).size, 0);
+});
+
+function startRoom(t, mode, count) {
+  let seed = 281;
+  t.mock.method(Math, "random", () => ((seed = (Math.imul(1664525,seed)+1013904223) >>> 0) / 4294967296));
+  const messages = [];
+  const room = createRace("ABCDEF", "reef", (client, msg) => {
+    if (client === 0) messages.push(msg);
+  }, mode);
+  for (let i = 0; i < count; i++) room.add(i);
+  room.input(0, { type: "start" });
+  return { room, messages, last: type => messages.findLast(m => m.type === type) };
+}
+
+test("first death ends a four-player round, shared result and clean rematch", t => {
+  const { room, last } = startRoom(t, "deathsnake", 4);
+  for (let i = 0; i < 120; i++) room.tick();
+  assert.equal(last("lobby").phase, "playing");
+  assert.ok(last("frame").players.every(p => p.length >= 10));
+  room.input(0, { type: "steer", x: 0, y: -1 });
+  for (let i = 0; i < 180; i++) room.tick();
+  assert.deepEqual(last("lobby").result, { out: [{ slot: 0, cause: "wall" }], survivors: [1,2,3] });
+  room.input(0, { type: "start" });
+  assert.equal(last("lobby").phase, "playing");
+  assert.equal(last("lobby").result, null);
+  assert.ok(last("frame").players.every(p => p.length === 5 && p.score === 0));
+  room.remove(2);
+  assert.deepEqual(last("lobby").result, { out: [{ slot: 2, cause: "left" }], survivors: [0,1,3] });
+});
+
+test("Harvest keeps its respawn and score rules after player contact", t => {
+  const { room, last, messages } = startRoom(t, undefined, 2);
+  for (let i = 0; i < 85; i++) room.tick();
+  assert.equal(last("joined").mode, "harvest");
+  assert.ok(messages.some(m => m.type === "pickup" && m.points === 10));
+  assert.ok(last("frame").players.every(p => p.life === 2 && p.score === 0));
+  assert.equal(last("lobby").phase, "playing");
+  assert.equal(roundLength("deathsnake", 10, 120), 46);
+  assert.equal(roundLength("deathsnake", 100, 12000), MAX_LENGTH);
+});
+
+test("simultaneous fatal boundary contact is a draw", t => {
+  const { room, last } = startRoom(t, "deathsnake", 2);
+  for (const slot of [0,1]) room.input(slot, { type: "steer", x: 0, y: -1 });
+  for (let i = 0; i < 180; i++) room.tick();
+  assert.deepEqual(last("lobby").result, {
+    out: [{ slot: 0, cause: "wall" }, { slot: 1, cause: "wall" }],
+    survivors: [],
+  });
+});
+
+for (const [name, turn, out, survivors] of [
+  ["striking the rival's body", -7/8, [{ slot: 0, cause: "body" }], [1]],
+  ["two heads crossing", -1, [{ slot: 0, cause: "head-on" }, { slot: 1, cause: "head-on" }], []],
+]) {
+  test("Deathsnake ends on " + name, t => {
+    const { room, last } = startRoom(t, "deathsnake", 2);
+    for (let i = 0; i < 30; i++) room.tick();
+    room.input(0, { type: "steer", x: turn, y: 0 });
+    room.input(1, { type: "steer", x: -5/8, y: 0 });
+    for (let i = 0; i < 330; i++) room.tick();
+    assert.deepEqual(last("lobby").result, { out, survivors });
+  });
+}

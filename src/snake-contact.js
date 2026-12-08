@@ -1,0 +1,92 @@
+import { MAX_LENGTH, SEGMENT_SPACING } from "./race-rules.js";
+
+const headRadius = 0.48;
+const sampleDistance = 0.32;
+const maxSamples = Math.ceil((MAX_LENGTH * SEGMENT_SPACING + 1) / sampleDistance) + 2;
+const clampUnit = t => Math.min(1, Math.max(0, t));
+const point = p => ({ x: p.x, y: p.y, z: p.z });
+
+// Trails are newest first. Keep enough history for growth, but only the visible
+// arc of the current snake can collide. No trail data goes over the network.
+export function seedTrail(p) {
+  const dx = Math.sin(p.yaw) * Math.cos(p.pitch);
+  const dy = Math.sin(p.pitch);
+  const dz = -Math.cos(p.yaw) * Math.cos(p.pitch);
+  p.previous = point(p);
+  p.trail = Array.from({ length: maxSamples }, (_, i) => ({
+    x: p.x - i * sampleDistance * dx,
+    y: p.y - i * sampleDistance * dy,
+    z: p.z - i * sampleDistance * dz,
+  }));
+}
+
+export function recordTrail(p) {
+  const last = p.trail[0];
+  if (Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z) >= sampleDistance) {
+    p.trail.unshift(point(p));
+    if (p.trail.length > maxSamples) p.trail.pop();
+  }
+}
+
+// Closest approach of two line segments. Limits on the second segment trim
+// the neck and tail at their exact arc distances.
+function segmentsTouch(a, b, c, d, lo, hi, radius) {
+  const ux = b.x-a.x, uy = b.y-a.y, uz = b.z-a.z;
+  const vx = d.x-c.x, vy = d.y-c.y, vz = d.z-c.z;
+  const wx = a.x-c.x, wy = a.y-c.y, wz = a.z-c.z;
+  const uu = ux*ux+uy*uy+uz*uz, vv = vx*vx+vy*vy+vz*vz;
+  const uv = ux*vx+uy*vy+uz*vz, uw = ux*wx+uy*wy+uz*wz, vw = vx*wx+vy*wy+vz*wz;
+  const det = uu*vv-uv*uv;
+  let s = det > 1e-10 ? clampUnit((uv*vw-vv*uw)/det) : 0;
+  const t = vv ? Math.max(lo, Math.min(hi, (uv*s+vw)/vv)) : 0;
+  s = uu ? clampUnit((uv*t-uw)/uu) : 0;
+  return (wx+s*ux-t*vx)**2 + (wy+s*uy-t*vy)**2 + (wz+s*uz-t*vz)**2 <= radius*radius;
+}
+
+function headsTouch(a, b) {
+  // Relative motion puts both heads at the same instant, including a crossing
+  // between two simulation ticks.
+  const x = a.previous.x-b.previous.x, y = a.previous.y-b.previous.y, z = a.previous.z-b.previous.z;
+  const dx = a.x-b.x-x, dy = a.y-b.y-y, dz = a.z-b.z-z;
+  const lengthSq = dx*dx+dy*dy+dz*dz;
+  const t = lengthSq ? clampUnit(-(x*dx+y*dy+z*dz)/lengthSq) : 0;
+  return (x+t*dx)**2 + (y+t*dy)**2 + (z+t*dz)**2 <= (2*headRadius)**2;
+}
+
+function hitsBody(head, body) {
+  const end = 0.64 + (body.length-1)*SEGMENT_SPACING;
+  const start = head === body ? 2 : 0.64;
+  let arc = 0, from = body;
+  for (const to of body.trail) {
+    const span = Math.hypot(to.x-from.x, to.y-from.y, to.z-from.z);
+    const next = arc + span;
+    if (span && next >= start) {
+      const lo = Math.max(0, (start-arc)/span);
+      const hi = Math.min(1, (end-arc)/span);
+      const u = clampUnit((Math.max(start, arc)-0.64)/(end-0.64));
+      const radius = headRadius + 0.045 + (0.43-0.04*u)*(1-u)**0.58;
+      if (segmentsTouch(head.previous, head, from, to, lo, hi, radius)) return true;
+    }
+    if (next >= end) break;
+    arc = next;
+    from = to;
+  }
+  return false;
+}
+
+export function snakeContacts(players, selfCollision) {
+  const hits = new Map();
+  for (const p of players) {
+    if (p.grace > 0) continue;
+    for (const other of players) {
+      if (other.grace > 0) continue;
+      if (p !== other && headsTouch(p, other)) {
+        hits.set(p.slot, "head-on");
+        break;
+      }
+      if ((selfCollision || p !== other) && hitsBody(p, other))
+        hits.set(p.slot, p === other ? "self" : "body");
+    }
+  }
+  return hits;
+}

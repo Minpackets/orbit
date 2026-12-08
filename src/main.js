@@ -7,7 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createProduce, stages, stageIndex } from './harvest.js';
 import { setupRooms } from './rooms.js';
 import { boostModels } from './boosts.js';
-import { EFFECTS, RACERS, SHOALS, catchRadius, reward } from './race-rules.js';
+import { EFFECTS, RACERS, SHOALS, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, spawnYaw, catchRadius, reward } from './race-rules.js';
 import { createSound } from './sound.js';
 import { createPickupEffects } from './pickup-effects.js';
 import { createAmbience, createTorches, createBubbleVents, createBreath } from './particles.js';
@@ -27,9 +27,7 @@ const MAPS = {
 };
 const WORLD_RADIUS = RADIUS;
 const WORLD_HALF_HEIGHT = HEIGHT;
-const SEGMENT_SPACING = 0.62;
 const START_LENGTH = 5;
-const MAX_LENGTH = 72;
 const GROWTH_PER_FRUIT = 4;
 const MOBILE = matchMedia('(max-width: 760px), (pointer: coarse)').matches;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -523,7 +521,8 @@ function buildMap(key) {
     const gateSize = 3.2;
     const gates=RACERS.map((r,i)=>{
       const a=i*Math.PI/2;
-      return { position:new THREE.Vector3(11*Math.sin(a),-2,11*Math.cos(a)),rotation:a,
+      const yaw=spawnYaw(i,race.mode);
+      return { position:new THREE.Vector3(17*Math.sin(a)+6*Math.sin(yaw),-2,17*Math.cos(a)-6*Math.cos(yaw)),rotation:-yaw,
         scale:gateSize,color:new THREE.Color(r.color) };
     });
     addInstances(new THREE.TorusGeometry(1,.018,5,64),new THREE.MeshBasicMaterial(),gates,entry=>entry);
@@ -1374,9 +1373,6 @@ function drawRace(dt) {
   for(const peer of peers.values()) {
     const {snake,head,root,geometry}=peer;
     snake.position.lerp(peer.target,alpha);snake.direction.lerp(peer.facing,alpha).normalize();
-    if(snake.trail[0].distanceToSquared(snake.position)>.09){
-      snake.trail.unshift(snake.trail.pop().copy(snake.position));
-    }
     root.position.copy(snake.position);
     head.quaternion.setFromUnitVectors(forward,snake.direction);
     updateSnakeBody(snake,geometry);
@@ -1387,16 +1383,16 @@ function drawRace(dt) {
 race=setupRooms({
   pause(){keyboard.clear();releaseJoy();if(!race?.joined && !paused && !gameOver)setPaused(true);},
   map:()=>currentMap,
-  join(map,slot){
+  join(map,slot,mode){
     mySlot=slot; gameOver=false;paused=true;
     localCollar=racerCollar(slot);localCollar.name='local-collar';headRoot.add(localCollar);
     bodyMaterial.color.setHex(RACERS[slot].color);
     document.body.classList.add('racing');document.querySelector('#message').classList.remove('show');
-    document.querySelector('#mode').textContent='HARVEST RACE';document.querySelector('#status-text').textContent=RACERS[slot].name;
+    document.querySelector('#mode').textContent=MODE_NAMES[mode].toUpperCase();document.querySelector('#status-text').textContent=RACERS[slot].name;
     buildMap(map);
   },
   finish(won){sound.cue(won?'win':'finish');},
-  start(){sound.cue('start');clearRace();setScore(0);runTime=0;effectHud(null,0);showToast('First to 100 · '+RACERS[mySlot].name);},
+  start(mode){sound.cue('start');clearRace();setScore(0);runTime=0;effectHud(null,0);showToast((mode==='deathsnake'?'Survive the first crash':'First to 100')+' · '+RACERS[mySlot].name);},
   members(slots){for(const [slot,peer] of peers)if(!slots.includes(slot)){removePeer(peer);peers.delete(slot);}},
   items(items){items.forEach(raceItem);},
   pickup(msg,slot){
@@ -1409,6 +1405,8 @@ race=setupRooms({
     for(const p of players){
       if(!peers.has(p.slot))peers.set(p.slot,makePeer(p.slot));
       const peer=peers.get(p.slot),snake=peer.snake;
+      if (peer.life === p.life && snake.trail[0].distanceToSquared(peer.target) >= .32**2)
+        snake.trail.unshift(snake.trail.pop().copy(peer.target));
       peer.target.set(p.x,p.y,p.z);
       peer.facing.set(Math.sin(p.yaw)*Math.cos(p.pitch),Math.sin(p.pitch),-Math.cos(p.yaw)*Math.cos(p.pitch));
       if(peer.life!==p.life){
@@ -1421,7 +1419,7 @@ race=setupRooms({
         snake.trail=Array.from({length:164},(_,i)=>peer.target.clone().addScaledVector(peer.facing,-i*.32));
         if(p.slot===slot)camera.position.copy(peer.target).addScaledVector(peer.facing,-7.5).y+=2.9;
       }
-      snake.length=Math.min(MAX_LENGTH,5+p.catches*2);
+      snake.length=p.length ?? Math.min(MAX_LENGTH,5+p.catches*2);
       if(p.slot===slot){
         if(score!==p.score)setScore(p.score);
         const length=String(snake.length).padStart(2,'0');

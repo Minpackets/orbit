@@ -35,9 +35,13 @@ npm run build      # static build in dist/
 ## Play with friends
 
 1. Open [Orbit Snake](https://dcbz.github.io/orbit/) and tap **Multiplayer** on the start screen.
-2. Tap **Create room**, then **Copy invite** and send the link to a friend.
+2. Choose **Harvest Race** or **Deathsnake** and tap **Create room**, then **Copy invite** and send the link to a friend.
 3. Your friend opens the link and taps **Join**. They can also enter the six-character room code in Multiplayer.
-4. When both names appear, the host taps **Start race**. Up to four players can race.
+4. When both names appear, the host starts the round. Rooms hold two to four players.
+
+**Deathsnake** ends at the first crash. Each snake grows four segments per fruit and one every four seconds, up to 72. Hitting a rival, your own body, terrain or the boundary is fatal. Head-on contact eliminates both players. Everyone still alive shares the win, and simultaneous elimination is a draw.
+
+**Harvest Race** ends at 100 points. Collisions cost 10 points and send you back to your starting lane.
 
 Keep the host’s tab open and in the foreground during the race. On GitHub Pages the host’s browser runs the room. PeerJS Cloud connects the browsers over WebRTC.
 

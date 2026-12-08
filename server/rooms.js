@@ -68,7 +68,7 @@ export function attachRooms(server) {
           do {
             code = randomBytes(3).toString("hex").toUpperCase();
           } while (rooms.has(code));
-          room = createRace(code, msg.map, send);
+          room = createRace(code, msg.map, send, msg.mode);
           rooms.set(code, room);
           socket.roomCode = code;
         } else if (msg.type === "join") {
@@ -77,7 +77,7 @@ export function attachRooms(server) {
         }
         if (!room) {
           send(socket, { type: "error", message: "Room unavailable. Check the code." });
-        } else if (room.add(socket, lanAddress)) {
+        } else if (room.add(socket, lanAddress, msg.protocol ?? 1)) {
           socket.room = room;
         }
         return;

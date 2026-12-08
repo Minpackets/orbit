@@ -45,3 +45,11 @@ body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}dialog
 @media (pointer:coarse) and (max-width:400px) {
   .brand > span:last-child { display:none }
 }
+
+#room-modes { display:flex; gap:6px; padding:0; border:0; margin:0 0 12px }
+#room-modes legend { padding:0; margin-bottom:6px; color:#bfd5c9; font-size:13px }
+#room-modes label { flex:1; position:relative; cursor:pointer }
+#room-modes input { position:absolute; opacity:0 }
+#room-modes span { display:grid; place-items:center; min-height:44px; border:1px solid #507064; border-radius:8px; color:#c3d4cc }
+#room-modes input:checked + span { color:#081d15; background:#a8f0d1; font-weight:700 }
+#room-modes input:focus-visible + span { outline:2px solid white; outline-offset:2px }
