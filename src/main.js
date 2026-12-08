@@ -1214,7 +1214,7 @@ function animate(time) {
 }
 
 function setMouseSteering(event) {
-  if (paused || gameOver) return; // the now click-through pause/start backdrop must not aim the snake
+  if ((paused || gameOver) && !race?.joined) return; // the click-through pause/start backdrop must not aim the snake
   const rect = canvas.getBoundingClientRect();
   mouse.x = (event.clientX - rect.left) / rect.width * 2 - 1;
   mouse.y = (event.clientY - rect.top) / rect.height * 2 - 1;
@@ -1385,7 +1385,8 @@ race=setupRooms({
   map:()=>currentMap,
   input:()=>mixer.open?[0,0]:axes(), // live axis read for timer-driven steer packets
   join(map,slot,mode){
-    mySlot=slot; gameOver=false;paused=true;
+    mySlot=slot; gameOver=false;paused=false; // race motion gates on race.joined; a stale 'paused' here would deafen mouse/joystick steering for the whole race
+    document.querySelector('.status-pill').classList.remove('paused');
     localCollar=racerCollar(slot);localCollar.name='local-collar';headRoot.add(localCollar);
     bodyMaterial.color.setHex(RACERS[slot].color);
     document.body.classList.add('racing');document.querySelector('#message').classList.remove('show');
