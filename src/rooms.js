@@ -153,7 +153,7 @@ export function setupRooms(game) {
           }
         } else {
           board.hidden = phase !== "finished";
-          dialog.showModal();
+          if (!dialog.open) dialog.showModal(); // re-showing an open modal throws
         }
       }
       if (m.type === "items") game.items(m.items);
@@ -244,7 +244,21 @@ export function setupRooms(game) {
         "Share room code " + code + " with a friend on this server.";
     }
   };
-  let lastInput = -1;
+  let lastInput = -1, latest = [0, 0], sendTimer = 0;
+  function pumpInput(time) {
+    if (phase !== "playing" || !socket) {
+      clearInterval(sendTimer);
+      sendTimer = 0;
+      return;
+    }
+    if (time - lastInput < 50) return;
+    lastInput = time;
+    socket.send({
+      type: "steer",
+      x: dialog.open ? 0 : latest[0],
+      y: dialog.open ? 0 : latest[1],
+    });
+  }
   return {
     get mode() { return mode; },
     get joined() {
@@ -254,13 +268,13 @@ export function setupRooms(game) {
       return phase === "playing";
     },
     tick(time, x, y) {
-      if (phase !== "playing" || time - lastInput < 50 || !socket) return;
-      lastInput = time;
-      socket.send({
-        type: "steer",
-        x: dialog.open ? 0 : x,
-        y: dialog.open ? 0 : y,
-      });
+      latest[0] = x;
+      latest[1] = y;
+      // rAF starves in a background tab, which used to freeze a player's
+      // input on the way out of the browser. A timer keeps the packets
+      // flowing (even throttled) so the sim always sees their steering.
+      if (!sendTimer) sendTimer = setInterval(() => pumpInput(performance.now()), 40);
+      pumpInput(time);
     },
   };
 }

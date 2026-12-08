@@ -203,7 +203,26 @@ export function createRace(code, map, send, selectedMode) {
   function confirmSeat(socket, slot, lanAddress) {
     send(socket, { type: "joined", slot, code: room.code, map: room.map, mode, lanAddress });
   }
-  let tick = 0;
+  // Time as 30 Hz steps come due on the wall clock, never as fast as whatever
+  // called us: a host tab backgrounded to a 1 Hz timer still simulates every
+  // step when guest steer packets pump the loop, and long stalls resume in
+  // bounded catch-up bursts. Every pump with anything due publishes one frame,
+  // so guests render at the true rate even between the host's starved timers.
+  let lastRun = 0;
+  function pump() {
+    if (room.phase !== "playing") return;
+    const now = (typeof performance === "undefined" ? Date : performance).now();
+    if (!lastRun || now - lastRun > 250) lastRun = now - 33; // wake-up, not warp
+    const due = ((now - lastRun) * 30) / 1000;
+    if (due < 0.5) return;
+    const steps = Math.min(5, Math.round(due));
+    lastRun += (steps * 1000) / 30;
+    for (let i = 0; i < steps; i++) {
+      step(room);
+      if (room.phase !== "playing") return;
+    }
+    snapshot(room);
+  }
   return {
     get size() { return room.players.size; },
     add(socket, lanAddress, protocol = 2, playerId) {
@@ -256,6 +275,10 @@ export function createRace(code, map, send, selectedMode) {
       ) {
         p.sx = clamp(msg.x, -1, 1);
         p.sy = clamp(msg.y, -1, 1);
+        // Network events fire even in a background tab whose 30 Hz timer has
+        // been throttled to 1 Hz — let each incoming steer pump the sim so a
+        // host that loses focus still plays at (nearly) full speed.
+        pump();
       }
     },
     remove(socket) {
@@ -274,9 +297,7 @@ export function createRace(code, map, send, selectedMode) {
       lobby(room);
     },
     tick() {
-      if (room.phase !== "playing") return;
-      step(room);
-      if (++tick % 2 === 0 && room.phase === "playing") snapshot(room);
+      pump();
     },
   };
 }
