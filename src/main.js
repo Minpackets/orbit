@@ -399,7 +399,7 @@ function buildMap(key) {
     const radius = rand(minR, maxR);
     return new THREE.Vector3(Math.cos(angle) * radius, -WORLD_HALF_HEIGHT, Math.sin(angle) * radius);
   };
-  const obstacleCount = race?.joined ? 0 : 20;
+  const obstacleCount = race?.joined ? 0 : 12;
   const placements = [];
   for (let i = 0; i < obstacleCount; i++) {
     let p = randPosition(10, WORLD_RADIUS - 8);
@@ -442,6 +442,50 @@ function buildMap(key) {
   addInstances(new THREE.IcosahedronGeometry(1,1), new THREE.MeshStandardMaterial({
     map: surface(key, 1, 1), roughness:.9, flatShading:true
   }), rim, entry => entry);
+
+  // Lane architecture: two arc rings with open gaps plus a few radial fins,
+  // so runs thread through rooms and corridors instead of one empty bowl.
+  // Skipped in races, which the server simulates without these walls.
+  if (!race?.joined) {
+    const wallEntries = [];
+    const addWall = (a, radius, length, thick, high, radial) => {
+      const dir = radial
+        ? new THREE.Vector3(Math.cos(a), 0, Math.sin(a))
+        : new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
+      const center = new THREE.Vector3(Math.cos(a) * radius, -WORLD_HALF_HEIGHT + high / 2, Math.sin(a) * radius);
+      // Solid as a chain of overlapping cylinders along the run.
+      const steps = Math.max(1, Math.round(length / 2));
+      for (let s = 0; s <= steps; s++) obstacleMeshes.push({
+        center: center.clone().addScaledVector(dir, (s / steps - .5) * length),
+        radius: thick * .5, verticalRadius: high / 2,
+      });
+      wallEntries.push({
+        position: center, rotation: radial ? -a : a - Math.PI / 2,
+        scale: new THREE.Vector3(length, high, thick),
+        color: new THREE.Color().setScalar(.72 + .26 * Math.abs(Math.sin(a * 3.1 + radius))),
+      });
+    };
+    for (const [ringR, segs, lo, hi] of [[13.5, 5, 7.5, 10.5], [21, 6, 10, 13.5]]) {
+      const phase = Math.random() * Math.PI * 2;
+      for (let i = 0; i < segs; i++) addWall(
+        phase + (i + rand(-.05, .05)) * Math.PI * 2 / segs,
+        ringR + rand(-1, 1),
+        2 * ringR * Math.sin(rand(.44, .58) * Math.PI / segs),
+        rand(1.7, 2.4), rand(lo, hi), false);
+    }
+    for (let i = 0; i < 3; i++) addWall(
+      Math.random() * Math.PI * 2, rand(15.5, 18.5),
+      rand(4.5, 7), rand(1.8, 2.3), rand(11, 14), true);
+    addInstances(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({
+      map: surface(key, 4, 3), roughness: .75,
+      // Faint self-light so wall faces read even when angled away from the key.
+      emissive: new THREE.Color(data.floorTint).multiplyScalar(data.dark ? .26 : .14),
+    }), wallEntries, entry => entry);
+    // Glowing coping: lanes read from a distance and light up in the dark map.
+    // Clone the shared glow material because per-map instances dispose theirs.
+    addInstances(new THREE.BoxGeometry(1, .22, 1), glowMaterial.clone(), wallEntries,
+      w => ({ position: w.position.clone().setY(w.position.y + w.scale.y / 2 + .12), rotation: w.rotation, scale: new THREE.Vector3(w.scale.x, 1, w.scale.z * .5) }));
+  }
 
   if (race?.joined) {
     const coral = key === 'reef';
@@ -934,6 +978,17 @@ function chase(dt) {
   desiredCamera.y = clamp(desiredCamera.y,-WORLD_HALF_HEIGHT+.4,WORLD_HALF_HEIGHT-.4);
   const radial = Math.hypot(desiredCamera.x,desiredCamera.z);
   if (radial > WORLD_RADIUS-1) { desiredCamera.x *= (WORLD_RADIUS-1)/radial; desiredCamera.z *= (WORLD_RADIUS-1)/radial; }
+  // The follow camera never tunnels through arena geometry.
+  for (const o of obstacleMeshes) {
+    const dx = desiredCamera.x - o.center.x, dz = desiredCamera.z - o.center.z;
+    const dd = dx * dx + dz * dz;
+    const clear = o.radius + 2.4;
+    if (dd < clear * clear && Math.abs(desiredCamera.y - o.center.y) < o.verticalRadius + 4) {
+      const d = Math.sqrt(dd) || 0.001;
+      desiredCamera.x += dx / d * (clear - d);
+      desiredCamera.z += dz / d * (clear - d);
+    }
+  }
   camera.position.lerp(desiredCamera, 1 - Math.exp(-dt * 3.2));
   aim.copy(state.position).addScaledVector(state.direction, 5.5);
   aim.y += .45;

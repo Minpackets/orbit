@@ -4,7 +4,9 @@ A 3D snake game for the browser, built with [three.js](https://threejs.org/) and
 
 **▶ [Play it on GitHub Pages](https://dcbz.github.io/orbit/)**
 
-Steer the snake, eat, grow, and chain boosts across shifting arenas.
+Steer the snake, eat, grow, and thread the lanes. Every run regenerates the
+arena layout: two rings of lane walls with open gaps, radial fins between them,
+and a central plaza to maneuver out of.
 
 Three rooms to play in: the **Neon Reef** with rising bubbles and a rippling
 tide sheet, the **Crystal Cavern** — pitch dark, lit only by flickering torches
