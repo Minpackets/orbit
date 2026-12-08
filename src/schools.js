@@ -1,8 +1,8 @@
 // Ambient swarm life. Purely decorative: never in obstacleMeshes, so nothing
 // here bites. Reefs hold schooling minnows; the cavern holds glow-bugs that
-// hover, pulse and scatter from the snake's passage; the garden is sky, so
-// both stay quiet there.
+// hover, pulse and scatter. Butterflies circle the garden trees.
 import * as THREE from 'three';
+import { createButterflies } from './butterflies.js';
 import { floorY, roofY, HEIGHT } from './habitat.js';
 
 const TAU = Math.PI * 2;
@@ -55,7 +55,8 @@ export function createSchools(mobile) {
     mesh.visible = false;
   }
   const object = new THREE.Group();
-  object.add(fishMesh, bugMesh);
+  const butterflies = createButterflies(mobile);
+  object.add(fishMesh, bugMesh, butterflies.mesh);
 
   const dummy = new THREE.Object3D();
   dummy.rotation.order = 'YXZ';
@@ -155,13 +156,16 @@ export function createSchools(mobile) {
 
   return {
     object,
-    setMap(key) {
+    setMap(key, trees, obstacles) {
+      butterflies.mesh.visible = key === 'garden';
+      if (butterflies.mesh.visible) butterflies.reset(trees, obstacles);
       mapKey = key;
       kind = BIOMES[key] ? BIOMES[key].kind : null;
       fishMesh.visible = bugMesh.visible = false;
       if (kind) layout(key);
     },
     update(dt, snakePosition) {
+      if (butterflies.mesh.visible) { butterflies.update(Math.min(dt, .1), snakePosition); return; }
       if (!kind) return;
       clock += Math.min(dt, 0.1);
       const t = clock;

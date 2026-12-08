@@ -11,9 +11,9 @@ and a central plaza to maneuver out of.
 Three rooms to play in, each with its own hazards: **Neon Reef** with rising
 bubbles, a rippling tide sheet and snapfish; the **Crystal Cavern** — pitch
 dark, lit by torches, with bats that flutter and swoop; and the **Cloud
-Garden**, where angry birds glide on high arcs.
+Garden**, where butterflies circle the trees and birds patrol overhead.
 
-In solo play, catch another fruit within six seconds to extend your chain. Consecutive catches earn an extra 5, 10, then 15 points. The gold arc around the next fruit shows how much time you have left.
+In solo play, catch another fruit within six seconds to extend your chain. Consecutive catches earn an extra 5, 10, then 15 points. The gold arc around the next fruit shows how much time you have left. Advancing a stage brings a golden starfruit into play. Follow its bearing and collect it for 25 extra points. Double also multiplies the bonus.
 
 ## Controls
 

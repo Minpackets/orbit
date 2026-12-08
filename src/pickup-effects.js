@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 const palettes = {
+  starfruit: [0xffb51c, 0xffed92],
   apple: [0xff4c46, 0xffcab0],
   pear: [0xb4e34c, 0xffef98],
   mandarin: [0xff972d, 0xffdf74],
@@ -125,7 +126,7 @@ export function createHarvestMarker(world) {
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { remaining: { value: 0 } },
+    uniforms: { remaining: { value: 0 }, bonus: { value: 0 } },
     vertexShader: `
       varying vec2 pos;
       void main() {
@@ -135,13 +136,13 @@ export function createHarvestMarker(world) {
         gl_Position = projectionMatrix * eye;
       }`,
     fragmentShader: `
-      uniform float remaining;
+      uniform float remaining, bonus;
       varying vec2 pos;
       void main() {
         float r = length(pos);
         float angle = fract(atan(pos.x, pos.y) / 6.2831853 + 1.);
         float aa = clamp(fwidth(r), .012, .06);
-        float brackets = 1. - smoothstep(.105, .15, abs(fract(angle * 4. + .5) - .5));
+        float brackets = 1. - smoothstep(.105, .15, abs(fract(angle * (4. + bonus) + .5) - .5));
         float track = (1. - smoothstep(.016, .016 + aa, abs(r - .74))) * brackets;
         float arc = (1. - smoothstep(.022, .022 + aa, abs(r - .88)))
                   * (1. - smoothstep(remaining - .006, remaining, angle)) * step(.002, remaining);
@@ -149,7 +150,7 @@ export function createHarvestMarker(world) {
         float ink = max(track * .78, arc);
         float alpha = max(ink, shadow);
         if (alpha < .01) discard;
-        vec3 color = mix(vec3(.86, .91, .79), vec3(1., .65, .15), arc);
+        vec3 color = mix(mix(vec3(.86, .91, .79), vec3(1., .74, .19), bonus), vec3(1., .65, .15), arc);
         gl_FragColor = vec4(mix(vec3(.05, .12, .13), color, ink / alpha), alpha);
         #include <colorspace_fragment>
       }`,
@@ -163,6 +164,7 @@ export function createHarvestMarker(world) {
     if (mesh.visible) {
       mesh.position.copy(fruit.position);
       material.uniforms.remaining.value = remaining;
+      material.uniforms.bonus.value = fruit.userData.bonus ? 1 : 0;
     }
   };
 }

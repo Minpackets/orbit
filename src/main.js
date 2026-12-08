@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { createProduce, stages, stageIndex } from './harvest.js';
+import { createHarvestModels, stages, stageIndex } from './harvest.js';
 import { buildSnakeHead } from './snake-head.js';
 import { setupRooms } from './rooms.js';
 import { boostModels } from './boosts.js';
@@ -315,7 +315,6 @@ function buildMap(key) {
   scene.fog.density = race?.joined ? .021 : data.dark ? .036 : key === 'reef' ? .021 : .012;
   torches.setActive(!!data.dark);
   ambience.setMap(key);
-  schools.setMap(key);
 
   breath.setActive(key === 'reef');
   if (waterPass) waterPass.setActive(key === 'reef');
@@ -578,6 +577,7 @@ function buildMap(key) {
   }
   const firstDecoration=mapVisuals.length;
   scatterHabitat(key,beds,addInstances,habitat.clock);
+  schools.setMap(key, placements, obstacleMeshes);
   for(const mesh of mapVisuals.slice(firstDecoration))mesh.userData.softFoliage=true;
   if (!race?.joined) {
     for (let i = 0; i < 3; i++) spawnFruit(i === 0);
@@ -588,7 +588,7 @@ function buildMap(key) {
   showToast(data.title.toUpperCase());
 }
 
-const produce = createProduce();
+const { produce, starfruit } = createHarvestModels();
 let produceIndex = 0;
 const hazards = [];
 const boosts = boostModels();
@@ -740,8 +740,9 @@ function clearForFruit(p) {
     && hazards.every(h => h.userData.anchor.distanceToSquared(p) > 30);
 }
 
-function spawnFruit(starter = false) {
-  const fruit = produce[produceIndex++ % produce.length].clone();
+function spawnFruit(starter = false, bonus = false) {
+  const template = bonus ? starfruit : produce[produceIndex++ % produce.length];
+  const fruit = template.clone();
   const p = new THREE.Vector3();
   let openingDistance = 0;
   if (starter) {
@@ -1019,10 +1020,11 @@ function updateBearing(dt) {
   if (!fruitMeshes.length) return;
   let nearest = fruitMeshes[0];
   for (const fruit of fruitMeshes) {
+    if (fruit.userData.bonus) { nearest = fruit; break; }
     if (fruit.position.distanceToSquared(state.position) < nearest.position.distanceToSquared(state.position)) nearest = fruit;
   }
   markedFruit = nearest;
-  if (soloBoost && soloBoost.position.distanceToSquared(state.position) < nearest.position.distanceToSquared(state.position)) nearest=soloBoost;
+  if (!nearest.userData.bonus && soloBoost && soloBoost.position.distanceToSquared(state.position) < nearest.position.distanceToSquared(state.position)) nearest=soloBoost;
   camera.updateMatrixWorld();
   projected.copy(nearest.position).applyMatrix4(camera.matrixWorldInverse);
   const facingAway = projected.z >= 0;
@@ -1085,18 +1087,19 @@ function updateSnake(dt, elapsed) {
       chainExpires = runTime + chainWindow;
       bestChain = Math.max(bestChain, chainCount);
       const chainStep = Math.min(chainCount - 1, 3);
-      const points = reward(stages[previousStage].points + 5 * chainStep, soloEffect);
+      const points = reward(stages[previousStage].points + 5 * chainStep + (u.bonus || 0), soloEffect);
       setScore(score + points);
       fruitEaten++;
       const index = stageIndex(fruitEaten);
       refreshStage();
       document.querySelector('#length').textContent = String(state.length).padStart(2, '0');
-      spawnFruit();
+      spawnFruit(false, index > previousStage && !fruitMeshes.some(item => item.userData.bonus));
       if (hazards.length < stages[index].hazards) addPatrol(fruitMeshes.at(-1));
       bearingTime = 1;
       harvestFeedback(fruit.position,fruit.userData.name.toLowerCase(),state,true,chainStep);
       if(index>previousStage)sound.cue('stage');
-      if (index > previousStage) showToast('Stage ' + (index+1) + ' · The ' + MAPS[currentMap].enemy.name + ' are awake');
+      if (index > previousStage) showToast('Stage ' + (index+1) + ' · Starfruit +' + starfruit.userData.bonus + ' bonus');
+      else if (u.bonus) showToast('Golden starfruit  +' + points);
       else if (chainCount > 1) showToast(chainCount + '-fruit chain  +' + points);
       else showToast(fruit.userData.name + '  +' + points + ' · Link another in ' + chainWindow + 's');
       break;

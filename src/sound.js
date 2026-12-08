@@ -242,6 +242,7 @@ export function createSound() {
         double: [12, 16, 19, 24],
         sprint: [7, 12, 16, 22, 28],
         stage: [7, 12, 16, 19],
+        starfruit: [19, 26, 23, 31],
         win: [12, 16, 19, 24, 28],
         finish: [19, 16, 12],
         start: [0, 7, 12],

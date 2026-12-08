@@ -68,10 +68,16 @@ function crown(top, index) {
   return merged;
 }
 
-export function createProduce() {
+export function createHarvestModels() {
   const loader = new THREE.TextureLoader();
   const trim = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: .64 });
-  return varieties.map(({ name, profile, color }, index) => {
+  const textures = new Map();
+  for (const { name } of varieties) {
+    const texture = loader.load(import.meta.env.BASE_URL + 'textures/' + name.toLowerCase() + '.webp');
+    texture.colorSpace = THREE.SRGBColorSpace;
+    textures.set(name, texture);
+  }
+  const produce = varieties.map(({ name, profile, color }, index) => {
     const curve = new THREE.SplineCurve(profile.map(p => new THREE.Vector2(...p)));
     const skin = new THREE.LatheGeometry(curve.getPoints(22), 28);
     const points = skin.attributes.position;
@@ -89,8 +95,7 @@ export function createProduce() {
     }
     skin.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     skin.computeVertexNormals();
-    const texture = loader.load(import.meta.env.BASE_URL + 'textures/' + name.toLowerCase() + '.webp');
-    texture.colorSpace = THREE.SRGBColorSpace;
+    const texture = textures.get(name);
     const material = new THREE.MeshStandardMaterial({ color, map: texture, vertexColors: true, roughness: [.32,.51,.58][index] });
     const top = profile.at(-1)[1];
     const foliage = new THREE.Mesh(crown(top, index), trim);
@@ -100,4 +105,54 @@ export function createProduce() {
     model.userData.name = name;
     return model;
   });
+  return { produce, starfruit: createStarfruit(textures.get('Pear')) };
+}
+
+// Five longitudinal ribs taper into the blossom end of a ripe carambola.
+function createStarfruit(peelTexture) {
+  const positions = [], colors = [], indices = [];
+  const uvs = [];
+  const flesh = new THREE.Color(0xf39623), ridge = new THREE.Color(0xffeb80);
+  const seam = new THREE.Color(0xb39234), tint = new THREE.Color();
+  const slices = 40, rows = 18;
+  for (let row = 0; row <= rows; row++) {
+    const t = row / rows;
+    const girth = Math.max(.013, Math.sin(Math.PI * t) ** .65);
+    for (let s = 0; s < slices; s++) {
+      const angle = Math.PI * 2 * s / slices;
+      const rib = (1 - Math.abs((s % 8) - 4) / 4) ** 1.65;
+      const r = (.32 + .43 * rib) * girth;
+      positions.push(Math.cos(angle + t * .12) * r, (t - .5) * 1.62, Math.sin(angle + t * .12) * r);
+      uvs.push(.5 + Math.sin(angle + .2) * girth * .49, t);
+      tint.copy(flesh).lerp(ridge, .12 + .88 * rib).lerp(seam, rib * (.22 + .42 * t));
+      colors.push(tint.r, tint.g, tint.b);
+      if (row === rows) continue;
+      const a = row * slices + s, b = row * slices + (s + 1) % slices;
+      indices.push(a, a + slices, b, b, a + slices, b + slices);
+    }
+  }
+  for (let s = 1; s < slices - 1; s++) {
+    const cap = rows * slices;
+    indices.push(0, s, s + 1, cap, cap + s + 1, cap + s);
+  }
+  const skin = new THREE.BufferGeometry();
+  skin.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  skin.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  skin.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  skin.setIndex(indices);
+  skin.computeVertexNormals();
+  const model = new THREE.Group();
+  const fruit = new THREE.Mesh(skin, new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: .48, bumpMap: peelTexture, bumpScale: .018, emissive: 0x462707,
+  }));
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(.022, .042, .12, 6),
+    new THREE.MeshStandardMaterial({ color: 0x6e6130 }));
+  stem.position.set(.016, .85, 0);
+  stem.rotation.z = -.25;
+  fruit.add(stem);
+  fruit.rotation.set(.88, .22, -.42);
+  model.add(fruit);
+  model.userData.name = 'Starfruit';
+  model.userData.bonus = 25;
+  return model;
 }
