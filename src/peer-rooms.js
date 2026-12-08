@@ -3,7 +3,10 @@ import { createRace } from "./race-engine.js";
 import { newPlayerId } from "./room-identity.js";
 
 const roomId = code => "orbit-snake-race-v1-" + code;
-const newCode = () => newPlayerId().slice(0, 6).toUpperCase();
+const roomBus = code => "orbit-snake-room-" + code;
+// Room codes must vary per create, even from one identity-cached tab.
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(3)),
+  byte => byte.toString(16).padStart(2, "0")).join("").toUpperCase();
 const connectionFailed = "Could not connect to the host. Keep the host’s game open and try another network.";
 
 export function connectPeerRoom(request, receive, disconnected, status) {
@@ -22,6 +25,9 @@ export function connectPeerRoom(request, receive, disconnected, status) {
   });
   const local = {};
   const pendingTimers = new Set();
+  const tabs = new Map(); // same-origin tabs, keyed by their attempt id
+  let bus = null, viaBus = false;
+  let lastBusAt = 0, busWatched = false, busPhase = "waiting", busGaveUp = false;
   let closed = false, joined = false, ready = false, started = false;
   let guest, outbound, race, tickTimer, helloTimer, attempts = 0;
 
@@ -42,6 +48,16 @@ export function connectPeerRoom(request, receive, disconnected, status) {
     for (const timer of pendingTimers) clearTimeout(timer);
     clearInterval(tickTimer);
     clearInterval(helloTimer);
+    if (bus) {
+      try {
+        if (hosting) for (const ep of tabs.values())
+          bus.postMessage({ to: ep.attemptId, from: "host", m: { type: "error", message: "The host left the room." } });
+        else if (viaBus)
+          bus.postMessage({ to: "host", from: attemptId, m: { type: "leave" } });
+        bus.close();
+      } catch {}
+      bus = null;
+    }
     peer.destroy();
   }
   function fail(message) {
@@ -66,6 +82,7 @@ export function connectPeerRoom(request, receive, disconnected, status) {
   }
   function broadcastTo(player, message) {
     if (player === local) deliver(message);
+    else if (player.attemptId) player.send(message); // same-origin tab: postMessage, no backpressure gate needed
     else if (player.open && (message.type !== "frame" || player.dataChannel.bufferedAmount < 65536))
       player.send(message);
   }
@@ -129,25 +146,76 @@ export function connectPeerRoom(request, receive, disconnected, status) {
       channel.close();
     });
   }
+  // Same-origin tabs skip WebRTC entirely: a BroadcastChannel carries the room
+  // between tabs of one browser at zero hops, where P2P pairing is flakiest.
+  function openBus() {
+    if (!window.BroadcastChannel) return;
+    try { bus = new BroadcastChannel(roomBus(code)); } catch { return; }
+    bus.onmessage = ({ data }) => {
+      if (closed || !data || data.to !== "host" || !data.from || !data.m) return;
+      let ep = tabs.get(data.from);
+      if (!ep) {
+        if (data.m.type !== "join") return;
+        ep = { attemptId: data.from, send: m => { try { bus.postMessage({ to: data.from, from: "host", m }); } catch {} } };
+        tabs.set(data.from, ep);
+        if (!race.add(ep, undefined, 3, data.m.playerId)) tabs.delete(data.from);
+        return;
+      }
+      if (data.m.type === "leave") { race.remove(ep); tabs.delete(ep.attemptId); return; }
+      race.input(ep, data.m);
+    };
+  }
+  function dialViaBus() {
+    if (window.BroadcastChannel) {
+      try { bus = new BroadcastChannel(roomBus(code)); } catch { bus = null; }
+      if (bus) {
+        bus.onmessage = ({ data }) => {
+          if (closed || !data || data.from !== "host" || (data.to && data.to !== attemptId) || !data.m) return;
+          viaBus = true; // an answer means the host tab is on this channel
+          lastBusAt = performance.now();
+          if (data.m.type === "lobby") busPhase = data.m.phase;
+          if (!busWatched) {
+            busWatched = true;
+            // A closed channel fires no event: while the round is running,
+            // silence can only mean the host tab vanished.
+            later(function watch() {
+              if (viaBus && busPhase === "playing" && performance.now() - lastBusAt > 6000)
+                fail("Lost the host tab. Ask for a new invite.");
+              else later(watch, 2000);
+            }, 2000);
+          }
+          deliver(data.m);
+        };
+        bus.postMessage({ to: "host", from: attemptId, m: { type: "join", playerId: request.playerId } });
+        later(() => {
+          if (joined) return;
+          try { bus.close(); } catch {}
+          bus = null;
+          busGaveUp = true; // peer.on('open') dials if signaling lagged behind
+          if (started) dial();
+        }, 1200);
+        return;
+      }
+    }
+    dial();
+  }
+  // Set up synchronously: same-tab players shouldn't wait on PeerJS signaling,
+  // and cross-device guests start their bus probe immediately too.
+  if (hosting) {
+    race = createRace(code, request.map, broadcastTo, request.mode);
+    race.add(local, undefined, 3, request.playerId);
+    tickTimer = setInterval(() => race.tick(), 1000 / 30);
+    openBus();
+  } else {
+    status("Contacting the host…");
+    dialViaBus();
+  }
   peer.on("open", () => {
     if (closed) return;
-    if (started) {
-      // A signaling reconnect must restart a stalled first attempt: the old
-      // guard required !outbound, but a queued connect never opens without
-      // working signaling, so the guest sat dead in the water until the
-      // deadline. dial() itself caps attempts and skips live channels.
-      if (!hosting && !guest) dial();
-      return;
-    }
     started = true;
-    if (hosting) {
-      race = createRace(code, request.map, broadcastTo, request.mode);
-      race.add(local, undefined, 3, request.playerId);
-      tickTimer = setInterval(() => race.tick(), 1000 / 30);
-    } else {
-      status("Contacting the host…");
-      dial();
-    }
+    // Hosting needs nothing from signaling once the bus is up; guests only
+    // reach dial() through the busGaveUp path (peer-to-peer is the fallback).
+    if (!hosting && !guest && busGaveUp) dial();
   });
   peer.on("connection", channel => {
     const meta = channel.metadata || {};
@@ -193,6 +261,7 @@ export function connectPeerRoom(request, receive, disconnected, status) {
     send(message) {
       if (closed) return;
       if (hosting) race.input(local, message);
+      else if (viaBus && bus) { try { bus.postMessage({ to: "host", from: attemptId, m: message }); } catch {} }
       else if (guest?.open) guest.send(message);
     },
   };

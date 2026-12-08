@@ -1383,6 +1383,7 @@ function drawRace(dt) {
 race=setupRooms({
   pause(){keyboard.clear();releaseJoy();if(!race?.joined && !paused && !gameOver)setPaused(true);},
   map:()=>currentMap,
+  input:()=>mixer.open?[0,0]:axes(), // live axis read for timer-driven steer packets
   join(map,slot,mode){
     mySlot=slot; gameOver=false;paused=true;
     localCollar=racerCollar(slot);localCollar.name='local-collar';headRoot.add(localCollar);

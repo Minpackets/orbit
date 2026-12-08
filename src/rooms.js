@@ -31,7 +31,7 @@ export function setupRooms(game) {
     phase,
     boardText = "";
   const scores = new Map();
-  let inviteHost, mode, tabChannel;
+  let inviteHost, mode;
   const modes = document.querySelector("#room-modes");
   const selectedMode = () => modes.querySelector(":checked").value;
   function displayMode(value) {
@@ -47,10 +47,9 @@ export function setupRooms(game) {
   }
   function close() {
     attempt++;
+    steerTimer(false);
     const old = socket;
     socket = null;
-    tabChannel?.close();
-    tabChannel = null;
     old?.close();
     if (joined) {
       joined = false;
@@ -75,29 +74,11 @@ export function setupRooms(game) {
     }
     const id = ++attempt;
     socket?.close();
-    tabChannel?.close();
-    tabChannel = null;
     socket = null;
     const roomCode = field.value.trim().toUpperCase();
     const playerId = type === "create" ? newPlayerId() : roomPlayerId(roomCode);
     const request = { type, protocol: 3, code: roomCode, playerId, map: game.map(), mode: selectedMode() };
     info.textContent = "Connecting…";
-    function watchTabs(room) {
-      if (!window.BroadcastChannel) return;
-      try {
-        tabChannel = new BroadcastChannel("orbit-seat-" + room);
-      } catch {
-        return; // The room still checks the player token if tab messaging is unavailable.
-      }
-      tabChannel.onmessage = event => {
-        if (attempt !== id) return;
-        if (event.data === "joining" && joined) tabChannel.postMessage("occupied");
-        if (event.data === "occupied" && !joined)
-          disconnected("You’re already in this room in another tab. Return to that tab to play.");
-      };
-      if (!joined) tabChannel.postMessage("joining");
-    }
-    if (type === "join") watchTabs(roomCode);
     function receive(m) {
       if (attempt !== id) return;
       if (m.type === "error") {
@@ -108,7 +89,6 @@ export function setupRooms(game) {
         if (joined) return;
         joined = true;
         roomPlayerId(m.code, playerId);
-        if (type === "create") watchTabs(m.code);
         inviteHost = m.lanAddress;
         slot = m.slot;
         code = m.code;
@@ -150,8 +130,10 @@ export function setupRooms(game) {
             game.start(mode);
             dialog.close();
             board.hidden = false;
+            steerTimer(true);
           }
         } else {
+          steerTimer(false);
           board.hidden = phase !== "finished";
           if (!dialog.open) dialog.showModal(); // re-showing an open modal throws
         }
@@ -246,18 +228,24 @@ export function setupRooms(game) {
   };
   let lastInput = -1, latest = [0, 0], sendTimer = 0;
   function pumpInput(time) {
-    if (phase !== "playing" || !socket) {
-      clearInterval(sendTimer);
-      sendTimer = 0;
-      return;
-    }
+    if (phase !== "playing" || !socket) return;
     if (time - lastInput < 50) return;
     lastInput = time;
+    // Read the axes live, not last-frame values: in a frozen tab the rAF
+    // loop never refreshes, but key events keep landing in the keyboard set.
+    const live = game.input ? game.input() : latest;
     socket.send({
       type: "steer",
-      x: dialog.open ? 0 : latest[0],
-      y: dialog.open ? 0 : latest[1],
+      x: dialog.open ? 0 : live[0],
+      y: dialog.open ? 0 : live[1],
     });
+  }
+  function steerTimer(on) {
+    if (on && !sendTimer) sendTimer = setInterval(() => pumpInput(performance.now()), 40);
+    else if (!on && sendTimer) {
+      clearInterval(sendTimer);
+      sendTimer = 0;
+    }
   }
   return {
     get mode() { return mode; },
@@ -270,10 +258,6 @@ export function setupRooms(game) {
     tick(time, x, y) {
       latest[0] = x;
       latest[1] = y;
-      // rAF starves in a background tab, which used to freeze a player's
-      // input on the way out of the browser. A timer keeps the packets
-      // flowing (even throttled) so the sim always sees their steering.
-      if (!sendTimer) sendTimer = setInterval(() => pumpInput(performance.now()), 40);
       pumpInput(time);
     },
   };

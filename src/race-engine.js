@@ -208,7 +208,7 @@ export function createRace(code, map, send, selectedMode) {
   // step when guest steer packets pump the loop, and long stalls resume in
   // bounded catch-up bursts. Every pump with anything due publishes one frame,
   // so guests render at the true rate even between the host's starved timers.
-  let lastRun = 0;
+  let lastRun = 0, lastSnap = 0;
   function pump() {
     if (room.phase !== "playing") return;
     const now = (typeof performance === "undefined" ? Date : performance).now();
@@ -221,7 +221,12 @@ export function createRace(code, map, send, selectedMode) {
       step(room);
       if (room.phase !== "playing") return;
     }
-    snapshot(room);
+    // Emit at most ~40 snapshots/s however busy the pump callers are: inputs
+    // and timers both drive frames, and one frame per game is plenty.
+    if (now - lastSnap > 25) {
+      lastSnap = now;
+      snapshot(room);
+    }
   }
   return {
     get size() { return room.players.size; },
@@ -237,9 +242,22 @@ export function createRace(code, map, send, selectedMode) {
         return true;
       }
       if (typeof playerId !== "string" || !/^[0-9a-f]{32}$/.test(playerId)) playerId = undefined;
-      if (playerId && [...room.players.values()].some(p => p.playerId === playerId)) {
-        send(socket, { type: "error", message: "You’re already in this room in another tab. Return to that tab to play." });
-        return false;
+      if (playerId) {
+        const prior = [...room.players.entries()].find(([, p]) => p.playerId === playerId);
+        if (prior && prior[0] !== socket) {
+          // The same tab arriving on a fresh connection (a reload or transport
+          // switch hands the old link's close first, but not always). Hand the
+          // seat over instead of refusing, so reconnects never lose progress.
+          room.players.delete(prior[0]);
+          room.players.set(socket, prior[1]);
+          confirmSeat(socket, prior[1].slot, lanAddress);
+          lobby(room, socket);
+          if (room.phase === "playing") {
+            send(socket, { type: "items", items: room.items });
+            snapshot(room, socket);
+          }
+          return true;
+        }
       }
       if (mode === "deathsnake" && protocol < 2) {
         send(socket, { type: "error", message: "Reload Orbit Snake to join this Deathsnake room." });
