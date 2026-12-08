@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { floorY } from "./habitat.js";
 import { scatterMeadowFlowers } from "./garden-meadow.js";
+import { softSprite } from "./particles.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 // A gradient along each rock's height bakes contact shade into the lower ledges.
@@ -214,6 +215,24 @@ function mineralCluster() {
   return geo;
 }
 
+function addMineralClusters(add, clusters, roughness, metalness) {
+  const skin = new THREE.MeshStandardMaterial({
+    vertexColors:true, roughness, metalness, emissive:0x3468af, emissiveIntensity:.20,
+  });
+  add(mineralCluster(),skin,clusters,entry=>entry);
+  // Reuse the baked facet colors to make the crystal glow strongest at its tips.
+  const rockDetail = skin.onBeforeCompile;
+  const rockProgram = skin.customProgramCacheKey();
+  skin.onBeforeCompile = shader => {
+    rockDetail(shader);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+      #include <emissivemap_fragment>
+      totalEmissiveRadiance *= .16 + .84 * min(1.,vColor.b);
+    `);
+  };
+  skin.customProgramCacheKey = () => rockProgram + '-mineral';
+}
+
 // Low scalloped plates grow in overlapping tiers. Their pale outer lip is
 // baked into the mesh, so even far colonies keep a distinct silhouette.
 function tableCoral() {
@@ -342,9 +361,16 @@ function scatterFloor(key, add, mobile, rand) {
     const gravel = patches.map(({position,rotation,scale}) => ({
       position,rotation,scale:scale.multiply(new THREE.Vector3(.5,.57,.54)),
     }));
-    add(mineralCluster(),new THREE.MeshStandardMaterial({
-      vertexColors:true,roughness:.42,metalness:.13,
-    }),gravel,e=>e);
+    addMineralClusters(add,gravel,.42,.13);
+    // Ground-level spill uses one batched, depth-tested decal.
+    const spill = new THREE.MeshBasicMaterial({
+      map:softSprite, color:0x3d77b7, transparent:true, opacity:.13,
+      depthWrite:false, blending:THREE.AdditiveBlending,
+    });
+    const patch = new THREE.PlaneGeometry(2,2).rotateX(-Math.PI/2).translate(0,.065,0);
+    add(patch,spill,gravel,({position,rotation,scale})=>({
+      position,rotation,scale: Math.max(.68,Math.max(scale.x,scale.z)*1.20),
+    }));
     return;
   }
   add(floorPatch(),new THREE.MeshStandardMaterial({
@@ -377,7 +403,7 @@ export function scatterHabitat(key, beds, add, clock, mobile) {
       p.y+=bed.scale.y*.72-.12;
       return { position:p, scale, rotation:rand()*TAU };
     });
-    add(mineralCluster(), new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.38, metalness:.16 }), clusters, e => e);
+    addMineralClusters(add,clusters,.38,.16);
     return;
   }
   for (const bed of beds) {
