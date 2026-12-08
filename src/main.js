@@ -1481,6 +1481,7 @@ refreshStage();
 if (new URLSearchParams(location.search).get('beasts')) // ?beasts=1 seeds patrolling critters near spawn for previews/QA
   for (const off of [[6, 1, -7], [-7, 3, 5], [3, 2, 10]]) addPatrol({ position: state.position.clone().add(new THREE.Vector3(...off)) });
 { const fx = new URLSearchParams(location.search).get('fx'); if (fx in EFFECTS) { soloEffect = fx; effectTime = 999; } } // ?fx=magnet|double previews the power FX;
+{ const len = Math.round(Number(new URLSearchParams(location.search).get('len')) || 0); if (len > 5 && len <= MAX_LENGTH) state.length = len; } // ?len=NNN starts the run at a given body length (QA previews of long snakes)
 camera.position.copy(state.position).addScaledVector(state.direction,-7.5);
 camera.position.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
 camera.position.y += 2.6;

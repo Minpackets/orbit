@@ -41,9 +41,11 @@ export function touchesShoal(p, margin) {
 export const SEGMENT_SPACING = 0.62;
 // Single growth knob: every buffer (body rings, trail history, collision
 // samples) derives from this, so raising it stays consistent everywhere.
-// 96 segments ~ 59.5 m of body - just shy of the arena's diameter, which
-// keeps self-avoidance lethal but solvable in Deathsnake.
-export const MAX_LENGTH = 96;
+// 240 segments ~ 148 m of body - enough to loop the arena's heart once or
+// twice while a dive-in spiral always stays escapable (body diameter 0.86 m
+// sets the tightest legal coil), and the Deathsnake length tiebreaker stays
+// meaningful for quarter-hour sieges.
+export const MAX_LENGTH = 240;
 export const MODE_NAMES = { harvest: "Harvest Race", deathsnake: "Deathsnake" };
 export function spawnYaw(slot, mode) {
   return -slot * Math.PI / 2 + (mode === "deathsnake" ? Math.PI / 6 : 0);
