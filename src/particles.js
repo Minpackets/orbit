@@ -18,7 +18,7 @@ export const softSprite = (() => {
 // Drifting motes give every map weather: bubbles rise on the reef, dust falls
 // in the cavern, pollen hangs in the garden.
 const AMBIENCE = {
-  reef:    { color: 0xbdf5ff, rise: 0.9,  drift: 0.55, size: 0.34, opacity: 0.45 },
+  reef:    { color: 0xc3f8ff, rise: 1.15, drift: 0.55, size: 0.5,  opacity: 0.6 },
   crystal: { color: 0xbcaef2, rise: -0.16, drift: 0.18, size: 0.2,  opacity: 0.4 },
   garden:  { color: 0xffe9a8, rise: 0.24, drift: 0.4,  size: 0.3,  opacity: 0.55 },
 };
@@ -106,6 +106,60 @@ export function createWater(world, y) {
         p[i + 1] = 0.55 * Math.sin(x * 0.34 + t * 1.05)
           + 0.45 * Math.sin(z * 0.27 - t * 0.86)
           + 0.32 * Math.sin((x + z) * 0.19 + t * 1.7);
+      }
+      attribute.needsUpdate = true;
+    },
+  };
+}
+
+// The snake breathes bubbles in the reef: a short rising, wobbling trail
+// released from the mouth while swimming.
+export function createBreath(world) {
+  const N = 110;
+  const positions = new Float32Array(N * 3).fill(1e4);
+  const vel = new Float32Array(N * 3);
+  const life = new Float32Array(N);
+  const geometry = new THREE.BufferGeometry();
+  const attribute = new THREE.BufferAttribute(positions, 3);
+  attribute.setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('position', attribute);
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 130);
+  const points = new THREE.Points(geometry, new THREE.PointsMaterial({
+    map: softSprite, color: 0xd8f6ff, size: .26, transparent: true, opacity: .75,
+    depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
+  }));
+  points.frustumCulled = false;
+  points.visible = false;
+  world.add(points);
+  let cursor = 0, emit = 0, t = 0;
+  return {
+    setActive(on) { points.visible = on; },
+    update(dt, origin, swimming) {
+      if (!points.visible) return;
+      t += Math.min(dt, .1);
+      if (swimming) {
+        emit += dt * 16;
+        while (emit >= 1) {
+          emit -= 1;
+          const i = cursor++ % N, j = i * 3;
+          positions[j] = origin.x + (Math.random() - .5) * .5;
+          positions[j + 1] = origin.y + (Math.random() - .5) * .35;
+          positions[j + 2] = origin.z + (Math.random() - .5) * .5;
+          vel[j] = (Math.random() - .5) * .5;
+          vel[j + 1] = 1.4 + Math.random();
+          vel[j + 2] = (Math.random() - .5) * .5;
+          life[i] = 1;
+        }
+      }
+      const p = attribute.array;
+      for (let i = 0; i < N; i++) {
+        if (life[i] <= 0) { p[i * 3 + 1] = 1e4; continue; }
+        life[i] -= dt / 2.8;
+        const j = i * 3;
+        p[j] += (vel[j] + Math.sin(t * 4 + i) * .4) * dt;
+        p[j + 1] += vel[j + 1] * dt;
+        p[j + 2] += (vel[j + 2] + Math.cos(t * 3.4 + i * 1.3) * .4) * dt;
+        if (life[i] <= 0) p[j + 1] = 1e4;
       }
       attribute.needsUpdate = true;
     },

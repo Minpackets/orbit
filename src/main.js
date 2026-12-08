@@ -10,7 +10,7 @@ import { boostModels } from './boosts.js';
 import { EFFECTS, RACERS, SHOALS, catchRadius, reward } from './race-rules.js';
 import { createSound } from './sound.js';
 import { createPickupEffects } from './pickup-effects.js';
-import { createAmbience, createWater, createTorches, createBubbleVents } from './particles.js';
+import { createAmbience, createWater, createTorches, createBubbleVents, createBreath } from './particles.js';
 import { createUnderwaterPass } from './underwater.js';
 import { createPowerFx } from './power-fx.js';
 import './style.css';
@@ -339,6 +339,8 @@ const ambience = createAmbience(world, MOBILE);
 const water = createWater(world, -WORLD_HALF_HEIGHT + 2.5);
 const torches = createTorches(world, scene, WORLD_RADIUS, -3, 6);
 const bubbleVents = createBubbleVents(world, -WORLD_HALF_HEIGHT);
+const breath = createBreath(world);
+const breathOrigin = new THREE.Vector3();
 
 function setScore(value) {
   score = value;
@@ -436,6 +438,7 @@ function buildMap(key) {
   torches.setActive(!!data.dark);
   ambience.setMap(key);
   water.mesh.visible = !data.dark && key === 'reef';
+  breath.setActive(key === 'reef');
   if (waterPass) waterPass.setActive(key === 'reef');
   // In the dark map the fruit has to find itself: give the produce an
   // emissive lift so silhouettes read against the black cavern.
@@ -599,6 +602,18 @@ function buildMap(key) {
         emissive: new THREE.Color(data.floorTint).multiplyScalar(.12),
       }), ventList, v => ({ position: new THREE.Vector3(v.x, -WORLD_HALF_HEIGHT + .35, v.z), rotation: v.x, scale: new THREE.Vector3(v.r * 1.7, .8, v.r * 1.7) }));
     } else bubbleVents.setVents([]);
+    // Nothing decorative should be buried in the ridges: nudge scatter
+    // placements out of any rock or rim bulge they landed inside.
+    for (const pl of placements) {
+      for (let pass = 0; pass < 3; pass++)
+        for (const o of obstacleMeshes) {
+          const dx = pl.position.x - o.center.x, dz = pl.position.z - o.center.z;
+          const d = Math.hypot(dx, dz), need = o.radius + 2.6;
+          if (d < need) { const k = need / (d || .01); pl.position.x = o.center.x + dx * k; pl.position.z = o.center.z + dz * k; }
+        }
+      const r = Math.hypot(pl.position.x, pl.position.z);
+      if (r > WORLD_RADIUS - 5) { const k = (WORLD_RADIUS - 5) / r; pl.position.x *= k; pl.position.z *= k; }
+    }
   }
 
   if (race?.joined) {
@@ -1183,6 +1198,7 @@ function animate(time) {
   if (moving || (animating && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
     ambience.update(dt);
     bubbleVents.update(dt);
+    breath.update(dt, breathOrigin.copy(state.position).addScaledVector(state.direction, .7), inPlay && !race?.joined);
     if (inPlay) fxTime += dt;
     powerFx.update(fxTime, state.position, state.direction, soloEffect);
     water.update(time / 1000);
@@ -1432,7 +1448,7 @@ camera.position.copy(state.position).addScaledVector(state.direction,-7.5);
 camera.position.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
 camera.position.y += 2.6;
 updateSnake(0,0);
-setPaused(true);
+if (!new URLSearchParams(location.search).get('run')) setPaused(true); // ?run=1 starts the swim immediately (preview link)
 document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
 document.querySelector('.message-card h1').textContent = 'Orbit Snake';
 document.querySelector('.message-card p').textContent = 'Collect the fruit. After three catches, angry chompers start patrolling the harvest.';
