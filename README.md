@@ -48,6 +48,13 @@ to its public WebSocket endpoint (for example, `wss://your-host.example/race`).
 Redeploy Pages after changing the variable. This URL is visible to every player,
 so it must contain no credentials.
 
+## Sound
+
+Music and effects start on your first click, tap, or keypress — browsers block
+audio before that (the speaker button stays dimmed until sound is live). On
+iPhone/iPad the physical silent switch also mutes WebAudio: flip it off or use
+headphones.
+
 ## Deployment
 
 Pushes to `main` build the site and publish it to GitHub Pages via

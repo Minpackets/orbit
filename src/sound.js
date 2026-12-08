@@ -43,12 +43,19 @@ export function createSound() {
     map = "reef",
     intensity = 0;
   const level = (key) => (mix[key] / 100) ** 1.5;
+  let pendingCue = null;
+  function flushCue() {
+    if (!pendingCue || !ctx || ctx.state !== "running" || !mix.effects) return;
+    const kind = pendingCue;
+    pendingCue = null;
+    playCue(kind);
+  }
   function unlock() {
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (!Audio) return;
     if (!ctx) {
       ctx = new Audio({ latencyHint: "interactive" });
-      ctx.onstatechange = transport;
+      ctx.onstatechange = () => { transport(); flushCue(); };
       const limiter = ctx.createDynamicsCompressor();
       limiter.threshold.value = -13;
       limiter.ratio.value = 5;
@@ -73,7 +80,7 @@ export function createSound() {
     if (ctx.state !== "running")
       ctx
         .resume()
-        .then(transport)
+        .then(() => { transport(); flushCue(); })
         .catch(() => {});
     transport();
   }
@@ -199,13 +206,21 @@ export function createSound() {
     else if (ctx)
       ctx
         .resume()
-        .then(transport)
+        .then(() => { transport(); flushCue(); })
         .catch(() => {});
   });
   function cue(kind) {
-    if (!ctx || ctx.state !== "running" || document.hidden || !mix.effects)
+    if (!ctx || document.hidden || !mix.effects) return;
+    // ctx.resume() is async: a cue fired by the very first click would be
+    // dropped until the context reaches "running". Park it and replay on state.
+    if (ctx.state !== "running") {
+      pendingCue = kind;
       return;
-    const t = ctx.currentTime + (kind === "stage" ? 0.28 : 0.008),
+    }
+    playCue(kind);
+  }
+  function playCue(kind) {
+    const t = ctx.currentTime + 0.05 + (kind === "stage" ? 0.28 : 0),
       root = arrangements[map].root;
     const play = (offset, pitch, length, volume, type = "sine", slide = 0) =>
       note(effects, t + offset, root + pitch, length, volume, type, slide);
@@ -239,6 +254,7 @@ export function createSound() {
     mix,
     unlock,
     cue,
+    ready: () => !!ctx && ctx.state === "running",
     scene(active, habitat, difficulty) {
       if (playing === active && map === habitat && intensity === difficulty)
         return;

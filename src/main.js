@@ -1177,6 +1177,13 @@ function animate(time) {
   const inPlay = race?.joined ? race.playing : !paused && !gameOver;
   const moving=inPlay && (race?.joined || !mixer.open);
   sound.scene(inPlay || mixer.open,currentMap,race?.playing ? 2 : Math.min(2,stageIndex(fruitEaten)));
+  const audioLive = sound.ready();
+  if (audioLive !== animate.audioLive) {
+    animate.audioLive = audioLive;
+    const b = document.querySelector('#sound-button');
+    b.classList.toggle('is-muted', !audioLive);
+    b.title = audioLive ? 'Audio settings' : 'Audio paused by the browser — click or press any key once';
+  }
   const animating=sparks.tick(moving || gameOver ? dt : 0,canvas.height);
   if (moving || (animating && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
     habitat.update(time/1000);
