@@ -18,7 +18,7 @@ export const softSprite = (() => {
 // Drifting motes give every map weather: bubbles rise on the reef, dust falls
 // in the cavern, pollen hangs in the garden.
 const AMBIENCE = {
-  reef:    { color: 0xc3f8ff, rise: 1.15, drift: 0.55, size: 0.5,  opacity: 0.6 },
+  reef:    { color: 0xc3f8ff, rise: 1.15, drift: 0.55, size: 0.62, opacity: 0.62 },
   crystal: { color: 0xbcaef2, rise: -0.16, drift: 0.18, size: 0.2,  opacity: 0.4 },
   garden:  { color: 0xffe9a8, rise: 0.24, drift: 0.4,  size: 0.3,  opacity: 0.55 },
 };
@@ -217,7 +217,7 @@ export function createTorches(world, scene, radius, y, count) {  const flameMate
 // Seafloor bubble vents: columns of rising, spiralling bubbles anchored to
 // chosen floor spots. One point cloud, parked off-stage when a vent is unused.
 export function createBubbleVents(world, floorY) {
-  const MAX = 7, PER = 26, RISE = 8;
+  const MAX = 7, PER = 26, RISE = 10;
   const positions = new Float32Array(MAX * PER * 3);
   const seeds = new Float32Array(MAX * PER);
   for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random() * 997;
@@ -227,7 +227,7 @@ export function createBubbleVents(world, floorY) {
   geometry.setAttribute('position', attribute);
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 90);
   const material = new THREE.PointsMaterial({
-    map: softSprite, color: 0xcdf7ff, size: 0.3, transparent: true, opacity: 0.5,
+    map: softSprite, color: 0xcdf7ff, size: 0.42, transparent: true, opacity: 0.6,
     depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
   });
   const points = new THREE.Points(geometry, material);

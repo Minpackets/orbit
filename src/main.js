@@ -430,11 +430,11 @@ function buildMap(key) {
   headLight.color.setHex(data.dark ? 0xffa156 : data.light);
   headLight.intensity = data.dark ? 340 : 10;
   headLight.distance = data.dark ? 42 : 22;
-  ambient.intensity = data.dark ? 0.3 : 1.35;
+  ambient.intensity = data.dark ? 0.3 : key === 'reef' ? 1.8 : 1.35;
   bodyMaterial.emissiveIntensity = data.dark ? 0.45 : 0.22;
   headMaterial.emissiveIntensity = data.dark ? 0.55 : 0.22;
   keyLight.intensity = data.dark ? 0.4 : 1.9;
-  scene.fog.density = race?.joined ? .021 : data.dark ? .036 : .028;
+  scene.fog.density = race?.joined ? .021 : data.dark ? .036 : key === 'reef' ? .019 : .028;
   torches.setActive(!!data.dark);
   ambience.setMap(key);
   water.mesh.visible = !data.dark && key === 'reef';
