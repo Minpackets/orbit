@@ -3,68 +3,14 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createReefSurface, reefWaterline } from "./reef-surface.js";
 import { createMeadowGrass } from "./garden-meadow.js";
-import { floorY, iglooRoofY, IGLOO_EAVES, RADIUS, HEIGHT } from "./arena-shape.js";
+import { floorY, roofY, wallR, IGLOO_EAVES, RADIUS, HEIGHT } from "./arena-shape.js";
 import { iglooMaterial } from "./igloo.js";
 import { createSealPups } from "./seal-pups.js";
 
-export { floorY, RADIUS, HEIGHT };
+export { floorY, roofY, wallR, RADIUS, HEIGHT };
 
 const TAU = Math.PI * 2;
-export function roofY(map, x, z, race = false) {
-  const dome = Math.max(0, 1 - (x * x + z * z) / (RADIUS * RADIUS));
-  if (map === "garden") return HEIGHT + 7.2 * dome;
-  if (map === "ice") return iglooRoofY(x,z);
-  if (map === "reef") {
-    const shelf = race
-      ? 0
-      : THREE.MathUtils.clamp((Math.hypot(x, z) - 20) / 12, 0, 1) *
-        THREE.MathUtils.clamp((RADIUS - Math.hypot(x, z)) / 1.4, 0, 1);
-    // Swell that keeps biting into the walls. The dome term above fades to
-    // nothing at the rim (that keeps the shell watertight), which used to
-    // leave the waterline a dead-straight circle. The shelf swell takes
-    // over where the dome lets go and dips only - the eye and the kill
-    // plane never climb past the wall-top line. It must vanish within the
-    // last metre like the dome does: the disc ends on the rim circle, and
-    // a displaced end would open slits in the shell.
-    const a = Math.atan2(z, x);
-    const flat = Math.hypot(x, z);
-    return (
-      HEIGHT +
-      dome *
-        (0.32 * Math.sin(x * 0.38 + z * 0.21) +
-          0.24 * Math.sin(z * 0.58 - x * 0.18)) +
-      shelf *
-        (-0.62 +
-          0.5 * Math.sin(a * 5.3 + flat * 0.22) +
-          0.16 * Math.sin(a * 11.7 - flat * 0.31))
-    );
-  }
-  const vault =
-    1.2 +
-    2.1 * Math.sin(z * 0.26 + 1.1 * Math.sin(x * 0.14)) +
-    0.95 * Math.cos(x * 0.56 + z * 0.19);
-  return HEIGHT + dome * (race ? Math.max(-0.65, vault) : vault);
-}
-export function wallR(map, a, y) {
-  if (map === "garden" || map === "ice") return RADIUS;
-  const seam = Math.max(0, 1 - Math.pow(Math.min(1, Math.abs(y) / HEIGHT), 4));
-  const column =
-    Math.sin(5 * a + 0.15 * y) +
-    0.55 * Math.sin(11 * a - 0.08 * y) +
-    0.3 * Math.cos(19 * a + 0.12 * y);
-  const ledge = Math.tanh(
-    2.7 * Math.sin(y * 0.75 + 2 * Math.sin(3 * a) + 0.55 * Math.cos(9 * a)),
-  );
-  return (
-    RADIUS +
-    seam *
-      (map === "reef"
-        ? 0.9 * column + 0.82 * ledge
-        : 1.5 * column + 0.63 * ledge)
-  );
-}
-
-function panelGeometry(map, face, race, mobile) {
+function panelGeometry(map, face, mobile) {
   const n = mobile ? 80 : 112;
   const m = map === "garden" && face === "wall" ? 1 :
     face === "wall" ? (mobile ? 32 : 40) : (mobile ? 22 : 32);
@@ -86,7 +32,7 @@ function panelGeometry(map, face, race, mobile) {
           ? y
           : face === "floor"
             ? floorY(x, z)
-            : roofY(map, x, z, race),
+            : roofY(map, x, z),
         z,
       );
       uv.push(
@@ -252,8 +198,8 @@ function glasshouse() {
 export function createHabitat(scene, world, surface, mobile) {
   const clock = { value: 0 };
   let current, panorama, activeLayout, grass, seals;
-  function rebuild(key, data, race) {
-    const layout = key + (race ? "-race" : "-solo");
+  function rebuild(key, data) {
+    const layout = key;
     if (activeLayout === layout) return;
     activeLayout = layout;
     if (current) {
@@ -311,7 +257,7 @@ export function createHabitat(scene, world, surface, mobile) {
         });
         detail(mat, key, face, clock);
       }
-      const panel = new THREE.Mesh(panelGeometry(key, face, race, mobile), mat);
+      const panel = new THREE.Mesh(panelGeometry(key, face, mobile), mat);
       panel.receiveShadow = key === "crystal";
       panel.castShadow = key === "crystal";
       current.add(panel);

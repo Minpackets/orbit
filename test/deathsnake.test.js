@@ -41,13 +41,13 @@ test("self hits use the visible body and skip the neck", () => {
   assert.equal(snakeContacts([p], false).size, 0);
 });
 
-function startRoom(t, mode, count) {
+function startRoom(t, mode, count, map = "reef") {
   let elapsed = 1000;
   t.mock.method(performance, "now", () => elapsed);
   let seed = 281;
   t.mock.method(Math, "random", () => ((seed = (Math.imul(1664525,seed)+1013904223) >>> 0) / 4294967296));
   const messages = [];
-  const room = createRace("ABCDEF", "reef", (client, msg) => {
+  const room = createRace("ABCDEF", map, (client, msg) => {
     if (client === 0) messages.push(msg);
   }, mode);
   for (let i = 0; i < count; i++) room.add(i);
@@ -62,7 +62,7 @@ function startRoom(t, mode, count) {
 }
 
 test("first death ends a four-player round, shared result and clean rematch", t => {
-  const { room, advance, last } = startRoom(t, "deathsnake", 4);
+  const { room, advance, last } = startRoom(t, "deathsnake", 4, "ice");
   advance(120);
   assert.equal(last("lobby").phase, "playing");
   assert.ok(last("frame").players.every(p => p.length >= 10));
@@ -89,7 +89,7 @@ test("Harvest keeps its respawn and score rules after player contact", t => {
 });
 
 test("simultaneous fatal boundary contact is a draw", t => {
-  const { room, advance, last } = startRoom(t, "deathsnake", 2);
+  const { room, advance, last } = startRoom(t, "deathsnake", 2, "ice");
   advance(1); // Establish the frame time so both steer packets land before the next tick.
   for (const slot of [0,1]) room.input(slot, { type: "steer", x: 0, y: -1 });
   advance(180);

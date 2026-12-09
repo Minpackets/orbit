@@ -202,7 +202,7 @@ export function connectPeerRoom(request, receive, disconnected, status) {
   // Set up synchronously: same-tab players shouldn't wait on PeerJS signaling,
   // and cross-device guests start their bus probe immediately too.
   if (hosting) {
-    race = createRace(code, request.map, broadcastTo, request.mode);
+    race = createRace(code, request.map, broadcastTo, request.mode, request.seed);
     race.add(local, undefined, 3, request.playerId);
     tickTimer = setInterval(() => race.tick(), 1000 / 30);
     openBus();

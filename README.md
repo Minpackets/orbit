@@ -44,6 +44,8 @@ npm run build      # static build in dist/
 3. Your friend opens the link and taps **Join**. They can also enter the six-character room code in Multiplayer.
 4. When both names appear, the host starts the round. Rooms hold two to four players.
 
+The room uses the host's currently selected solo arena, including its terrain layout. Each player has a distinct snake color, and active power-up effects are visible to everyone.
+
 **Deathsnake** ends at the first crash. Each snake grows four segments per fruit and one every four seconds, up to 240. Hitting a rival, your own body, terrain or the boundary is fatal. Head-on contact eliminates both players. Everyone still alive shares the win, and simultaneous elimination is a draw. The arena shares one Fruit Magnet and one Speed Burst. The magnet draws nearby fruit toward the snake that picked it up.
 
 **Harvest Race** ends at 100 points. Collisions cost 10 points and send you back to your starting lane.

@@ -16,6 +16,43 @@ function aimLamp(light,position,direction) {
   light.target.position.copy(light.position).addScaledVector(direction,light.distance);
 }
 
+// The same soft, depth-tested shaft follows the local and rival lamps.
+const forward = new THREE.Vector3(0,0,-1);
+const beamLength = 13;
+const beamGeometry = new THREE.ConeGeometry(beamLength*Math.tan(angle)*.79,beamLength,32,1,true)
+  .rotateX(Math.PI/2).translate(0,0,-beamLength/2);
+
+function visibleBeam(scene,color) {
+  const beam=new THREE.Mesh(beamGeometry,new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,side:THREE.BackSide,blending:THREE.AdditiveBlending,
+    uniforms:{ beamColor:{value:new THREE.Color(color)} },
+    vertexShader:`
+      varying vec3 surfaceNormal, viewRay;
+      varying float along;
+      void main() {
+        vec4 view=modelViewMatrix*vec4(position,1.);
+        viewRay=normalize(-view.xyz);
+        surfaceNormal=normalize(normalMatrix*normal);
+        along=-position.z/${beamLength.toFixed(1)};
+        gl_Position=projectionMatrix*view;
+      }`,
+    fragmentShader:`
+      uniform vec3 beamColor;
+      varying vec3 surfaceNormal, viewRay;
+      varying float along;
+      void main() {
+        float chord=abs(dot(normalize(surfaceNormal),normalize(viewRay)));
+        float ends=smoothstep(0.,.14,along)*(1.-smoothstep(.32,1.,along));
+        gl_FragColor=vec4(beamColor,.090*pow(chord,1.4)*ends);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  beam.name='Flashlight beam';
+  beam.visible=false;
+  scene.add(beam);
+  return beam;
+}
+
 // A grayscale projector mask shapes the hotspot and the spill around it.
 function lensTexture() {
   const size = 64;
@@ -52,13 +89,14 @@ export function createCaveFlashlight(scene, renderer, mobile) {
   glow.name = 'Cave snake glow';
   scene.add(light,light.target,glow);
 
+  const beam=visibleBeam(scene,light.color);
   const heading = new THREE.Vector3(0,0,-1);
   const delta = new THREE.Vector3();
   return {
     origin: light.position,
     glowOrigin: glow.position,
     setActive(active) {
-      light.visible = glow.visible = active;
+      light.visible = glow.visible = beam.visible = active;
       renderer.shadowMap.enabled = active;
       light.shadow.needsUpdate = active;
     },
@@ -67,6 +105,8 @@ export function createCaveFlashlight(scene, renderer, mobile) {
       glow.position.copy(position).addScaledVector(heading,-.92);
       glow.position.y += .85;
       aimLamp(light,position,heading);
+      beam.position.copy(light.position);
+      beam.quaternion.setFromUnitVectors(forward,heading);
       light.shadow.needsUpdate = light.visible;
     },
     strength(point) {
@@ -91,6 +131,7 @@ export function createRivalCaveLamp(scene, head, tint) {
   lens.visible = false;
   head.add(lens);
   scene.add(light,light.target);
+  const beam=visibleBeam(scene,color);
 
   const direction = new THREE.Vector3(0,0,-1);
   return {
@@ -99,10 +140,13 @@ export function createRivalCaveLamp(scene, head, tint) {
     aim(position,heading) {
       direction.copy(heading);
       aimLamp(light,position,heading);
-      light.visible = lens.visible = true;
+      beam.position.copy(light.position);
+      beam.quaternion.setFromUnitVectors(forward,heading);
+      light.visible = lens.visible = beam.visible = true;
     },
     dispose() {
-      scene.remove(light,light.target);
+      scene.remove(light,light.target,beam);
+      beam.material.dispose();
       lens.removeFromParent();
       lens.material.dispose();
     },

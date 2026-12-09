@@ -52,7 +52,7 @@ export function createCameraGuard() {
         candidates.push(solid.proxy);
     }
   }
-  function solve(camera, anchor, wanted, map, racing) {
+  function solve(camera, anchor, wanted, map) {
     direction.subVectors(wanted, anchor);
     let length = direction.length();
     if (length < 0.001) {
@@ -71,7 +71,7 @@ export function createCameraGuard() {
       return (
         Math.min(
           y - floorY(x, z),
-          roofY(map, x, z, racing) - y,
+          roofY(map, x, z) - y,
           wallR(map, Math.atan2(z, x), y) - Math.hypot(x, z),
         ) - shellClearance
       );

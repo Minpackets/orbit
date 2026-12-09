@@ -5,24 +5,16 @@ import {
   MAGNET_PULL,
   reward,
   roundLength,
-  spawnYaw,
-  touchesShoal,
 } from "./race-rules.js";
 
-import { outsideIgloo } from "./arena-shape.js";
-import { touchesGardenTree } from "./garden-tree.js";
+import { outsideArena } from "./arena-shape.js";
+import { createArenaLayout, racingOpening, terrainHit } from "./arena-layout.js";
 import { seedTrail, recordTrail, snakeContacts } from "./snake-contact.js";
 
 const dt = 1 / 30;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-function terrainHit(map, point, margin) {
-  if (map === "garden" && touchesGardenTree(point, margin)) return "tree";
-  if (touchesShoal(point, margin)) return "shoal";
-  return null;
-}
-
-function clearPull(map, item, player, length) {
+function clearPull(map, blockers, item, player, length) {
   if (length <= .65) return true;
   const samples = Math.ceil(length / .65);
   const step = { x:(player.x-item.x)/samples, y:(player.y-item.y)/samples, z:(player.z-item.z)/samples };
@@ -31,27 +23,18 @@ function clearPull(map, item, player, length) {
     sample.x += step.x;
     sample.y += step.y;
     sample.z += step.z;
-    if (terrainHit(map,sample,.30)) return false;
+    if (outsideArena(map,sample,.30) || terrainHit(map,blockers,sample,.30)) return false;
   }
   return true;
 }
-function home(p, mode, map) {
-  const a = (p.slot * Math.PI) / 2;
-  Object.assign(p, {
-    x: 17 * Math.sin(a),
-    y: -2,
-    z: 17 * Math.cos(a),
-    yaw: spawnYaw(p.slot, mode, map),
-    pitch: 0,
-    sx: 0,
-    sy: 0,
-  });
+function home(p, opening) {
+  Object.assign(p, opening, { pitch:0, sx:0, sy:0 });
   p.life++;
   seedTrail(p);
 }
 
 // Each room has one simulation, owned by the Node server or the browser hosting the race.
-export function createRace(code, map, send, selectedMode) {
+export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   const mode = selectedMode === "deathsnake" ? "deathsnake" : "harvest";
   const room = {
     code,
@@ -60,6 +43,9 @@ export function createRace(code, map, send, selectedMode) {
     host: 0,
     phase: "waiting",
   };
+  const seed = Number.isInteger(layoutSeed) ? layoutSeed >>> 0 : 0;
+  const {blockers} = createArenaLayout(room.map,seed);
+  const openings = Array.from({length:4},(_,slot)=>racingOpening(room.map,blockers,slot,mode));
   // Include shifted fruit in subsequent snapshots so a dropped frame can't
   // leave a guest looking at the original spawn position.
   const displaced = new Map();
@@ -108,7 +94,7 @@ export function createRace(code, map, send, selectedMode) {
         z: r * Math.sin(a),
       };
       if (
-        !terrainHit(room.map,spot,2) &&
+        !outsideArena(room.map,spot,1.5) && !terrainHit(room.map,blockers,spot,2) &&
         room.items.every((o) => o === item || distance(spot, o) > 3) &&
         [...room.players.values()].every((p) => distance(spot, p) > 5)
       )
@@ -123,9 +109,11 @@ export function createRace(code, map, send, selectedMode) {
     room.result = null;
     room.elapsed = 0;
     for (const p of room.players.values()) {
-      home(p, mode, room.map);
+      home(p, openings[p.slot]);
       Object.assign(p, { score: 0, catches: 0, length: 5, grace: 0, effect: null, time: 0 });
-      const opening = mode === "deathsnake" ? [["apple",10]] : [["magnet",4],["apple",10]];
+      const appleDistance = Math.min(10,openings[p.slot].runway-1);
+      const opening = mode === "deathsnake" ? [["apple",appleDistance]]
+        : [["magnet",Math.min(4,appleDistance*.5)],["apple",appleDistance]];
       for (const [kind, d] of opening) {
         room.items.push({
           id: room.items.length,
@@ -162,7 +150,7 @@ export function createRace(code, map, send, selectedMode) {
       let nearest = MAGNET_PULL;
       for (const player of magnets) {
         const length = distance(player,item);
-        if (length >= nearest || !clearPull(room.map,item,player,length)) continue;
+        if (length >= nearest || !clearPull(room.map,blockers,item,player,length)) continue;
         target = player;
         nearest = length;
       }
@@ -177,7 +165,7 @@ export function createRace(code, map, send, selectedMode) {
         y:item.y+(target.y-item.y)*fraction,
         z:item.z+(target.z-item.z)*fraction,
       };
-      if (terrainHit(room.map,next,.30)) {
+      if (outsideArena(room.map,next,.30) || terrainHit(room.map,blockers,next,.30)) {
         if (displaced.has(item.id)) displaced.set(item.id,false);
         continue;
       }
@@ -205,10 +193,10 @@ export function createRace(code, map, send, selectedMode) {
     }
     const hits = snakeContacts(players, mode === "deathsnake");
     for (const p of players) {
-      const outside = room.map === "ice" ? outsideIgloo(p,.45) : Math.hypot(p.x,p.z)>36 || Math.abs(p.y)>11.4;
+      const outside = outsideArena(room.map,p,.45);
       if (outside) hits.set(p.slot, "wall");
       else {
-        const terrain = terrainHit(room.map,p,.4);
+        const terrain = terrainHit(room.map,blockers,p,.42);
         if (terrain) hits.set(p.slot,terrain);
       }
     }
@@ -220,7 +208,7 @@ export function createRace(code, map, send, selectedMode) {
     for (const p of players) {
       if (hits.has(p.slot)) {
         p.grace = 30;
-        home(p, mode, room.map);
+        home(p, openings[p.slot]);
         p.score = Math.max(0, p.score - 10);
         p.effect = null;
         p.time = 0;
@@ -262,7 +250,7 @@ export function createRace(code, map, send, selectedMode) {
     }
   }
   function confirmSeat(socket, slot, lanAddress) {
-    send(socket, { type: "joined", slot, code: room.code, map: room.map, mode, lanAddress });
+    send(socket, { type: "joined", slot, code: room.code, map: room.map, mode, seed, lanAddress });
   }
   // Time as 30 Hz steps come due on the wall clock, never as fast as whatever
   // called us: a host tab backgrounded to a 1 Hz timer still simulates every

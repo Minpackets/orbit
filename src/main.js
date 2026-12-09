@@ -9,7 +9,7 @@ import { buildSnakeHead } from './snake-head.js';
 import { createPatrolModel } from './patrol-models.js';
 import { setupRooms } from './rooms.js';
 import { boostModels } from './boosts.js';
-import { EFFECTS, RACERS, SHOALS, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, spawnYaw, FRUIT_CATCH_RADIUS, MAGNET_PULL, reward } from './race-rules.js';
+import { EFFECTS, RACERS, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, FRUIT_CATCH_RADIUS, MAGNET_PULL, reward } from './race-rules.js';
 import { createSound } from './sound.js';
 import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
 import { createAmbience, createBubbleVents, createBreath } from './particles.js';
@@ -21,7 +21,8 @@ import { createCameraGuard } from './chase-camera.js';
 import { createCaveFlashlight, createRivalCaveLamp } from './cave-flashlight.js';
 import { gardenOak } from './garden-oak.js';
 import { icePillarGeometry } from './igloo.js';
-import { outsideIgloo } from './arena-shape.js';
+import { outsideArena } from './arena-shape.js';
+import { createArenaLayout, soloOpening, terrainHit } from './arena-layout.js';
 import { touchesGardenTree } from './garden-tree.js';
 import { landform, scatterHabitat, gardenTreeGeometry } from './habitat-flora.js';
 import './style.css';
@@ -156,6 +157,7 @@ buildSnakeHead(headRoot, headMaterial);
 
 let race;
 let currentMap = 'reef';
+let layoutSeed;
 let obstacleMeshes = [];
 let mapVisuals = [];
 let fruitMeshes = [];
@@ -232,7 +234,6 @@ function clearMap() {
   obstacleMeshes = [];
   fruitMeshes = [];
   markedFruit = null;
-  raceGateUpdater = null;
 }
 
 function disposeObject(obj) {
@@ -272,14 +273,18 @@ function makeCoralGeometry() {
   return merged;
 }
 
-function buildMap(key) {
+function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
+  layoutSeed = seed;
   currentMap = key;
   document.querySelector('#app').dataset.habitat=key;
   const data = MAPS[key];
+  const {blockers,beds,placements,rim,ridges,stalEntries,vents,props,stems,crowns,rocks} =
+    createArenaLayout(key,layoutSeed);
   const prepareSolo = !race?.joined && !runTime;
   if (prepareSolo) {
-    state.position.set(key === 'garden' ? -8 : 0, -6, key === 'garden' ? 12 : 0);
-    state.direction.set(key === 'garden' ? .15 : .35, .08, -1).normalize();
+    const opening=soloOpening(key,blockers);
+    state.position.copy(opening.position);
+    state.direction.copy(opening.direction);
     resetTrail();
     snakeRoot.position.copy(state.position);
     updateSnakeBody();
@@ -288,7 +293,7 @@ function buildMap(key) {
     camera.position.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
     camera.position.y += 2.9;
   }
-  habitat.rebuild(key,data,!!race?.joined);
+  habitat.rebuild(key,data);
   scene.fog.color.setHex(data.fog);
   keyLight.position.set(-23,30,-17);
   keyLight.color.setHex(key==='garden'?0xffdfa3:data.light);
@@ -304,7 +309,7 @@ function buildMap(key) {
   keyLight.intensity = key === 'garden' ? 2.85 : 1.9;
   bodyMaterial.emissiveIntensity = data.dark ? .12 : .22;
   headMaterial.emissiveIntensity = data.dark ? .17 : .22;
-  scene.fog.density = key === 'ice' ? .013 : data.dark ? .019 : key === 'reef' || race?.joined ? .021 : .012;
+  scene.fog.density = key === 'ice' ? .013 : data.dark ? .019 : key === 'reef' ? .021 : .012;
   flashlight.setActive(!!data.dark);
   bearing.hidden = !!data.dark;
   ambience.setMap(key);
@@ -316,39 +321,8 @@ function buildMap(key) {
   document.querySelector('#map-tag').textContent = data.tag;
   document.querySelectorAll('.map-option').forEach(button => button.classList.toggle('active', button.dataset.map === key));
   clearMap();
-  const randPosition = (minR = 10, maxR = WORLD_RADIUS - 8) => {
-    const angle = Math.random() * Math.PI * 2;
-    const radius = rand(minR, maxR);
-    return new THREE.Vector3(Math.cos(angle) * radius, -WORLD_HALF_HEIGHT, Math.sin(angle) * radius);
-  };
-  const beds=[];
-  const gardenOpening = prepareSolo && key === 'garden'
-    ? new THREE.Line3(state.position.clone(), state.position.clone().addScaledVector(state.direction,12))
-    : null;
-  const closest = new THREE.Vector3();
-  const obstacleCount = race?.joined || key === 'ice' ? 0 : key === 'crystal' ? 26 : key === 'reef' ? 16 : 14;
-  const placements = [];
-  for (let i = 0; i < obstacleCount; i++) {
-    let p;
-    if (i % 2 || !placements.length) {
-      p = randPosition(10, WORLD_RADIUS - 8);
-      if (Math.hypot(p.x - state.position.x, p.z - state.position.z) < 14) {
-        const away = new THREE.Vector3(p.x, 0, p.z).normalize();
-        p.x = away.x * 18; p.z = away.z * 18;
-      }
-    } else {
-      // Cluster: every other drop grows next to an existing one, so growths
-      // come in thickets instead of a lonely even sprinkle.
-      const seed = placements[Math.floor(Math.random() * placements.length)].position;
-      p = seed.clone();
-      p.x += rand(-4, 4); p.z += rand(-4, 4); p.y = -WORLD_HALF_HEIGHT;
-      const r = Math.hypot(p.x, p.z);
-      if (r < 10 || r > WORLD_RADIUS - 7) { p.x = seed.x; p.z = seed.z; }
-    }
-    const placement = { position: p, yaw: rand(0, Math.PI * 2), scale: rand(0.82, 1.22) };
-    placements.push(placement);
-  }
-
+  obstacleMeshes = blockers;
+  bubbleVents.setVents(vents);
   const dummy = new THREE.Object3D();
   const addInstances = (geometry, material, entries, getTransform) => {
     if (!entries.length) { geometry.dispose(); material.dispose(); return; }
@@ -371,81 +345,12 @@ function buildMap(key) {
     return mesh;
   };
 
-  // A rim of outcrops gives the enclosure a silhouette and depth at flight height.
-  const rim = Array.from({ length: key === 'ice' ? 0 : 54 }, (_, i) => {
-    const angle = (i + .24 * Math.sin(i*7)) * Math.PI * 2 / 54;
-    const radius = WORLD_RADIUS - 1.5 - 1.5 * Math.sin(i*2.4);
-    const width = 2.9 + 1.35 * Math.sin(i*1.3);
-    const height = 6.5 + 3.65 * Math.sin(i*1.81) + 1.8 * Math.cos(i*.48);
-    const position = new THREE.Vector3(radius*Math.cos(angle), -WORLD_HALF_HEIGHT, radius*Math.sin(angle));
-    obstacleMeshes.push({ center: position.clone().add(new THREE.Vector3(0,height*.4,0)), radius:width*.85, verticalRadius:height*.45 });
-    return { position, rotation:angle, scale:new THREE.Vector3(width,height,width), color:new THREE.Color().setScalar(.68+.19*Math.sin(i*3.2)) };
-  });
-  if (rim.length) addInstances(landform(key), new THREE.MeshStandardMaterial({
-    map: surface(key, 1, 1), roughness:.9, vertexColors:true
-  }), rim, entry => entry);
-
-  beds.push(...rim.filter((_,i)=>i%2===0));
-
-  // Cave architecture: organic ridge lines of rock lobes that carve the arena
-  // into chambers and tunnels - the same boulder language as the rim outcrops,
-  // no flat walls. Rerolled every run. Skipped in races (server sim has none).
-  if (!race?.joined && key !== 'ice') {
-    const ridges = [];
-    const addRidge = (a, radius, length, thick, high, radial) => {
-      const dir = radial
-        ? new THREE.Vector3(Math.cos(a), 0, Math.sin(a))
-        : new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
-      const base = new THREE.Vector3(Math.cos(a) * radius, 0, Math.sin(a) * radius);
-      const lobes = Math.max(3, Math.round(length / 2.4));
-      for (let s = 0; s < lobes; s++) {
-        const t = s / (lobes - 1);
-        const bulge = Math.sin(t * Math.PI);                     // tallest mid-ridge
-        const r = thick * rand(.55, .8) * (.75 + .45 * bulge);
-        const h = high * (.55 + .6 * bulge) * rand(.85, 1.1);
-        const center = base.clone().addScaledVector(dir, (t - .5) * length);
-        center.y = -WORLD_HALF_HEIGHT + h * .34;                 // sink the lobe into the floor
-        if (gardenOpening) {
-          gardenOpening.closestPointToPoint(center,true,closest);
-          if (Math.hypot(center.x-closest.x,center.z-closest.z) < r+2.2 &&
-            Math.abs(center.y-closest.y) < h*.5+2.2) continue;
-        }
-        ridges.push({
-          position: center, rotation: Math.random() * Math.PI * 2,
-          scale: new THREE.Vector3(r * rand(1, 1.25), h * .55, r * rand(1, 1.25)),
-          color: new THREE.Color().setScalar(.62 + .3 * Math.abs(Math.sin(center.x * 1.7 + center.z))),
-        });
-        obstacleMeshes.push({ center: center.clone(), radius: r * .92, verticalRadius: h * .5 });
-      }
-    };
-    // Each map gets its own architecture: reef stays open coral flats, the
-    // cavern packs tight ridge rings - with stalactites above them, that
-    // reads as tubes of connected caves.
-    const ringPlan = data.dark
-      ? [[13.5, 7, .55, .68, 15, 19], [21.5, 8, .55, .7, 16, 20]]
-      : key === 'reef'
-        ? [[15, 4, .38, .5, 7.5, 10], [22.5, 5, .38, .52, 9, 12]]
-        : [[14, 5, .42, .56, 3.8, 6], [21, 6, .42, .56, 4.5, 7.5]];
-    const finCount = data.dark ? 5 : key === 'reef' ? 2 : 3;
-    for (const [ringR, segs, gLo, gHi, hLo, hHi] of ringPlan) {
-      const phase = Math.random() * Math.PI * 2;
-      for (let i = 0; i < segs; i++) addRidge(
-        phase + (i + rand(-.05, .05)) * Math.PI * 2 / segs,
-        ringR + rand(-1.2, 1.2),
-        2 * ringR * Math.sin(rand(gLo, gHi) * Math.PI / segs),
-        rand(data.dark ? 4.4 : 3.4, data.dark ? 6 : 4.6), rand(hLo, hHi), false);
-    }
-    for (let i = 0; i < finCount; i++) addRidge(
-      Math.random() * Math.PI * 2, rand(15.5, 19),
-      rand(5, 8), rand(3.8, 5), rand(data.dark ? 14 : 5, data.dark ? 18 : 8.5), true);
-    beds.push(...ridges.filter((_,i)=>i%3===0));
-    addInstances(landform(key), new THREE.MeshStandardMaterial({
-      map: surface(key, 1, 1), roughness: .92, vertexColors: true,
-      emissive: new THREE.Color(data.floorTint).multiplyScalar(data.dark ? 0 : .1),
-    }), ridges, entry => entry);
-    // Cavern: a stalactite row hangs directly above each ridge line, closing
-    // the corridor overhead so the rings read as tubes of connected caves.
-    if (data.dark) {
+  const rockStyle = {map:surface(key==='ice'?'ice-frost':key,1,1),roughness:.9,vertexColors:true};
+  if (rim.length) addInstances(landform(key),new THREE.MeshStandardMaterial(rockStyle),rim,e=>e);
+  if (ridges.length) addInstances(landform(key),new THREE.MeshStandardMaterial({
+    ...rockStyle,roughness:.92,emissive:new THREE.Color(data.floorTint).multiplyScalar(data.dark?0:.1),
+  }),ridges,e=>e);
+  if (stalEntries.length) {
       const stalGeometry = new THREE.LatheGeometry([
         [.018,-.5],[.12,-.36],[.24,-.16],[.33,-.07],[.39,.1],[.52,.23],[.74,.39],[1,.53]
       ].map(pair=>new THREE.Vector2(...pair)),9);
@@ -456,163 +361,36 @@ function buildMap(key) {
         tips.setXYZ(i,tips.getX(i)*rib+.15*(.5-y)**2,y,tips.getZ(i)*rib);
       }
       stalGeometry.computeVertexNormals();
-      const stalEntries = [];
-      ridges.forEach((e, i) => {
-        if (i % 2) return;
-        const len = rand(4, 7), rad = rand(.55, 1.15);
-        const center = new THREE.Vector3(e.position.x, roofY('crystal',e.position.x,e.position.z) - len / 2 + .3, e.position.z);
-        stalEntries.push({ position: center, rotation: rand(0, 6.28), scale: new THREE.Vector3(rad, len, rad) });
-        obstacleMeshes.push({ center: center.clone(), radius: rad * .75, verticalRadius: len * .45 });
-      });
-      addInstances(stalGeometry, new THREE.MeshStandardMaterial({
-        map: surface(key, 1, 1), roughness: .95, flatShading: true,
-      }), stalEntries, entry => entry);
-    }
-    // Reef: seafloor vents breathe spiralling bubble columns.
-    if (key === 'reef') {
-      const ventList = [];
-      for (let i = 0; i < 6; i++) {
-        let p, guard = 0;
-        do {
-          const a = Math.random() * Math.PI * 2, r = rand(11, 33);
-          p = new THREE.Vector3(Math.cos(a) * r, -WORLD_HALF_HEIGHT, Math.sin(a) * r);
-        } while (++guard < 24 && !clearForFruit(p));
-        ventList.push({ x: p.x, z: p.z, r: rand(.5, 1.1) });
-      }
-      bubbleVents.setVents(ventList);
-      addInstances(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({
-        map: surface(key, 1, 1), roughness: .95, flatShading: true,
-        emissive: new THREE.Color(data.floorTint).multiplyScalar(.12),
-      }), ventList, v => ({ position: new THREE.Vector3(v.x, -WORLD_HALF_HEIGHT + .35, v.z), rotation: v.x, scale: new THREE.Vector3(v.r * 1.7, .8, v.r * 1.7) }));
-    } else bubbleVents.setVents([]);
-    // Nothing decorative should be buried in the ridges: nudge scatter
-    // placements out of any rock or rim bulge they landed inside.
-    for (const pl of placements) {
-      for (let pass = 0; pass < 3; pass++)
-        for (const o of obstacleMeshes) {
-          const dx = pl.position.x - o.center.x, dz = pl.position.z - o.center.z;
-          const d = Math.hypot(dx, dz), need = o.radius + 2.6;
-          if (d < need) { const k = need / (d || .01); pl.position.x = o.center.x + dx * k; pl.position.z = o.center.z + dz * k; }
-        }
-      const r = Math.hypot(pl.position.x, pl.position.z);
-      if (r > WORLD_RADIUS - 5) { const k = (WORLD_RADIUS - 5) / r; pl.position.x *= k; pl.position.z *= k; }
-    }
+    addInstances(stalGeometry,new THREE.MeshStandardMaterial({
+      map:rockStyle.map,roughness:.95,flatShading:true,
+    }),stalEntries,e=>e);
   }
-
-  if (key === 'ice') {
-    bubbleVents.setVents([]);
-    const ice = new THREE.MeshStandardMaterial({
-      vertexColors:true, roughness:.38, metalness:.14, map:surface('ice-frost',1,1),
-      emissive:0x4f8ebb, emissiveIntensity:.14,
-    });
-    addInstances(icePillarGeometry(),ice,SHOALS,(shoal,i)=>{
-      const center = new THREE.Vector3(shoal.x,-WORLD_HALF_HEIGHT+shoal.height*.5,shoal.z);
-      if (!race?.joined) obstacleMeshes.push({center,radius:shoal.radius,verticalRadius:shoal.height*.5});
-      return {position:center,rotation:i*2.4,scale:new THREE.Vector3(shoal.radius,shoal.height*.5,shoal.radius)};
-    });
-  }
-  if (race?.joined) {
-    // Vent cleanup lived inside the solo terrain block, so races kept whatever
-    // vents the last solo reef had registered - caves bubbled, and close
-    // bubbles read as dark orbs. Races own their scenery: clear first, and
-    // the reef registers vents like solo does.
-    bubbleVents.setVents(key === 'reef' ? Array.from({ length: 6 }, (_, i) => {
-      const a = i * Math.PI / 3 + .4, r = 12 + (i * 7.31) % 20;
-      return { x: Math.cos(a) * r, z: Math.sin(a) * r, r: .6 + (i % 3) * .25 };
-    }) : []);
-    // Shoal scenery must fill the same cylinder the server kills on
-    // (radius 1.65, floor to -13+height): the old half-sunk icosahedra read
-    // as bubbles with invisible murder above them, and the reef corals were
-    // knee-high around a metres-tall zone.
-    const coral = key === 'reef';
-    if (key !== 'ice') addInstances(coral ? makeCoralGeometry() : new THREE.OctahedronGeometry(1,1), new THREE.MeshStandardMaterial({roughness:.66,flatShading:!coral}),SHOALS,(shoal,i)=>coral?({
-      position:new THREE.Vector3(shoal.x,-13,shoal.z),rotation:i*.85,
-      // crown tops at 3.72*s: s=h/4.2 keeps the kill column capped by coral.
-      scale:new THREE.Vector3(shoal.height/4.2, shoal.height/4.2, shoal.height/4.2),
-      color:new THREE.Color(i%2?0xf58c75:0xffdb85)
-    }):({
-      position:new THREE.Vector3(shoal.x,-13+shoal.height/2,shoal.z),rotation:i*.85,
-      scale:new THREE.Vector3(1.45, shoal.height/2, 1.45),
-      color:new THREE.Color(data.accent).multiplyScalar(i%2?1:.66)
-    }));
-    if (race.mode === 'harvest') {
-      // Start gates mark Harvest Race lanes.
-      const gateSize = 3.2;
-      const gates=RACERS.map((r,i)=>{
-        const a=i*Math.PI/2;
-        const yaw=spawnYaw(i,race.mode,key);
-        return { position:new THREE.Vector3(17*Math.sin(a)+6*Math.sin(yaw),-2,17*Math.cos(a)-6*Math.cos(yaw)),rotation:-yaw,
-          scale:gateSize,color:new THREE.Color(r.color) };
-      });
-      const gateMaterial = data.dark ? new THREE.MeshStandardMaterial({ roughness:.52 })
-        : new THREE.MeshBasicMaterial({transparent:true,opacity:.65});
-      const gateMesh=addInstances(new THREE.TorusGeometry(1,.03,6,64),gateMaterial,gates,entry=>entry);
-      gateMesh.name = 'Race start gates';
-      gateMesh.castShadow = false;
-      raceGateUpdater=(slots)=>{
-        const g=new THREE.Object3D();
-        gates.forEach((entry,i)=>{
-          g.position.copy(entry.position); g.rotation.set(0,entry.rotation,0);
-          g.scale.setScalar(slots.includes(i)?entry.scale:0);
-          g.updateMatrix(); gateMesh.setMatrixAt(i,g.matrix);
-        });
-        gateMesh.instanceMatrix.needsUpdate=true;
-      };
-      raceGateUpdater(roomSlots.length ? roomSlots : [mySlot]);
-    }
-  }
-  if (data.obstacles === 'coral') {
-    const geometry = makeCoralGeometry();
-    const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.56, metalness: 0.08, emissive: 0x092a28, emissiveIntensity: 0.32 });
-    addInstances(geometry, material, placements, (p, i) => {
-      // Hugs the measured coral: solid crown tops at 3.72*s. The old fixed
-      // +1.8 lift floated the kill zone an arm's length above small colonies.
-      const center = p.position.clone().add(new THREE.Vector3(0, 1.85 * p.scale, 0));
-      obstacleMeshes.push({ center, radius: 1.1 * p.scale, verticalRadius: 1.85 * p.scale });
-      return { position: p.position, rotation: p.yaw, scale: p.scale, color: new THREE.Color(i % 2 ? 0xd77768 : 0xe3ae73) };
-    });
-  } else if (data.obstacles === 'crystal') {
-    const geometry = new THREE.OctahedronGeometry(1, 0);
-    const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.27, metalness: 0.26 });
-    addInstances(geometry, material, placements, (p, i) => {
-      const size = rand(1.1, 1.9), heightScale = rand(1.35, 2.2), scale = p.scale * size;
-      const center = p.position.clone().add(new THREE.Vector3(0, size * heightScale * p.scale, 0));
-      obstacleMeshes.push({ center, radius: scale * .98, verticalRadius: size * heightScale * p.scale * .92 });
-      return { position: center, rotation: p.yaw, scale: new THREE.Vector3(size * p.scale, size * heightScale * p.scale, size * p.scale), color: new THREE.Color(i % 2 ? 0x9c8cdc : 0x5daab3) };
-    });
-  } else if (key === 'garden') {
-    const stems = [], crowns = [];
-    const {trunk: stemGeometry, crown: crownGeometry} = gardenTreeGeometry();
-    const stemMaterial = new THREE.MeshStandardMaterial({color:0xffffff, vertexColors:true, roughness:.91});
-    const crownMaterial = new THREE.MeshStandardMaterial({vertexColors:true, side:THREE.DoubleSide, roughness:.86});
-    for (let i = 0; i < placements.length; i++) {
-      const p = placements[i], height = rand(6.8, 9.3), crownSize = rand(2.1, 3.1);
-      const base = new THREE.Vector3(p.position.x, floorY(p.position.x, p.position.z), p.position.z);
-      const trunkPos = base.clone().add(new THREE.Vector3(0, height / 2, 0));
-      const crownPos = base.clone().add(new THREE.Vector3(0, height - 0.45, 0));
-      if (gardenOpening) {
-        gardenOpening.closestPointToPoint(crownPos,true,closest);
-        if (crownPos.distanceTo(closest) < crownSize*p.scale+2.2) continue;
-      }
-      stems.push({ position: trunkPos, yaw: p.yaw, scale: new THREE.Vector3(p.scale, height, p.scale), color: new THREE.Color(i % 2 ? 0x958372 : 0x97816c) });
-      crowns.push({ position: crownPos, yaw: p.yaw, scale: crownSize * p.scale, color: new THREE.Color(i % 2 ? 0xe1eddb : 0xffefc8) });
-      obstacleMeshes.push({ center: trunkPos.clone(), radius: .38 * p.scale, verticalRadius: height * .5 });
-      obstacleMeshes.push({ center: crownPos.clone(), radius: crownSize * p.scale * .95, verticalRadius: crownSize * p.scale * .9 });
-    }
-    addInstances(stemGeometry, stemMaterial, stems, entry => ({ ...entry, rotation: entry.yaw }));
-    addInstances(crownGeometry, crownMaterial, crowns, entry => ({ ...entry, rotation: entry.yaw }));
-    // Mossy floor rocks give the garden ground clutter the other maps lack.
-    const rocks = [];
-    for (let i = 0; i < 10; i++) {
-      const p = randPosition(9, WORLD_RADIUS - 9), s = rand(.9, 1.7);
-      const center = new THREE.Vector3(p.x, -WORLD_HALF_HEIGHT + s * .5, p.z);
-      rocks.push({ position: center, rotation: rand(0, 6.28), scale: new THREE.Vector3(s * 1.4, s, s * 1.2), color: new THREE.Color(i % 2 ? 0x6d7c60 : 0x8a9578) });
-      obstacleMeshes.push({ center: center.clone(), radius: s * 1.15, verticalRadius: s * .6 });
-    }
-    addInstances(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({
-      map: surface(key, 1, 1), roughness: .95, flatShading: true,
-      emissive: new THREE.Color(data.floorTint).multiplyScalar(.1),
-    }), rocks, entry => entry);
+  if (key==='ice') {
+    addInstances(icePillarGeometry(),new THREE.MeshStandardMaterial({
+      ...rockStyle,roughness:.38,metalness:.14,emissive:0x4f8ebb,emissiveIntensity:.14,
+    }),props,e=>e);
+  } else if (key==='reef') {
+    addInstances(new THREE.IcosahedronGeometry(1,1),new THREE.MeshStandardMaterial({
+      map:rockStyle.map,roughness:.95,flatShading:true,
+      emissive:new THREE.Color(data.floorTint).multiplyScalar(.12),
+    }),vents,v=>({position:new THREE.Vector3(v.x,-WORLD_HALF_HEIGHT+.35,v.z),rotation:v.x,scale:new THREE.Vector3(v.r*1.7,.8,v.r*1.7)}));
+    addInstances(makeCoralGeometry(),new THREE.MeshStandardMaterial({
+      roughness:.56,metalness:.08,emissive:0x092a28,emissiveIntensity:.32,
+    }),props,e=>e);
+  } else if (key==='crystal') {
+    addInstances(new THREE.OctahedronGeometry(1,0),new THREE.MeshStandardMaterial({
+      roughness:.27,metalness:.26,
+    }),props,e=>e);
+  } else {
+    const {trunk,crown}=gardenTreeGeometry();
+    addInstances(trunk,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.91}),stems,
+      e=>({...e,rotation:e.yaw}));
+    addInstances(crown,new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:.86}),crowns,
+      e=>({...e,rotation:e.yaw}));
+    addInstances(new THREE.IcosahedronGeometry(1,1),new THREE.MeshStandardMaterial({
+      map:rockStyle.map,roughness:.95,flatShading:true,
+      emissive:new THREE.Color(data.floorTint).multiplyScalar(.1),
+    }),rocks,e=>e);
   }
   if (key === 'garden') {
     const oak = gardenOak(MOBILE,habitat.clock);
@@ -697,7 +475,7 @@ function refreshStage() {
 }
 
 function clearForFruit(p) {
-  return (currentMap !== 'ice' || !outsideIgloo(p,1.6))
+  return !outsideArena(currentMap,p,1.6)
     && (currentMap !== 'garden' || !touchesGardenTree(p, 2))
     && obstacleMeshes.every(o => Math.hypot(p.x-o.center.x,p.z-o.center.z) > o.radius+2
     || Math.abs(p.y-o.center.y) > o.verticalRadius+2)
@@ -895,7 +673,7 @@ function endRun(reason) {
   document.querySelector('.status-pill').classList.add('paused');
 }
 
-function resetGame() {
+function resetGame(seed) {
   delete document.querySelector('#app').dataset.screen;
   chainCount = bestChain = chainExpires = 0;
   gameOver = false; paused = false; fruitEaten = 0; runTime = 0; produceIndex = 0; refreshStage();
@@ -907,7 +685,7 @@ function resetGame() {
   document.querySelector('#message').classList.remove('show');
   document.querySelector('#status-text').textContent = 'IN MOTION';
   document.querySelector('.status-pill').classList.remove('paused');
-  buildMap(currentMap);
+  buildMap(currentMap,Number.isInteger(seed)?seed:undefined);
 }
 
 function axes() {
@@ -1087,21 +865,11 @@ function updateSnake(dt, elapsed) {
   }
 
   chase(dt);
-  // Collision rules are part of the local world simulation and can be mirrored server-side.
-  const rNow = Math.hypot(state.position.x, state.position.z);
-  const outsideArena = rNow > wallR(currentMap,Math.atan2(state.position.z,state.position.x),state.position.y)-.45
-    || state.position.y < floorY(state.position.x,state.position.z)+.45
-    || state.position.y > roofY(currentMap,state.position.x,state.position.z)-.45;
   updateBearing(dt);
-  const hitObstacle = obstacleMeshes.some(o => {
-    // Kill only when the head sphere (radius ~0.45) actually overlaps: the
-    // obstacle radii now describe the visible surface, this is the head.
-    return Math.hypot(o.center.x - state.position.x, o.center.z - state.position.z) < o.radius + 0.42
-      && Math.abs(o.center.y - state.position.y) < o.verticalRadius + 0.42;
-  });
-  if (outsideArena) endRun('Arena boundary');
-  else if (currentMap === 'garden' && touchesGardenTree(state.position, .42)) endRun('Hit the oak');
-  else if (hitObstacle) endRun('Terrain collision');
+  const obstacle = terrainHit(currentMap,obstacleMeshes,state.position,.42);
+  if (outsideArena(currentMap,state.position,.45)) endRun('Arena boundary');
+  else if (obstacle === 'tree') endRun('Hit the oak');
+  else if (obstacle) endRun('Terrain collision');
   else if (updatePatrols(dt)) endRun(MAPS[currentMap].enemy.hit);
   else if (hitsSelf()) endRun('Self collision');
 }
@@ -1133,7 +901,7 @@ function chase(dt) {
   cameraOffset.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
   desiredCamera.copy(state.position).add(cameraOffset);
   desiredCamera.lerpVectors(camera.position,desiredCamera,1-Math.exp(-dt*4.2));
-  cameraGuard.solve(camera,state.position,desiredCamera,currentMap,!!race?.joined);
+  cameraGuard.solve(camera,state.position,desiredCamera,currentMap);
   // A view must never end up inside or beyond the arena shell: snakes die hard
   // against the boundary, and a frozen camera pressed through the wall rendered
   // the aftermath as a black void. Only the radial case needs enforcing - the
@@ -1147,7 +915,7 @@ function chase(dt) {
     camera.position.x *= k;
     camera.position.z *= k;
   }
-  camera.position.y = Math.min(camera.position.y, roofY(currentMap, camera.position.x, camera.position.z, !!race?.joined) - .6);
+  camera.position.y = Math.min(camera.position.y, roofY(currentMap, camera.position.x, camera.position.z) - .6);
   aim.copy(state.position).addScaledVector(state.direction, 5.5);
   aim.y += .45;
   camera.lookAt(aim);
@@ -1329,10 +1097,27 @@ const peers=new Map();
 const rivalLamps=[];
 const raceItems=new Map();
 let mySlot=0;
-let raceGateUpdater=null, roomSlots=[];
 const forward=new THREE.Vector3(0,0,-1);
-const green=headMaterial.color.clone();
-const shellColor=bodyMaterial.color.clone();
+let raceHeadSkin, raceBodySkin, soloArena;
+function racerSkin(base,slot,head,dark) {
+  const skin=base.clone();
+  skin.vertexColors=head;
+  skin.color.setHex(RACERS[slot].color);
+  skin.emissive.copy(skin.color);
+  skin.emissiveIntensity=dark ? .058 : .15;
+  skin.onBeforeCompile=shader=>{
+    const scales=THREE.ShaderChunk.map_fragment.replace('diffuseColor *= sampledDiffuseColor;',`
+      float scaleShade=dot(sampledDiffuseColor.rgb,vec3(.2126,.7152,.0722));
+      diffuseColor.rgb*=mix(.32,1.0,scaleShade);
+      diffuseColor.a*=sampledDiffuseColor.a;
+    `);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',scales);
+  };
+  return skin;
+}
+function swapHeadSkin(root,before,after) {
+  root.traverse(part=>{if (part.isMesh && part.material===before) part.material=after;});
+}
 const collarGeometry = new THREE.TorusGeometry(.38,.045,7,28);
 function racerCollar(slot, map) {
   const color = RACERS[slot].color;
@@ -1348,6 +1133,7 @@ function removePeer(peer) {
     // Only dispose materials the peer cloned; the detail mesh shares the
     // local head's, and disposing it used to blacken the player's own eyes.
     world.remove(peer.root);peer.geometry.dispose();peer.tint.dispose();peer.headTint.dispose();peer.collar.material.dispose();
+    peer.effects.dispose();
     if (peer.lamp) {
       peer.lamp.dispose();
       rivalLamps.splice(rivalLamps.indexOf(peer.lamp),1);
@@ -1363,17 +1149,14 @@ function clearRace() {
   raceItems.clear();fruitMeshes=[];
 }
 function makePeer(slot) {
-  let root=snakeRoot, head=headRoot, geometry=bodyGeometry, snake=state,tint,headTint,collar,lamp;
+  let root=snakeRoot, head=headRoot, geometry=bodyGeometry, snake=state,tint,headTint,collar,lamp,effects;
   if(slot!==mySlot) {
     root=new THREE.Group();head=headRoot.clone();geometry=bodyGeometry.clone();
-    tint=bodyMaterial.clone();tint.vertexColors=false;tint.color.setHex(RACERS[slot].color);
-    tint.emissive.setHex(RACERS[slot].color);tint.emissiveIntensity=currentMap === 'crystal' ? 0 : .28;
-    headTint=headMaterial.clone();
-    headTint.color.setHex(RACERS[slot].color);
-    headTint.emissive.setHex(RACERS[slot].color).multiplyScalar(.35);
-    if (currentMap === 'crystal') headTint.emissiveIntensity = 0;
-    // Skull and jaw ride the tinted skin; the eye detail mesh stays shared.
-    head.traverse(o=>{ if(o.isMesh && o.material===headMaterial) o.material=headTint; });
+    const dark=MAPS[currentMap].dark;
+    tint=racerSkin(bodyMaterial,slot,false,dark);
+    headTint=racerSkin(headMaterial,slot,true,dark);
+    swapHeadSkin(head,raceHeadSkin,headTint);
+    effects=createPowerFx(world);
     collar=racerCollar(slot,currentMap);
     if(localCollar)head.remove(head.getObjectByName('local-collar'));
     head.add(collar);
@@ -1388,7 +1171,7 @@ function makePeer(slot) {
     root.add(head,body);world.add(root);
     snake={position:new THREE.Vector3(),direction:new THREE.Vector3(),length:5,trail:[]};
   }
-  return {root,head,geometry,snake,tint,target:new THREE.Vector3(),facing:new THREE.Vector3(),life:-1,headTint,collar,lamp};
+  return {root,head,geometry,snake,tint,target:new THREE.Vector3(),facing:new THREE.Vector3(),life:-1,headTint,collar,lamp,effects,effect:null};
 }
 function raceItem(item) {
   let mesh=raceItems.get(item.id);
@@ -1415,6 +1198,7 @@ function drawRace(dt) {
     head.quaternion.setFromUnitVectors(forward,snake.direction);
     updateSnakeBody(snake,geometry);
     peer.lamp?.aim(snake.position,snake.direction);
+    peer.effects?.update(fxTime,snake.position,snake.direction,peer.effect);
   }
   for (const mesh of raceItems.values()) {
     mesh.position.lerp(mesh.userData.raceTarget,alpha);
@@ -1425,21 +1209,32 @@ function drawRace(dt) {
 race=setupRooms({
   pause(){keyboard.clear();releaseJoy();if(!race?.joined && !paused && !gameOver)setPaused(true);},
   map:()=>currentMap,
+  layoutSeed:()=>layoutSeed,
   input:()=>mixer.open?[0,0]:axes(), // live axis read for timer-driven steer packets
-  join(map,slot,mode){
+  join(map,slot,mode,seed){
     delete document.querySelector('#app').dataset.screen;
     mySlot=slot; gameOver=false;paused=false; // race motion gates on race.joined; a stale 'paused' here would deafen mouse/joystick steering for the whole race
     document.querySelector('.status-pill').classList.remove('paused');
+    soloArena={map:currentMap,seed:layoutSeed};
     localCollar=racerCollar(slot,map);localCollar.name='local-collar';headRoot.add(localCollar);
-    bodyMaterial.color.setHex(RACERS[slot].color);
-    headMaterial.color.setHex(RACERS[slot].color);
+    raceHeadSkin=racerSkin(headMaterial,slot,true,MAPS[map].dark);
+    raceBodySkin=racerSkin(bodyMaterial,slot,false,MAPS[map].dark);
+    swapHeadSkin(headRoot,headMaterial,raceHeadSkin);
+    bodyMesh.material=raceBodySkin;
     document.body.classList.add('racing');document.querySelector('#message').classList.remove('show');
     document.querySelector('#mode').textContent=MODE_NAMES[mode].toUpperCase();document.querySelector('#status-text').textContent=RACERS[slot].name;
-    buildMap(map);
+    buildMap(map,seed);
   },
-  finish(won){sound.cue(won?'win':'finish');},
-  start(mode){sound.cue('start');clearRace();setScore(0);runTime=0;effectHud(null,0);showToast((mode==='deathsnake'?'Survive the first crash':'First to 100')+' · '+RACERS[mySlot].name);},
-  members(slots){roomSlots=slots; raceGateUpdater?.(slots); for(const [slot,peer] of peers)if(!slots.includes(slot)){removePeer(peer);peers.delete(slot);}},
+  finish(won){
+    sound.cue(won?'win':'finish');
+    soloEffect=null;effectHud(null,0);
+    for(const peer of peers.values()) {
+      peer.effect=null;
+      peer.effects?.update(fxTime,peer.snake.position,peer.snake.direction,null);
+    }
+  },
+  start(mode){sound.cue('start');clearRace();soloEffect=null;setScore(0);runTime=0;effectHud(null,0);showToast((mode==='deathsnake'?'Survive the first crash':'First to 100')+' · '+RACERS[mySlot].name);},
+  members(slots){ for(const [slot,peer] of peers)if(!slots.includes(slot)){removePeer(peer);peers.delete(slot);}},
   items(items){items.forEach(raceItem);},
   pickup(msg,slot){
     const item=raceItems.get(msg.item.id);
@@ -1471,6 +1266,7 @@ race=setupRooms({
         snake.trail=Array.from({length:TRAIL_SAMPLES},(_,i)=>peer.target.clone().addScaledVector(peer.facing,-i*.32));
         if(p.slot===slot)camera.position.copy(peer.target).addScaledVector(peer.facing,-7.5).y+=2.9;
       }
+      peer.effect=p.effect || null;
       snake.length=p.length ?? Math.min(MAX_LENGTH,5+p.catches*2);
       if(p.slot===slot){
         if(score!==p.score)setScore(p.score);
@@ -1478,15 +1274,19 @@ race=setupRooms({
         if(document.querySelector('#length').textContent!==length)document.querySelector('#length').textContent=length;
         soloEffect=p.effect||null;effectTime=p.remaining||0; // server-driven, also feeds the power FX
         effectHud(p.effect,p.remaining);
-        headMaterial.color.setHex(RACERS[slot].color);
       }
     }
   },
   leave(){
-    clearRace();roomSlots=[];headMaterial.color.copy(green);bodyMaterial.color.copy(shellColor);
+    clearRace();
+    swapHeadSkin(headRoot,raceHeadSkin,headMaterial);
+    bodyMesh.material=bodyMaterial;
+    raceHeadSkin.dispose();raceBodySkin.dispose();
+    const {map,seed}=soloArena;
+    currentMap=map;
     headRoot.remove(localCollar);localCollar.material.dispose();localCollar=null;
     document.body.classList.remove('racing');document.querySelector('#mode').textContent='SOLO RUN';
-    resetGame();setPaused(true);
+    resetGame(seed);setPaused(true);
   }
 });
 document.querySelector('#length').textContent = String(state.length).padStart(2, '0');

@@ -9,7 +9,7 @@ const rules = {
 function survivalResult(result) {
   const names = result.survivors.map(slot => RACERS[slot].name);
   const verdict = names.length ? names.join(" & ") + (names.length === 1 ? " wins!" : " survive!") : "Draw!";
-  const causes = { wall: "hit the boundary", shoal: "hit a shoal", tree: "hit the oak", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", left: "left the room" };
+  const causes = { wall: "hit the boundary", shoal: "hit a shoal", terrain: "hit the terrain", tree: "hit the oak", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", left: "left the room" };
   return verdict + " " + result.out.map(({ slot, cause }) => RACERS[slot].name + " " + causes[cause]).join(" · ") + ".";
 }
 
@@ -77,7 +77,7 @@ export function setupRooms(game) {
     socket = null;
     const roomCode = field.value.trim().toUpperCase();
     const playerId = type === "create" ? newPlayerId() : roomPlayerId(roomCode);
-    const request = { type, protocol: 3, code: roomCode, playerId, map: game.map(), mode: selectedMode() };
+    const request = { type, protocol: 3, code: roomCode, playerId, map: game.map(), seed:game.layoutSeed(), mode: selectedMode() };
     info.textContent = "Connecting…";
     function receive(m) {
       if (attempt !== id) return;
@@ -87,6 +87,10 @@ export function setupRooms(game) {
       }
       if (m.type === "joined") {
         if (joined) return;
+        if (!Number.isInteger(m.seed)) {
+          info.textContent = "The room host needs the latest Orbit Snake build.";
+          return;
+        }
         joined = true;
         roomPlayerId(m.code, playerId);
         inviteHost = m.lanAddress;
@@ -96,8 +100,9 @@ export function setupRooms(game) {
         lobby.hidden = false;
         document.querySelector("#room-code").textContent = code;
         displayMode(m.mode);
-        game.join(m.map, slot, mode);
+        game.join(m.map, slot, mode, m.seed);
       }
+      if (!joined) return;
       if (m.type === "lobby") {
         const before = phase;
         phase = m.phase;

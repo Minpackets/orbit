@@ -8,6 +8,7 @@ const AXIS_Z = new THREE.Vector3(0, 0, 1);
 // expanding field rings; double harvest orbits it with gold sparkles.
 export function createPowerFx(world) {
   const magnet = new THREE.Group();
+  magnet.name = "Magnet effect";
   const rings = [];
   for (let i = 0; i < 3; i++) {
     const geometry = new THREE.TorusGeometry(1, .016, 4, 64);
@@ -43,6 +44,7 @@ export function createPowerFx(world) {
     opacity: .8, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
   }));
   const double = new THREE.Group();
+  double.name = "Double harvest effect";
   double.add(doubleFx);
   double.visible = false;
   world.add(double);
@@ -57,6 +59,7 @@ export function createPowerFx(world) {
   streakGeo.setAttribute('position', streakAttr);
   streakGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 9);
   const sprintGroup = new THREE.Group();
+  sprintGroup.name = "Speed burst effect";
   sprintGroup.add(new THREE.Points(streakGeo, new THREE.PointsMaterial({
     map: softSprite, color: EFFECTS.sprint.color, size: .3, transparent: true, opacity: .8,
     depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
@@ -66,6 +69,15 @@ export function createPowerFx(world) {
   const BACK = new THREE.Vector3();
 
   return {
+    dispose() {
+      for (const group of [magnet,double,sprintGroup]) {
+        group.removeFromParent();
+        for (const mesh of group.children) {
+          mesh.geometry.dispose();
+          mesh.material.dispose();
+        }
+      }
+    },
     update(t, position, direction, kind) {
       magnet.visible = kind === 'magnet';
       double.visible = kind === 'double';

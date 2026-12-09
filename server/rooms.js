@@ -68,7 +68,7 @@ export function attachRooms(server) {
           do {
             code = randomBytes(3).toString("hex").toUpperCase();
           } while (rooms.has(code));
-          room = createRace(code, msg.map, send, msg.mode);
+          room = createRace(code, msg.map, send, msg.mode, msg.seed);
           rooms.set(code, room);
           socket.roomCode = code;
         } else if (msg.type === "join") {
