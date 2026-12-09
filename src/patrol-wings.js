@@ -136,16 +136,16 @@ function feather(start,end,width,palette) {
   return geometry(positions,colors,indices);
 }
 
-export function makeRaptorWings(root,material) {
-  const primaries=[0x263746,0x416577,0x172936].map(hex=>new THREE.Color(hex));
-  const secondaries=[0x2c666e,0xc39354,0x5b4336].map(hex=>new THREE.Color(hex));
-  const coverts=[0x1e5164,0x548e91,0x253d61].map(hex=>new THREE.Color(hex));
+export function makeRaptorWings(root,material,ice) {
+  const primaries=(ice?[0x557dad,0xd2e1f6,0x48668e]:[0x263746,0x416577,0x172936]).map(hex=>new THREE.Color(hex));
+  const secondaries=(ice?[0x8da9ce,0xe9f8ff,0x6383b2]:[0x2c666e,0xc39354,0x5b4336]).map(hex=>new THREE.Color(hex));
+  const coverts=(ice?[0x7f9fc6,0xe2f3ff,0x819dc7]:[0x1e5164,0x548e91,0x253d61]).map(hex=>new THREE.Color(hex));
   for(const side of [-1,1]) {
     const shoulder=group(root,'shoulder'+side,side*.29,.11,-.10);
     const wrist=group(shoulder,'wrist'+side,side*.79,.032,-.13);
     const inner=[makeFin([[.22,.04,.16],[0,.011,-.34],[.36,.11,-.37],[.65,.095,-.29],
       [.88,.064,-.14],[.89,0,.24],[.77,-.07,.58],[.37,-.09,.65],[0,-.01,.47]],
-      [0x1e4c62,0x427d86,0x638f92],.13)];
+      (ice?[0x6590b2,0xabd4e8,0xe6f5ff]:[0x1e4c62,0x427d86,0x638f92]),.13)];
     for(let i=0;i<7;i++) {
       const t=i/6;
       inner.push(feather([.77*t,.015,.02-.13*t],[.14+.89*t,-.14+.12*t,.78+.23*t],.105,secondaries));
@@ -154,7 +154,7 @@ export function makeRaptorWings(root,material) {
     wingMesh(shoulder,inner,material,side);
     const outer=[makeFin([[.11,.05,.24],[-.07,.04,-.12],[.20,.058,-.14],[.62,.05,.06],
       [.88,.02,.39],[.72,-.035,.66],[.23,-.09,.69],[-.09,-.04,.42]],
-      [0x1d465c,0x427983,0x5d9091],.095)];
+      (ice?[0x4b729b,0xa7c3e2,0xd8efff]:[0x1d465c,0x427983,0x5d9091]),.095)];
     for(let i=0;i<8;i++) {
       const t=i/7;
       const x=.09+.58*t;

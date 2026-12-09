@@ -49,6 +49,10 @@ const AMBIENCE = {
   crystal: { rise: -0.16, drift: 0.18, layers: [
     { sprite: softSprite, color: 0xffdeb5, size: 0.19, opacity: 0.49, share: 1 },
   ] },
+  ice: { rise: -0.72, drift: 0.74, layers: [
+    { sprite: softSprite, color: 0xe4f6ff, size: 0.21, opacity: 0.78, share: 0.84 },
+    { sprite: softSprite, color: 0xc3deff, size: 0.45, opacity: 0.38, share: 0.16 },
+  ] },
   garden: { rise: 0.24, drift: 0.4, layers: [
     { sprite: softSprite, color: 0xffe9a8, size: 0.3, opacity: 0.55, share: 0.7 },
     { sprite: softSprite, color: 0xfff3cf, size: 0.16, opacity: 0.5, share: 0.3 },

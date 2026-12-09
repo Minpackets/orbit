@@ -27,6 +27,7 @@ button:disabled { cursor:default; opacity:.48 }
 }
 #app[data-habitat="crystal"] { --accent:#d8c7ff }
 #app[data-habitat="garden"] { --accent:#f0df99 }
+#app[data-habitat="ice"] { --accent:#b9edff }
 #game, .title-art, .vignette { position:absolute; inset:0; width:100%; height:100% }
 #game { display:block; z-index:-3; touch-action:none }
 .title-art { z-index:-2; pointer-events:none }
@@ -107,6 +108,7 @@ button:disabled { cursor:default; opacity:.48 }
 .reef-thumb { background-image:var(--tex-reef-thumb); background-position:67% 44% }
 .crystal-thumb { background-image:var(--tex-crystal-thumb) }
 .garden-thumb { background-image:var(--tex-garden-thumb) }
+.ice-thumb { background-image:var(--tex-ice-thumb) }
 .map-option strong, .map-option small { display:block }
 .map-option strong { font-size:13px; font-weight:700 }
 .map-option small { margin-top:1px; font-size:10px; color:#b7cbc2 }

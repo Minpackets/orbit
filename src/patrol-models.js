@@ -231,12 +231,13 @@ function duskBat(root) {
   makeBatWings(root,batWing);
 }
 
-function sunRaptor(root) {
-  const teal=rgb(0x225e68), top=rgb(0x125064), cream=rgb(0xebc17d), dusk=rgb(0x8d6a53);
+function raptor(root, ice = false) {
+  const back=rgb(ice?0x7097bc:0x225e68), top=rgb(ice?0x375994:0x125064);
+  const cream=rgb(ice?0xf4f7ff:0xebc17d), dusk=rgb(ice?0x4a68a0:0x8d6a53);
   const pigment=new THREE.Color();
   const plumage=(x,y,z)=>{
     const bars=(.5+.5*Math.sin(z*27+4*Math.abs(x)-y*8))**4;
-    pigment.copy(teal).lerp(top,smoothstep(y,.02,.60)*.64);
+    pigment.copy(back).lerp(top,smoothstep(y,.02,.60)*.64);
     pigment.lerp(cream,smoothstep(-y,-.03,.41)*.91).lerp(dusk,bars*smoothstep(-y,.08,.5)*.31);
     return pigment;
   };
@@ -245,12 +246,12 @@ function sunRaptor(root) {
     [-.04,.414,.45,.035],[.39,.352,.347,.021],[.78,.234,.225,.024],
     [1.04,.105,.106,.017],[1.15,.005,.025,.02],
   ],plumage)],'body');
-  const head=gradient(0xe6ad65,0x27707a,[-.075,.37]);
+  const head=ice ? gradient(0xadc8e9,0xf7fcff,[-.075,.46]) : gradient(0xe6ad65,0x27707a,[-.075,.37]);
   batch(root,feathers,[oval([0,.212,-.555],[.318,.307,.333],head),...[-1,0,1].map(i=>
     oval([i*.145,.321,.029],[.101,.128,.46],plumage,-i*.12))]);
   const upper=hinge(root,'upper',0,.107,-.717);
   const lower=hinge(root,'lower',0,-.035,-.68);
-  const beak=gradient(0x8d421a,0xf1b23f,[-.25,.15]);
+  const beak=ice ? gradient(0x263d6a,0x849dbd,[-.25,.15]) : gradient(0x8d421a,0xf1b23f,[-.25,.15]);
   batch(upper,skin,[bodyShape([
     [-.58,.004,.011,-.13],[-.53,.041,.070,-.048],[-.37,.105,.107,.045],
     [-.15,.169,.115,.061],[.014,.154,.096,.036],[.12,.004,.005,0],
@@ -258,8 +259,8 @@ function sunRaptor(root) {
   batch(lower,skin,[bodyShape([
     [-.45,.002,.005,-.01],[-.37,.06,.044,-.046],[-.11,.131,.081,-.066],[.10,.11,.057,-.035],[.16,.004,.006,0],
   ],beak)]);
-  eyes(root,.24,.258,-.745,.096,0xffc552,.68,0x2e4d55);
-  makeRaptorWings(root,feathers);
+  eyes(root,.24,.258,-.745,.096,ice?0xffd875:0xffc552,.68,ice?0x374a78:0x2e4d55);
+  makeRaptorWings(root,feathers,ice);
 }
 
 export function createPatrolModel(species) {
@@ -267,7 +268,8 @@ export function createPatrolModel(species) {
   if (!template) {
     template = new THREE.Group();
     template.name = species;
-    ({ fish:snapfish, bat:duskBat, bird:sunRaptor })[species](template);
+    if (species === 'hawk') raptor(template,true);
+    else ({ fish:snapfish, bat:duskBat, bird:raptor })[species](template);
     const warning = new THREE.Mesh(warningGeometry,species==='bat'?darkWarning:warningMaterial);
     warning.position.y = -.66;
     template.add(warning);

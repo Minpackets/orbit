@@ -2,6 +2,7 @@
 const arrangements = {
   reef: { root: 50, bpm: 106, hook: [0, 4, 7, 9, 7, 4, 2, 4], swing: 0.14 },
   crystal: { root: 54, bpm: 98, hook: [7, 11, 14, 9, 7, 4, 2, 7], swing: 0.04 },
+  ice: { root: 53, bpm: 93, hook: [12, 7, 14, 11, 7, 4, 9, 7], swing: 0.11 },
   garden: { root: 48, bpm: 114, hook: [4, 7, 9, 12, 9, 7, 4, 2], swing: 0.2 },
 };
 const harmony = [

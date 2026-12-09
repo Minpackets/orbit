@@ -9,6 +9,7 @@ import {
   touchesShoal,
 } from "./race-rules.js";
 
+import { outsideIgloo } from "./arena-shape.js";
 import { touchesGardenTree } from "./garden-tree.js";
 import { seedTrail, recordTrail, snakeContacts } from "./snake-contact.js";
 
@@ -54,7 +55,7 @@ export function createRace(code, map, send, selectedMode) {
   const mode = selectedMode === "deathsnake" ? "deathsnake" : "harvest";
   const room = {
     code,
-    map: ["reef", "garden", "crystal"].includes(map) ? map : "reef",
+    map: ["reef", "garden", "crystal", "ice"].includes(map) ? map : "reef",
     players: new Map(),
     host: 0,
     phase: "waiting",
@@ -204,7 +205,8 @@ export function createRace(code, map, send, selectedMode) {
     }
     const hits = snakeContacts(players, mode === "deathsnake");
     for (const p of players) {
-      if (Math.hypot(p.x, p.z) > 36 || Math.abs(p.y) > 11.4) hits.set(p.slot, "wall");
+      const outside = room.map === "ice" ? outsideIgloo(p,.45) : Math.hypot(p.x,p.z)>36 || Math.abs(p.y)>11.4;
+      if (outside) hits.set(p.slot, "wall");
       else {
         const terrain = terrainHit(room.map,p,.4);
         if (terrain) hits.set(p.slot,terrain);

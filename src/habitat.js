@@ -3,24 +3,17 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createReefSurface, reefWaterline } from "./reef-surface.js";
 import { createMeadowGrass } from "./garden-meadow.js";
+import { floorY, iglooRoofY, IGLOO_EAVES, RADIUS, HEIGHT } from "./arena-shape.js";
+import { iglooMaterial } from "./igloo.js";
+import { createSealPups } from "./seal-pups.js";
 
-export const RADIUS = 40,
-  HEIGHT = 13;
+export { floorY, RADIUS, HEIGHT };
+
 const TAU = Math.PI * 2;
-export function floorY(x, z) {
-  const fade = THREE.MathUtils.clamp((37 - Math.hypot(x, z)) / 3, 0, 1);
-  return (
-    -HEIGHT +
-    fade *
-      (0.42 * Math.sin(x * 0.17 + z * 0.11 + 1.9) +
-        0.36 * Math.sin(x * 0.09 - z * 0.16 + 0.7) +
-        0.26 * Math.sin((x + z) * 0.13 + 4.1) +
-        0.3)
-  );
-}
 export function roofY(map, x, z, race = false) {
   const dome = Math.max(0, 1 - (x * x + z * z) / (RADIUS * RADIUS));
   if (map === "garden") return HEIGHT + 7.2 * dome;
+  if (map === "ice") return iglooRoofY(x,z);
   if (map === "reef") {
     const shelf = race
       ? 0
@@ -53,7 +46,7 @@ export function roofY(map, x, z, race = false) {
   return HEIGHT + dome * (race ? Math.max(-0.65, vault) : vault);
 }
 export function wallR(map, a, y) {
-  if (map === "garden") return RADIUS;
+  if (map === "garden" || map === "ice") return RADIUS;
   const seam = Math.max(0, 1 - Math.pow(Math.min(1, Math.abs(y) / HEIGHT), 4));
   const column =
     Math.sin(5 * a + 0.15 * y) +
@@ -82,8 +75,9 @@ function panelGeometry(map, face, race, mobile) {
     for (let i = 0; i <= n; i++) {
       const a = (i / n) * TAU,
         t = j / m;
-      const y = (2 * t - 1) * HEIGHT;
-      const r = face === "wall" ? wallR(map, a, y) : RADIUS * t;
+      const y = map === "ice" ? -HEIGHT + (IGLOO_EAVES + HEIGHT)*t : (2 * t - 1)*HEIGHT;
+      const r = face === "wall" ? wallR(map,a,y) : RADIUS *
+        (map === "ice" && face === "ceiling" ? Math.sin(t*Math.PI/2) : t);
       const x = r * Math.cos(a),
         z = r * Math.sin(a);
       p.push(
@@ -96,7 +90,7 @@ function panelGeometry(map, face, race, mobile) {
         z,
       );
       uv.push(
-        ...(face === "wall"
+        ...(face === "wall" || (map === "ice" && face === "ceiling")
           ? [i / n, t]
           : [0.5 + x / (2 * RADIUS), 0.5 + z / (2 * RADIUS)]),
       );
@@ -165,6 +159,14 @@ export function detail(material, map, face, clock) {
         smoothstep(.38,.94,sin(site.z*.48+site.x*.21)+.24*cos(site.y*.72));
       outgoingLight*=1. + vein*vec3(.20,.35,.42);
     `;
+    const ice = `
+      float basin = sin(site.x*.17+site.z*.15) + .65*cos(site.z*.26-site.x*.20);
+      outgoingLight *= mix(vec3(.63,.85,.96),vec3(1.13,1.08,1.01),smoothstep(-1.3,1.15,basin));
+      float seams = abs(sin(site.x*.73+site.z*.92+1.5*sin(site.z*.31)+site.y*.72));
+      float fracture = (1.-smoothstep(.012,.044+fwidth(seams),seams))
+        * smoothstep(.21,.95,sin(site.x*.23-site.z*.38+site.y*.57));
+      outgoingLight = mix(outgoingLight,outgoingLight*vec3(.46,.67,.83),fracture*.57);
+    `;
     const lawn = face === "floor" ? `
       float meadow = .50+.50*sin(site.x*.33 + site.z*.17)*cos(site.z*.36-site.x*.18);
       float sunlight = smoothstep(.09,.91,meadow);
@@ -183,7 +185,7 @@ export function detail(material, map, face, clock) {
     `;
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <opaque_fragment>",
-      (map === "reef" ? reef + contact : map === "crystal" ? cave : garden + lawn) +
+      (map === "reef" ? reef + contact : map === "crystal" ? cave : map === "ice" ? ice : garden + lawn) +
         "\n#include <opaque_fragment>",
     );
   };
@@ -249,7 +251,7 @@ function glasshouse() {
 
 export function createHabitat(scene, world, surface, mobile) {
   const clock = { value: 0 };
-  let current, panorama, activeLayout, grass;
+  let current, panorama, activeLayout, grass, seals;
   function rebuild(key, data, race) {
     const layout = key + (race ? "-race" : "-solo");
     if (activeLayout === layout) return;
@@ -263,7 +265,7 @@ export function createHabitat(scene, world, surface, mobile) {
       });
     }
     current = new THREE.Group();
-    grass = null;
+    grass = seals = null;
     world.add(current);
     scene.background = new THREE.Color(data.color);
     if ((key === "garden" || key === "reef") && !panorama) {
@@ -284,10 +286,12 @@ export function createHabitat(scene, world, surface, mobile) {
       const repeat = wall ? [8, 1.6] : roof ? [4, 4] : [6, 6];
       const water = roof && key === "reef";
       const lawn = key === "garden" && face === "floor";
-      const tex = water ? surface("reef", 6, 6)
+      const frost = key === "ice";
+      const tex = frost ? surface("ice-frost",11,11) : water ? surface("reef", 6, 6)
         : lawn ? surface("garden-lawn", 18, 18) : surface(key, ...repeat);
       let mat;
-      if (water) mat = createReefSurface(clock, panorama, tex, mobile, RADIUS, HEIGHT);
+      if (frost && (roof || wall)) mat = iglooMaterial(tex,clock,wall);
+      else if (water) mat = createReefSurface(clock, panorama, tex, mobile, RADIUS, HEIGHT);
       else if (key === "garden" && (roof || wall)) {
         mat = new THREE.MeshBasicMaterial({
           color: 0xc6f2e2,
@@ -300,10 +304,10 @@ export function createHabitat(scene, world, surface, mobile) {
         mat = new THREE.MeshStandardMaterial({
           map: tex,
           color: lawn ? 0xc5eda8 : roof ? data.ceilTint : wall ? data.wallTint : data.floorTint,
-          roughness: key === "crystal" ? 0.66 : 0.86,
+          roughness: frost ? 0.62 : key === "crystal" ? 0.66 : 0.86,
           side: THREE.DoubleSide, // relief lobes can face either way at close range
           bumpMap: mobile || lawn ? null : tex,
-          bumpScale: wall ? 0.31 : 0.19,
+          bumpScale: frost ? .08 : wall ? 0.31 : 0.19,
         });
         detail(mat, key, face, clock);
       }
@@ -311,6 +315,10 @@ export function createHabitat(scene, world, surface, mobile) {
       panel.receiveShadow = key === "crystal";
       panel.castShadow = key === "crystal";
       current.add(panel);
+    }
+    if (key === "ice") {
+      seals = createSealPups(floorY,mobile);
+      current.add(seals.object);
     }
     if (key === "garden") {
       grass = createMeadowGrass(RADIUS,floorY,clock,mobile);
@@ -334,6 +342,7 @@ export function createHabitat(scene, world, surface, mobile) {
     update(t, cameraPosition) {
       clock.value = t;
       if (grass && cameraPosition) grass.update(cameraPosition);
+      seals?.update(t);
     },
   };
 }

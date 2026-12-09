@@ -20,6 +20,8 @@ import { createHabitat, detail, RADIUS, HEIGHT, floorY, roofY, wallR } from './h
 import { createCameraGuard } from './chase-camera.js';
 import { createCaveFlashlight, createRivalCaveLamp } from './cave-flashlight.js';
 import { gardenOak } from './garden-oak.js';
+import { icePillarGeometry } from './igloo.js';
+import { outsideIgloo } from './arena-shape.js';
 import { touchesGardenTree } from './garden-tree.js';
 import { landform, scatterHabitat, gardenTreeGeometry } from './habitat-flora.js';
 import './style.css';
@@ -30,6 +32,7 @@ const MAPS = {
   reef: { title: 'Neon Reef', tag: 'NEON REEF', color: 0x0b242a, fog: 0x1e6c77, accent: 0x58d9ae, fruit: 0xf5b965, obstacles: 'coral', floorTint: 0xbfd8cd, wallTint: 0x8fa9a4, ceilTint: 0x4a5a5e, light: 0x9fe8cf, enemy: { model: 'fish', name: 'snapfish', hit: 'Snapped by a fish' } },
   crystal: { title: 'Crystal Cavern', tag: 'CRYSTAL CAVERN', color: 0x000000, fog: 0x000000, accent: 0xa99cec, fruit: 0x71dddb, obstacles: 'crystal', floorTint: 0x7d819c, wallTint: 0x6a6580, ceilTint: 0x2c2838, light: 0x9d93c9, dark: true, enemy: { model: 'bat', name: 'bats', hit: 'Swept up by bats' } },
   garden: { title: 'Cloud Garden', tag: 'CLOUD GARDEN', color: 0xc1e9fb, fog: 0xf0ebc3, accent: 0xb0d893, fruit: 0xf3c979, obstacles: 'garden', floorTint: 0xfff0c9, wallTint: 0xa2b595, ceilTint: 0x556147, light: 0xd8ecc0, enemy: { model: 'bird', name: 'birds', hit: 'Pecked by a bird' } },
+  ice: { title: 'Frost Igloo', tag: 'FROST IGLOO', color: 0x709ac4, fog: 0x8ac1de, accent: 0xa4e6ff, floorTint: 0xe2ecff, light: 0xc1e8ff, enemy: { model: 'hawk', name: 'ice hawks', hit: 'Clipped by an ice hawk' } },
 };
 const WORLD_RADIUS = RADIUS;
 const WORLD_HALF_HEIGHT = HEIGHT;
@@ -289,8 +292,8 @@ function buildMap(key) {
   scene.fog.color.setHex(data.fog);
   keyLight.position.set(-23,30,-17);
   keyLight.color.setHex(key==='garden'?0xffdfa3:data.light);
-  ambient.color.setHex(key==='garden'?0xd4edff:key==='reef'?0x9fe6ed:0xa19bc3);
-  ambient.groundColor.setHex(key==='garden'?0xa6ac71:key==='reef'?0x30615e:0x1b1727);
+  ambient.color.setHex(key==='garden'||key==='ice'?0xd4edff:key==='reef'?0x9fe6ed:0xa19bc3);
+  ambient.groundColor.setHex(key==='ice'?0x738bc4:key==='garden'?0xa6ac71:key==='reef'?0x30615e:0x1b1727);
   for (const light of rimLights) {
     light.color.setHex(data.light);
     light.visible = !data.dark;
@@ -301,7 +304,7 @@ function buildMap(key) {
   keyLight.intensity = key === 'garden' ? 2.85 : 1.9;
   bodyMaterial.emissiveIntensity = data.dark ? .12 : .22;
   headMaterial.emissiveIntensity = data.dark ? .17 : .22;
-  scene.fog.density = data.dark ? .019 : key === 'reef' || race?.joined ? .021 : .012;
+  scene.fog.density = key === 'ice' ? .013 : data.dark ? .019 : key === 'reef' || race?.joined ? .021 : .012;
   flashlight.setActive(!!data.dark);
   bearing.hidden = !!data.dark;
   ambience.setMap(key);
@@ -323,7 +326,7 @@ function buildMap(key) {
     ? new THREE.Line3(state.position.clone(), state.position.clone().addScaledVector(state.direction,12))
     : null;
   const closest = new THREE.Vector3();
-  const obstacleCount = race?.joined ? 0 : key === 'crystal' ? 26 : key === 'reef' ? 16 : 14;
+  const obstacleCount = race?.joined || key === 'ice' ? 0 : key === 'crystal' ? 26 : key === 'reef' ? 16 : 14;
   const placements = [];
   for (let i = 0; i < obstacleCount; i++) {
     let p;
@@ -369,7 +372,7 @@ function buildMap(key) {
   };
 
   // A rim of outcrops gives the enclosure a silhouette and depth at flight height.
-  const rim = Array.from({ length: 54 }, (_, i) => {
+  const rim = Array.from({ length: key === 'ice' ? 0 : 54 }, (_, i) => {
     const angle = (i + .24 * Math.sin(i*7)) * Math.PI * 2 / 54;
     const radius = WORLD_RADIUS - 1.5 - 1.5 * Math.sin(i*2.4);
     const width = 2.9 + 1.35 * Math.sin(i*1.3);
@@ -378,7 +381,7 @@ function buildMap(key) {
     obstacleMeshes.push({ center: position.clone().add(new THREE.Vector3(0,height*.4,0)), radius:width*.85, verticalRadius:height*.45 });
     return { position, rotation:angle, scale:new THREE.Vector3(width,height,width), color:new THREE.Color().setScalar(.68+.19*Math.sin(i*3.2)) };
   });
-  addInstances(landform(key), new THREE.MeshStandardMaterial({
+  if (rim.length) addInstances(landform(key), new THREE.MeshStandardMaterial({
     map: surface(key, 1, 1), roughness:.9, vertexColors:true
   }), rim, entry => entry);
 
@@ -387,7 +390,7 @@ function buildMap(key) {
   // Cave architecture: organic ridge lines of rock lobes that carve the arena
   // into chambers and tunnels - the same boulder language as the rim outcrops,
   // no flat walls. Rerolled every run. Skipped in races (server sim has none).
-  if (!race?.joined) {
+  if (!race?.joined && key !== 'ice') {
     const ridges = [];
     const addRidge = (a, radius, length, thick, high, radial) => {
       const dir = radial
@@ -496,6 +499,18 @@ function buildMap(key) {
     }
   }
 
+  if (key === 'ice') {
+    bubbleVents.setVents([]);
+    const ice = new THREE.MeshStandardMaterial({
+      vertexColors:true, roughness:.38, metalness:.14, map:surface('ice-frost',1,1),
+      emissive:0x4f8ebb, emissiveIntensity:.14,
+    });
+    addInstances(icePillarGeometry(),ice,SHOALS,(shoal,i)=>{
+      const center = new THREE.Vector3(shoal.x,-WORLD_HALF_HEIGHT+shoal.height*.5,shoal.z);
+      if (!race?.joined) obstacleMeshes.push({center,radius:shoal.radius,verticalRadius:shoal.height*.5});
+      return {position:center,rotation:i*2.4,scale:new THREE.Vector3(shoal.radius,shoal.height*.5,shoal.radius)};
+    });
+  }
   if (race?.joined) {
     // Vent cleanup lived inside the solo terrain block, so races kept whatever
     // vents the last solo reef had registered - caves bubbled, and close
@@ -510,8 +525,7 @@ function buildMap(key) {
     // as bubbles with invisible murder above them, and the reef corals were
     // knee-high around a metres-tall zone.
     const coral = key === 'reef';
-    const shape = coral ? makeCoralGeometry() : new THREE.OctahedronGeometry(1,1);
-    addInstances(shape, new THREE.MeshStandardMaterial({roughness:.66,flatShading:!coral}),SHOALS,(shoal,i)=>coral?({
+    if (key !== 'ice') addInstances(coral ? makeCoralGeometry() : new THREE.OctahedronGeometry(1,1), new THREE.MeshStandardMaterial({roughness:.66,flatShading:!coral}),SHOALS,(shoal,i)=>coral?({
       position:new THREE.Vector3(shoal.x,-13,shoal.z),rotation:i*.85,
       // crown tops at 3.72*s: s=h/4.2 keeps the kill column capped by coral.
       scale:new THREE.Vector3(shoal.height/4.2, shoal.height/4.2, shoal.height/4.2),
@@ -566,7 +580,7 @@ function buildMap(key) {
       obstacleMeshes.push({ center, radius: scale * .98, verticalRadius: size * heightScale * p.scale * .92 });
       return { position: center, rotation: p.yaw, scale: new THREE.Vector3(size * p.scale, size * heightScale * p.scale, size * p.scale), color: new THREE.Color(i % 2 ? 0x9c8cdc : 0x5daab3) };
     });
-  } else {
+  } else if (key === 'garden') {
     const stems = [], crowns = [];
     const {trunk: stemGeometry, crown: crownGeometry} = gardenTreeGeometry();
     const stemMaterial = new THREE.MeshStandardMaterial({color:0xffffff, vertexColors:true, roughness:.91});
@@ -606,7 +620,7 @@ function buildMap(key) {
     mapVisuals.push(oak);
   }
   const firstDecoration=mapVisuals.length;
-  scatterHabitat(key,beds,addInstances,habitat.clock,MOBILE);
+  if (key !== 'ice') scatterHabitat(key,beds,addInstances,habitat.clock,MOBILE);
   schools.setMap(key, placements, obstacleMeshes);
   for (const mesh of mapVisuals.slice(firstDecoration)) {
     mesh.userData.softFoliage = true;
@@ -668,7 +682,7 @@ const SOLO_FRUIT_COUNT = 3;
 const drawHarvestMarkers = createHarvestMarkers(world, SOLO_FRUIT_COUNT);
 // Public textures live under the deploy base (Pages serves /orbit/), so CSS
 // can't hard-code '/textures/...' — the app injects the URLs as variables.
-for (const [variable, file] of [["--tex-title","title-reef"],["--tex-reef-thumb","title-reef"],["--tex-crystal-thumb","crystal"],["--tex-garden-thumb","garden-sky"]])
+for (const [variable, file] of [["--tex-title","title-reef"],["--tex-reef-thumb","title-reef"],["--tex-crystal-thumb","crystal"],["--tex-garden-thumb","garden-sky"],["--tex-ice-thumb","ice-thumb"]])
   document.documentElement.style.setProperty(variable, `url("${new URL(import.meta.env.BASE_URL + "textures/" + file + ".webp", document.baseURI).href}")`);
 const levelText = document.querySelector('#level');
 const progressText = document.querySelector('#progress');
@@ -683,7 +697,8 @@ function refreshStage() {
 }
 
 function clearForFruit(p) {
-  return (currentMap !== 'garden' || !touchesGardenTree(p, 2))
+  return (currentMap !== 'ice' || !outsideIgloo(p,1.6))
+    && (currentMap !== 'garden' || !touchesGardenTree(p, 2))
     && obstacleMeshes.every(o => Math.hypot(p.x-o.center.x,p.z-o.center.z) > o.radius+2
     || Math.abs(p.y-o.center.y) > o.verticalRadius+2)
     && fruitMeshes.every(f => f.position.distanceToSquared(p) > 16)
@@ -779,6 +794,10 @@ function updatePatrols(dt) {
       x += 0.9 * Math.sin(w * 6.1);
       z += 0.6 * Math.sin(w * 4.7);
       y = u.anchor.y + 2.1 + (1.3 + u.anger * 1.7) * Math.sin(w * 3.9);
+    } else if (u.model === 'hawk') {
+      x += 1.4 * Math.sin(w * 2.1);
+      z += 1.16 * Math.sin(w * 1.51 + u.seed);
+      y = u.anchor.y + 2.7 + 2.25 * Math.cos(w * 1.2);
     } else if (u.model === 'bird') {
       x += 0.7 * Math.sin(w * 0.45 + 2);
       y = u.anchor.y + 2.8 + 1.2 * Math.sin(w * 0.7);
@@ -787,14 +806,19 @@ function updatePatrols(dt) {
     }
     mine.position.set(x, y, z);
     // Angry critters lean in toward the head, but far too slow to catch it.
-    if (u.anger > 0) mine.position.addScaledVector(patrolPull.subVectors(state.position, mine.position), u.anger * (u.model === 'bird' ? 1.3 : 0.9) * dt);
+    if (u.anger > 0) mine.position.addScaledVector(patrolPull.subVectors(state.position, mine.position), u.anger * (u.model === 'hawk' ? 1.5 : u.model === 'bird' ? 1.3 : 0.9) * dt);
     if (currentMap === 'garden' && touchesGardenTree(mine.position, .85)) mine.position.copy(u.prev);
+    if (u.model === 'hawk') {
+      const p = mine.position, radius = Math.hypot(p.x,p.z);
+      if (radius > 35) { p.x *= 35/radius; p.z *= 35/radius; }
+      p.y = clamp(p.y, floorY(p.x,p.z)+1.2, roofY('ice',p.x,p.z)-1.2);
+    }
     const vx = mine.position.x - u.prev.x, vz = mine.position.z - u.prev.z;
     if (vx * vx + vz * vz > 1e-5) mine.rotation.y += shortestTurn(Math.atan2(-vx, -vz) - mine.rotation.y) * Math.min(1, dt * 6);
     const { rig, model } = u;
     const easeMotion = reducedMotion.matches;
-    const bat = model === 'bat', bird = model === 'bird';
-    const speed = bat ? 15 + u.anger * 10 : 4.4 + u.anger * 2;
+    const bat = model === 'bat', bird = model === 'bird' || model === 'hawk';
+    const speed = bat ? 15 + u.anger * 10 : (model === 'hawk' ? 5.6 : 4.4) + u.anger * 2;
     u.wingPhase += dt * speed;
     const glide = bird ? .45 + .55 * u.anger : 1;
     const beat = easeMotion ? .22 : Math.sin(u.wingPhase) * glide;
@@ -1467,7 +1491,7 @@ race=setupRooms({
 });
 document.querySelector('#length').textContent = String(state.length).padStart(2, '0');
 refreshStage();
-{ const wanted = new URLSearchParams(location.search).get('map'); buildMap(wanted in MAPS ? wanted : 'reef'); } // accepts ?map=crystal/garden deep links
+{ const wanted = new URLSearchParams(location.search).get('map'); buildMap(Object.hasOwn(MAPS,wanted) ? wanted : 'reef'); } // accepts arena deep links
 if (new URLSearchParams(location.search).get('beasts')) // ?beasts=1 seeds patrolling critters near spawn for previews/QA
   for (const off of [[6, 1, -7], [-7, 3, 5], [3, 2, 10]]) addPatrol({ position: state.position.clone().add(new THREE.Vector3(...off)) });
 { const fx = new URLSearchParams(location.search).get('fx'); if (fx in EFFECTS) { soloEffect = fx; effectTime = 999; } } // ?fx=magnet|double previews the power FX;
