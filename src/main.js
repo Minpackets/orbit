@@ -9,7 +9,7 @@ import { buildSnakeHead } from './snake-head.js';
 import { createPatrolModel } from './patrol-models.js';
 import { setupRooms } from './rooms.js';
 import { boostModels } from './boosts.js';
-import { EFFECTS, RACERS, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, FRUIT_CATCH_RADIUS, MAGNET_PULL, reward } from './race-rules.js';
+import { EFFECTS, RACERS, SKINS, skinHex, CLASSES, classAt, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, FRUIT_CATCH_RADIUS, MAGNET_PULL, reward } from './race-rules.js';
 import { createSound } from './sound.js';
 import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
 import { createAmbience, createBubbleVents, createBreath } from './particles.js';
@@ -319,7 +319,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   for (const part of starfruit.children) part.material.emissiveIntensity = data.dark ? 0 : 1;
 
   document.querySelector('#map-tag').textContent = data.tag;
-  document.querySelectorAll('.map-option').forEach(button => button.classList.toggle('active', button.dataset.map === key));
+  document.querySelectorAll('.map-option[data-map]').forEach(button => button.classList.toggle('active', button.dataset.map === key));
   clearMap();
   obstacleMeshes = blockers;
   bubbleVents.setVents(vents);
@@ -664,6 +664,7 @@ function endRun(reason) {
   sound.cue('collision');sparks.burst(state.position,'collision');
   gameOver = true;
   paused = true;
+  ability.active = null; // a frozen run must not leave the pill lit
   document.querySelector('.message-eyebrow').textContent = 'RUN COMPLETE';
   document.querySelector('.message-card h1').textContent = reason;
   document.querySelector('.message-card p').textContent = `You gathered ${score} points in stage ${stageIndex(fruitEaten) + 1} and grew to ${state.length} segments.` + (bestChain > 1 ? ` Your best chain was ${bestChain} fruit.` : '');
@@ -677,6 +678,7 @@ function resetGame(seed) {
   delete document.querySelector('#app').dataset.screen;
   chainCount = bestChain = chainExpires = 0;
   gameOver = false; paused = false; fruitEaten = 0; runTime = 0; produceIndex = 0; refreshStage();
+  ability.active = null; ability.until = 0; ability.ready = 0;
   setScore(0);
   document.querySelector('.message-eyebrow').textContent = 'RUN PAUSED';
   document.querySelector('.message-card h1').textContent = 'Take a breath.';
@@ -697,13 +699,13 @@ function axes() {
   x = clamp(x, -1, 1); y = clamp(y, -1, 1);
   return [x,y];
 }
-function updateSteering(dt) {
+function updateSteering(dt, turn = 1) {
   const [x,y]=axes();
   const up = bodyWorldUp;
   const right = bodyRight.crossVectors(state.direction, up).normalize();
   if (right.lengthSq() < 0.01) right.set(1, 0, 0);
-  const yaw = -x * 2.35 * dt;
-  const pitch = -y * 1.7 * dt;
+  const yaw = -x * 2.35 * turn * dt;
+  const pitch = -y * 1.7 * turn * dt;
   state.direction.applyAxisAngle(up, yaw).applyAxisAngle(right, pitch).normalize();
 }
 
@@ -804,8 +806,12 @@ function releasePull(fruit) {
   u.baseY = fruit.position.y; // resume bobbing from wherever it was dropped
 }
 function updateSnake(dt, elapsed) {
-  updateSteering(dt);
-  const velocity = 7.4 * speed * (soloEffect === 'sprint' && !race?.joined ? 1.8 : 1);
+  const cls = race?.joined ? null : classAt(soloClass); // race motion is engine-simulated; only solo wears the stats
+  if (cls && ability.active && runTime >= ability.until) ability.active = null;
+  updateSteering(dt, cls ? cls.turn : 1);
+  const velocity = 7.4 * speed * (cls ? cls.speed : 1)
+    * (soloEffect === 'sprint' && !race?.joined ? 1.8 : 1)
+    * (cls && ability.active === 'burn' ? 1.6 : 1);
   state.position.addScaledVector(state.direction, velocity * dt);
   const last = state.trail[0];
   if (!last || last.distanceTo(state.position) >= SEGMENT_SPACING * 0.52) state.trail.unshift(state.trail.pop().copy(state.position));
@@ -813,16 +819,18 @@ function updateSnake(dt, elapsed) {
   updateSnakeBody();
   headRoot.quaternion.setFromUnitVectors(forward, state.direction);
   updateSoloBoost(dt);
+  const gatherOn = cls && ability.active === 'gather';
+  const pullRange = gatherOn ? MAGNET_PULL * 1.5 : MAGNET_PULL;
   for (const fruit of fruitMeshes) {
     const u = fruit.userData;
-    const magnetOn = soloEffect === 'magnet';
     // Visible suction: inside the field the fruit accelerates into the head,
     // corkscrewing gently, and only pops on contact instead of blinking out.
+    const magnetOn = soloEffect === 'magnet' || gatherOn;
     if (magnetOn) {
       const to = magnetTo.subVectors(state.position, fruit.position);
       const d = to.length() || 1e-4;
-      if (d < MAGNET_PULL) {
-        const k = 1 - d / MAGNET_PULL;
+      if (d < pullRange) {
+        const k = 1 - d / pullRange;
         to.multiplyScalar(1 / d);
         u.vel ??= new THREE.Vector3();
         u.vel.addScaledVector(to, (14 + 64 * k * k) * dt);
@@ -836,7 +844,7 @@ function updateSnake(dt, elapsed) {
     if (!u.pulled) fruit.position.y = u.baseY + Math.sin(elapsed * 2.2 + fruit.position.x) * 0.17;
     fruit.rotation.y += dt * (u.pulled ? 3.4 : 0.48);
     fruit.scale.setScalar(1 + Math.sin(elapsed * 3 + fruit.position.z) * 0.06);
-    if (fruit.position.distanceTo(state.position) < (magnetOn ? 1.35 : FRUIT_CATCH_RADIUS)) {
+    if (fruit.position.distanceTo(state.position) < (magnetOn ? 1.35 : FRUIT_CATCH_RADIUS * (cls ? cls.catch : 1))) {
       world.remove(fruit);
       fruitMeshes = fruitMeshes.filter(item => item !== fruit);
       state.length = Math.min(MAX_LENGTH, state.length + GROWTH_PER_FRUIT);
@@ -867,7 +875,12 @@ function updateSnake(dt, elapsed) {
   chase(dt);
   updateBearing(dt);
   const obstacle = terrainHit(currentMap,obstacleMeshes,state.position,.42);
-  if (outsideArena(currentMap,state.position,.45)) endRun('Arena boundary');
+  if (cls && (ability.active === 'phase' || ability.active === 'steel')) {
+    // Phase and Steel shrug the world off for a moment - but when Phase
+    // lapses inside a wall, the next frame's check ends the run.
+    updatePatrols(dt);
+  }
+  else if (outsideArena(currentMap,state.position,.45)) endRun('Arena boundary');
   else if (obstacle === 'tree') endRun('Hit the oak');
   else if (obstacle) endRun('Terrain collision');
   else if (updatePatrols(dt)) endRun(MAPS[currentMap].enemy.hit);
@@ -958,6 +971,7 @@ function animate(time) {
   else {
     camera.lookAt(aim.copy(state.position).addScaledVector(state.direction, 5));
   }
+  updateAbilityHud();
   // Menus still refresh when textures finish loading, without continuously drawing a static arena.
   const inPlay = race?.joined ? race.playing : !paused && !gameOver;
   const moving=inPlay && (race?.joined || !mixer.open);
@@ -999,6 +1013,7 @@ window.addEventListener('keydown', e => {
   if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)) e.preventDefault();
   keyboard.add(key);
   if (key === 'f') toggleFullscreen();
+  if (key === 'shift' && !e.repeat) fireAbility();
   if (!race?.joined && (key === ' ' || key === 'escape')) setPaused(!paused);
   if (!race?.joined && key === 'p') setPaused(!paused);
   if (!race?.joined && key === 'r' && (gameOver || !paused)) resetGame();
@@ -1069,11 +1084,18 @@ for(const key of ['music','effects']){
   });
   if(key==='effects')slider.addEventListener('change',()=>sound.cue('apple'));
 }
-document.querySelector('#maps-toggle').addEventListener('click', event => {
-  const open = document.querySelector('#app').classList.toggle('choosing-map');
-  event.currentTarget.setAttribute('aria-expanded', String(open));
-  if (open && !paused) setPaused(true);
-});
+const panelToggles={map:document.querySelector('#maps-toggle'),skin:document.querySelector('#skins-toggle'),class:document.querySelector('#classes-toggle')};
+function togglePanel(panel){
+  const app=document.querySelector('#app');
+  const open=!app.classList.contains('choosing-'+panel);
+  app.classList.remove('choosing-map','choosing-skin','choosing-class'); // one panel at a time, like tabs
+  if(open)app.classList.add('choosing-'+panel);
+  for(const key of ['map','skin','class'])panelToggles[key].setAttribute('aria-expanded',String(open&&key===panel));
+  if(open&&!paused)setPaused(true);
+}
+panelToggles.map.addEventListener('click',()=>togglePanel('map'));
+panelToggles.skin.addEventListener('click',()=>togglePanel('skin'));
+panelToggles.class.addEventListener('click',()=>togglePanel('class'));
 function habitatIntro() {
   return currentMap === 'crystal' ? 'Sweep your flashlight through the cavern to find fruit. Bats start patrolling after three catches.'
     : `Collect the fruit. After three catches, angry ${MAPS[currentMap].enemy.name} start patrolling the harvest.`;
@@ -1090,6 +1112,7 @@ document.querySelectorAll('.map-option').forEach(button => button.addEventListen
     document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
     document.querySelector('.message-card p').textContent = habitatIntro();
   } else resetGame();
+  if (!race?.joined) applySoloSkin(); // racer emissive depends on the map's light
 }));
 window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); setRenderScale(); renderer.setSize(innerWidth, innerHeight); composer?.setSize(innerWidth, innerHeight); });
 
@@ -1099,13 +1122,14 @@ const raceItems=new Map();
 let mySlot=0;
 const forward=new THREE.Vector3(0,0,-1);
 let raceHeadSkin, raceBodySkin, soloArena;
-function racerSkin(base,slot,head,dark) {
-  const skin=base.clone();
-  skin.vertexColors=head;
-  skin.color.setHex(RACERS[slot].color);
-  skin.emissive.copy(skin.color);
-  skin.emissiveIntensity=dark ? .058 : .15;
-  skin.onBeforeCompile=shader=>{
+function racerSkin(base,skin,head,dark) {
+  const tint=base.clone();
+  if(!skin) return tint; // classic keeps its native vertex-colored scales
+  tint.vertexColors=head;
+  tint.color.setHex(RACERS[skin-1].color);
+  tint.emissive.copy(tint.color);
+  tint.emissiveIntensity=dark ? .058 : .15;
+  tint.onBeforeCompile=shader=>{
     const scales=THREE.ShaderChunk.map_fragment.replace('diffuseColor *= sampledDiffuseColor;',`
       float scaleShade=dot(sampledDiffuseColor.rgb,vec3(.2126,.7152,.0722));
       diffuseColor.rgb*=mix(.32,1.0,scaleShade);
@@ -1113,14 +1137,145 @@ function racerSkin(base,slot,head,dark) {
     `);
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',scales);
   };
-  return skin;
+  return tint;
 }
 function swapHeadSkin(root,before,after) {
   root.traverse(part=>{if (part.isMesh && part.material===before) part.material=after;});
 }
+// A chosen skin belongs to the player, not a seat: index 0 keeps the classic
+// vertex-colored scales, index n wears RACERS[n-1]'s tint in solo and in
+// multiplayer alike. Race renderings read the room roster (raceProfiles),
+// which falls back to the old slot colors so older clients keep working.
+let soloSkin=Math.min(Math.max(0,Number(localStorage.getItem('orbitSnakeSkin'))||0),SKINS.length-1);
+// Class is identity too: its stats only run in solo physics (race motion is
+// simulated by the engine), and its ability fires solo locally or over the
+// wire in a room. Timers ride runTime, the solo game clock.
+let soloClass=Math.min(Math.max(0,Number(localStorage.getItem('orbitSnakeClass'))||0),CLASSES.length-1);
+const ability={active:null,until:0,ready:0};
+let raceAb=null,raceCd=0; // own ability state mirrored from host frames
+let ownGhosted=false;
+let profileName=(localStorage.getItem('orbitRacerName')||'').slice(0,16);
+const raceProfiles=new Map();
+const skinOf=slot=>Number.isInteger(raceProfiles.get(slot)?.skin)?raceProfiles.get(slot).skin:slot+1;
+const nameOf=slot=>raceProfiles.get(slot)?.name||RACERS[slot].name;
+let soloHeadSkin,soloBodySkin;
+function clearSoloSkin() {
+  if(!soloBodySkin) return;
+  swapHeadSkin(headRoot,soloHeadSkin,headMaterial);
+  bodyMesh.material=bodyMaterial;
+  soloHeadSkin.dispose();soloBodySkin.dispose();
+  soloHeadSkin=soloBodySkin=null;
+}
+function applySoloSkin() {
+  clearSoloSkin();
+  if(!soloSkin||race?.joined) return;
+  const dark=MAPS[currentMap].dark;
+  soloHeadSkin=racerSkin(headMaterial,soloSkin,true,dark);
+  soloBodySkin=racerSkin(bodyMaterial,soloSkin,false,dark);
+  swapHeadSkin(headRoot,headMaterial,soloHeadSkin);
+  bodyMesh.material=soloBodySkin;
+}
+function syncSkins(){
+  document.querySelectorAll('.skin-option,.race-swatch').forEach(b=>b.classList.toggle('active',Number(b.dataset.skin)===soloSkin));
+}
+function setSoloSkin(i){
+  soloSkin=i;localStorage.setItem('orbitSnakeSkin',String(i));syncSkins();
+  // In a room the change only takes effect between matches: it rides to the
+  // host as a profile update, and the roster echo re-skins when not playing.
+  if(race?.joined) race.shareProfile(); else applySoloSkin();
+}
+const skinRow=document.querySelector('#snake-skins');
+for(const [i,racer] of SKINS.entries()) {
+  const option=document.createElement('button');
+  option.className='map-option skin-option';option.dataset.skin=i;
+  const thumb=document.createElement('span');
+  thumb.className='map-thumb skin-thumb'+(racer?'':' classic-thumb');
+  if(racer)thumb.style.background='#'+racer.color.toString(16).padStart(6,'0');
+  const strong=document.createElement('strong');strong.textContent=racer?racer.name:'Classic';
+  const small=document.createElement('small');small.textContent=racer?'Multiplayer color':'Default scales';
+  const label=document.createElement('span');label.append(strong,small);
+  const check=document.createElement('span');check.className='map-check';check.setAttribute('aria-hidden','true');check.textContent='✓';
+  option.append(thumb,label,check);
+  option.addEventListener('click',()=>setSoloSkin(i));
+  skinRow.append(option);
+}
+const raceSkinRow=document.querySelector('#race-skins');
+for(const [i,racer] of SKINS.entries()) {
+  const swatch=document.createElement('button');
+  swatch.type='button';swatch.className='race-swatch';swatch.dataset.skin=i;
+  swatch.style.background=racer?'#'+racer.color.toString(16).padStart(6,'0'):'linear-gradient(135deg,#8ef0bd,#2a9b77 52%,#c5dea0)';
+  swatch.title=swatch.ariaLabel=racer?racer.name:'Classic';
+  swatch.addEventListener('click',()=>setSoloSkin(i));
+  raceSkinRow.append(swatch);
+}
+const nameField=document.querySelector('#racer-name');
+nameField.value=profileName;
+nameField.addEventListener('input',()=>{
+  profileName=nameField.value.trim().slice(0,16);
+  localStorage.setItem('orbitRacerName',nameField.value.slice(0,16));
+  if(race?.joined) race.shareProfile();
+});
+syncSkins();
+if(soloSkin) applySoloSkin();
+// Class is chosen like colour: a rail panel for solo, chips in the lobby box
+// for multiplayer. Solo physics read it live; in a room it rides along as a
+// profile update, and only the engine (host or server) applies the numbers.
+function syncClasses(){
+  document.querySelectorAll('.class-option,.race-class').forEach(b=>b.classList.toggle('active',Number(b.dataset.cls)===soloClass));
+}
+function setSoloClass(i){
+  soloClass=i;localStorage.setItem('orbitSnakeClass',String(i));syncClasses();
+  if(race?.joined) race.shareProfile();
+}
+const classRow=document.querySelector('#snake-classes');
+for(const [i,c] of CLASSES.entries()) {
+  const option=document.createElement('button');
+  option.className='map-option class-option';option.dataset.cls=i;
+  const label=document.createElement('span');
+  const strong=document.createElement('strong');strong.textContent=c.name;
+  const small=document.createElement('small');small.textContent=c.blurb;
+  const ab=document.createElement('small');ab.className='class-ability';ab.textContent=c.ability.name+' — '+c.ability.text+' · Shift';
+  label.append(strong,small,ab);
+  const check=document.createElement('span');check.className='map-check';check.setAttribute('aria-hidden','true');check.textContent='✓';
+  option.append(label,check);
+  option.addEventListener('click',()=>setSoloClass(i));
+  classRow.append(option);
+}
+const raceClassRow=document.querySelector('#race-classes');
+for(const [i,c] of CLASSES.entries()) {
+  const chip=document.createElement('button');
+  chip.type='button';chip.className='race-class';chip.dataset.cls=i;
+  chip.textContent=c.name;chip.title=c.ability.name+' — '+c.ability.text;
+  chip.addEventListener('click',()=>setSoloClass(i));
+  raceClassRow.append(chip);
+}
+function fireAbility(){
+  if(race?.joined){ if(race.playing) race.act(); return; }
+  if(paused||gameOver) return;
+  const a=classAt(soloClass).ability;
+  if(runTime<ability.ready) return;
+  ability.active=a.id;ability.until=runTime+a.dur;ability.ready=runTime+a.cd;
+  showToast(a.id==='phase'||a.id==='steel' ? a.name+' · nothing can touch you' : a.name+'!');
+}
+const abilityPill=document.querySelector('#ability-pill');
+abilityPill.addEventListener('click',fireAbility); // the pill doubles as the touch button
+function ghostMaterials(list,ghosted){
+  for(const m of list) if(m) { m.transparent=ghosted; m.depthWrite=!ghosted; m.opacity=ghosted?.35:1; }
+}
+function updateAbilityHud(){
+  const active=race?.joined?raceAb:ability.active;
+  const cd=race?.joined?raceCd:Math.max(0,Math.ceil(ability.ready-runTime));
+  const hidden=!!document.querySelector('#app').dataset.screen||(race?.joined&&!race.playing);
+  abilityPill.hidden=hidden;
+  if(hidden) return;
+  abilityPill.dataset.state=active?'on':cd>0?'cool':'ready';
+  abilityPill.querySelector('.ab-name').textContent=active||classAt(soloClass).ability.name;
+  abilityPill.querySelector('.ab-time').textContent=!active&&cd>0?cd+'s':'';
+}
+syncClasses();
 const collarGeometry = new THREE.TorusGeometry(.38,.045,7,28);
-function racerCollar(slot, map) {
-  const color = RACERS[slot].color;
+function racerCollar(skin, map) {
+  const color = skinHex(skin);
   const material = map === 'crystal' ? new THREE.MeshStandardMaterial({color})
     : new THREE.MeshBasicMaterial({color});
   const mesh=new THREE.Mesh(collarGeometry,material);
@@ -1149,29 +1304,53 @@ function clearRace() {
   raceItems.clear();fruitMeshes=[];
 }
 function makePeer(slot) {
-  let root=snakeRoot, head=headRoot, geometry=bodyGeometry, snake=state,tint,headTint,collar,lamp,effects;
+  let root=snakeRoot, head=headRoot, geometry=bodyGeometry, snake=state,tint,headTint,collar,lamp,effects,body;
   if(slot!==mySlot) {
     root=new THREE.Group();head=headRoot.clone();geometry=bodyGeometry.clone();
-    const dark=MAPS[currentMap].dark;
-    tint=racerSkin(bodyMaterial,slot,false,dark);
-    headTint=racerSkin(headMaterial,slot,true,dark);
+    const dark=MAPS[currentMap].dark, skin=skinOf(slot);
+    tint=racerSkin(bodyMaterial,skin,false,dark);
+    headTint=racerSkin(headMaterial,skin,true,dark);
     swapHeadSkin(head,raceHeadSkin,headTint);
     effects=createPowerFx(world);
-    collar=racerCollar(slot,currentMap);
+    collar=racerCollar(skin,currentMap);
     if(localCollar)head.remove(head.getObjectByName('local-collar'));
     head.add(collar);
-    const body=new THREE.Mesh(geometry,tint);body.frustumCulled=false;
+    body=new THREE.Mesh(geometry,tint);body.frustumCulled=false;
     if (currentMap === 'crystal') {
       body.receiveShadow = true;
       head.traverse(part=>{if(part.isMesh)part.receiveShadow=true;});
-      lamp = createRivalCaveLamp(scene,head,RACERS[slot].color);
+      lamp = createRivalCaveLamp(scene,head,skinHex(skin));
       rivalLamps.push(lamp);
       ambience.setRivalLamps(rivalLamps);
     }
     root.add(head,body);world.add(root);
     snake={position:new THREE.Vector3(),direction:new THREE.Vector3(),length:5,trail:[]};
   }
-  return {root,head,geometry,snake,tint,target:new THREE.Vector3(),facing:new THREE.Vector3(),life:-1,headTint,collar,lamp,effects,effect:null};
+  return {root,head,geometry,body,snake,tint,target:new THREE.Vector3(),facing:new THREE.Vector3(),life:-1,headTint,collar,lamp,effects,effect:null};
+}
+function reskinRace() {
+  // A roster change between matches: rebuild every racer material from the
+  // players' chosen skins. Never called mid-race, so the "lock" holds.
+  if(!race?.joined) return;
+  const dark=MAPS[currentMap].dark, mine=skinOf(mySlot);
+  swapHeadSkin(headRoot,raceHeadSkin,headMaterial);
+  raceHeadSkin.dispose();raceBodySkin.dispose();
+  raceHeadSkin=racerSkin(headMaterial,mine,true,dark);
+  raceBodySkin=racerSkin(bodyMaterial,mine,false,dark);
+  swapHeadSkin(headRoot,headMaterial,raceHeadSkin);
+  bodyMesh.material=raceBodySkin;
+  if(localCollar)localCollar.material.color.setHex(skinHex(mine));
+  document.querySelector('#status-text').textContent=nameOf(mySlot);
+  for(const [slot,peer] of peers) {
+    if(peer.root===snakeRoot) continue;
+    const skin=skinOf(slot);
+    const tint=racerSkin(bodyMaterial,skin,false,dark), headTint=racerSkin(headMaterial,skin,true,dark);
+    swapHeadSkin(peer.head,peer.headTint,headTint);
+    if(peer.body)peer.body.material=tint;else peer.geometry.material=tint;
+    peer.tint.dispose();peer.headTint.dispose();
+    peer.tint=tint;peer.headTint=headTint;peer.ghosted=false;
+    if(peer.collar)peer.collar.material.color.setHex(skinHex(skin));
+  }
 }
 function raceItem(item) {
   let mesh=raceItems.get(item.id);
@@ -1214,15 +1393,17 @@ race=setupRooms({
   join(map,slot,mode,seed){
     delete document.querySelector('#app').dataset.screen;
     mySlot=slot; gameOver=false;paused=false; // race motion gates on race.joined; a stale 'paused' here would deafen mouse/joystick steering for the whole race
+    raceProfiles.clear(); // the new room's roster arrives with its first lobby
     document.querySelector('.status-pill').classList.remove('paused');
     soloArena={map:currentMap,seed:layoutSeed};
-    localCollar=racerCollar(slot,map);localCollar.name='local-collar';headRoot.add(localCollar);
-    raceHeadSkin=racerSkin(headMaterial,slot,true,MAPS[map].dark);
-    raceBodySkin=racerSkin(bodyMaterial,slot,false,MAPS[map].dark);
+    clearSoloSkin(); // race skins clone the base materials, so solo tints must come off first
+    localCollar=racerCollar(skinOf(slot),map);localCollar.name='local-collar';headRoot.add(localCollar);
+    raceHeadSkin=racerSkin(headMaterial,skinOf(slot),true,MAPS[map].dark);
+    raceBodySkin=racerSkin(bodyMaterial,skinOf(slot),false,MAPS[map].dark);
     swapHeadSkin(headRoot,headMaterial,raceHeadSkin);
     bodyMesh.material=raceBodySkin;
     document.body.classList.add('racing');document.querySelector('#message').classList.remove('show');
-    document.querySelector('#mode').textContent=MODE_NAMES[mode].toUpperCase();document.querySelector('#status-text').textContent=RACERS[slot].name;
+    document.querySelector('#mode').textContent=MODE_NAMES[mode].toUpperCase();document.querySelector('#status-text').textContent=nameOf(slot);
     buildMap(map,seed);
   },
   finish(won){
@@ -1233,8 +1414,15 @@ race=setupRooms({
       peer.effects?.update(fxTime,peer.snake.position,peer.snake.direction,null);
     }
   },
-  start(mode){sound.cue('start');clearRace();soloEffect=null;setScore(0);runTime=0;effectHud(null,0);showToast((mode==='deathsnake'?'Survive the first crash':'First to 100')+' · '+RACERS[mySlot].name);},
+  start(mode){sound.cue('start');clearRace();soloEffect=null;setScore(0);runTime=0;effectHud(null,0);reskinRace();raceAb=null;raceCd=0;ownGhosted=false;showToast((mode==='deathsnake'?'Survive the first crash':'First to 100')+' · '+nameOf(mySlot));},
   members(slots){ for(const [slot,peer] of peers)if(!slots.includes(slot)){removePeer(peer);peers.delete(slot);}},
+  profiles(entries,apply){
+    for(const entry of entries)if(Number.isInteger(entry?.slot))raceProfiles.set(entry.slot,entry);
+    if(apply)reskinRace(); // between matches only; rooms.js withholds this mid-race
+  },
+  profile(){ return { name: profileName, skin: soloSkin, cls: soloClass }; },
+  racerName:slot=>nameOf(slot),
+  ability(slot,id){ if(slot!==mySlot)showToast(nameOf(slot)+' · '+id+'!'); },
   items(items){items.forEach(raceItem);},
   pickup(msg,slot){
     const item=raceItems.get(msg.item.id);
@@ -1267,6 +1455,8 @@ race=setupRooms({
         if(p.slot===slot)camera.position.copy(peer.target).addScaledVector(peer.facing,-7.5).y+=2.9;
       }
       peer.effect=p.effect || null;
+      const ghosted=p.ab==='phase';
+      if(peer.ghosted!==ghosted){peer.ghosted=ghosted;ghostMaterials([peer.tint,peer.headTint],ghosted);}
       snake.length=p.length ?? Math.min(MAX_LENGTH,5+p.catches*2);
       if(p.slot===slot){
         if(score!==p.score)setScore(p.score);
@@ -1274,11 +1464,14 @@ race=setupRooms({
         if(document.querySelector('#length').textContent!==length)document.querySelector('#length').textContent=length;
         soloEffect=p.effect||null;effectTime=p.remaining||0; // server-driven, also feeds the power FX
         effectHud(p.effect,p.remaining);
+        raceAb=p.ab||null;raceCd=p.cd||0;
+        if(ownGhosted!==ghosted){ownGhosted=ghosted;ghostMaterials([raceBodySkin,raceHeadSkin],ghosted);}
       }
     }
   },
   leave(){
     clearRace();
+    raceAb=null;raceCd=0;ownGhosted=false;
     swapHeadSkin(headRoot,raceHeadSkin,headMaterial);
     bodyMesh.material=bodyMaterial;
     raceHeadSkin.dispose();raceBodySkin.dispose();
@@ -1287,6 +1480,7 @@ race=setupRooms({
     headRoot.remove(localCollar);localCollar.material.dispose();localCollar=null;
     document.body.classList.remove('racing');document.querySelector('#mode').textContent='SOLO RUN';
     resetGame(seed);setPaused(true);
+    applySoloSkin();
   }
 });
 document.querySelector('#length').textContent = String(state.length).padStart(2, '0');

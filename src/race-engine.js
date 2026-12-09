@@ -1,8 +1,11 @@
 import {
   GOAL,
   EFFECTS,
+  RACERS,
   FRUIT_CATCH_RADIUS,
   MAGNET_PULL,
+  classAt,
+  CLASSES,
   reward,
   roundLength,
 } from "./race-rules.js";
@@ -32,6 +35,16 @@ function home(p, opening) {
   p.life++;
   seedTrail(p);
 }
+// Player-chosen identity: a display name plus one of the selectable skins
+// (0 keeps the classic scales). Anything malformed falls back to null so
+// peers use slot defaults, matching how older builds behaved.
+function cleanProfile(value) {
+  return {
+    name: typeof value?.name === "string" && value.name.trim() ? value.name.trim().slice(0, 16) : null,
+    skin: Number.isInteger(value?.skin) && value.skin >= 0 && value.skin <= RACERS.length ? value.skin : null,
+    cls: Number.isInteger(value?.cls) && value.cls >= 0 && value.cls < CLASSES.length ? value.cls : 0,
+  };
+}
 
 // Each room has one simulation, owned by the Node server or the browser hosting the race.
 export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
@@ -58,6 +71,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       phase: room.phase,
       host: room.host,
       members: [...room.players.values()].map((p) => p.slot),
+      profiles: [...room.players.values()].map((p) => ({ slot: p.slot, name: p.name ?? null, skin: p.skin ?? null, cls: p.cls })),
       winner: room.winner,
       result: room.result,
     }, recipient);
@@ -81,6 +95,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         length: p.length,
         effect: p.effect,
         remaining: Math.ceil(p.time),
+        ab: p.act ?? null,
+        cd: Math.max(0, Math.ceil((p.readyAt - room.elapsed) / 30)),
       })),
     }, recipient);
   }
@@ -110,7 +126,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     room.elapsed = 0;
     for (const p of room.players.values()) {
       home(p, openings[p.slot]);
-      Object.assign(p, { score: 0, catches: 0, length: 5, grace: 0, effect: null, time: 0 });
+      Object.assign(p, { score: 0, catches: 0, length: 5, grace: 0, effect: null, time: 0, act: null, actUntil: 0, readyAt: 0 });
       const appleDistance = Math.min(10,openings[p.slot].runway-1);
       const opening = mode === "deathsnake" ? [["apple",appleDistance]]
         : [["magnet",Math.min(4,appleDistance*.5)],["apple",appleDistance]];
@@ -142,23 +158,26 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     lobby(room);
   }
   function pullFruit(players, hits) {
-    const magnets = players.filter(p=>p.effect==="magnet" && !hits.has(p.slot));
+    // Magnet power-ups pull at stock range; Gather is a Forager's wider field.
+    const magnets = players.filter(p=>(p.effect==="magnet"||p.act==="gather") && !hits.has(p.slot))
+      .map(p=>[p, Math.max(p.effect==="magnet" ? MAGNET_PULL : 0, p.act==="gather" ? MAGNET_PULL*1.5 : 0)]);
     if (!magnets.length && !displaced.size) return;
     for (const item of room.items) {
       if (EFFECTS[item.kind]) continue;
       let target;
-      let nearest = MAGNET_PULL;
-      for (const player of magnets) {
+      let nearest = Infinity, nearestRange = MAGNET_PULL;
+      for (const [player, range] of magnets) {
         const length = distance(player,item);
-        if (length >= nearest || !clearPull(room.map,blockers,item,player,length)) continue;
+        if (length >= range || length >= nearest || !clearPull(room.map,blockers,item,player,length)) continue;
         target = player;
         nearest = length;
+        nearestRange = range;
       }
       if (!target || nearest < .001) {
         if (displaced.has(item.id)) displaced.set(item.id,false);
         continue;
       }
-      const pullSpeed = 10 + 12 * (1 - nearest/MAGNET_PULL);
+      const pullSpeed = 10 + 12 * (1 - nearest/nearestRange);
       const fraction = Math.min(1,pullSpeed*dt/nearest);
       const next = {
         x:item.x+(target.x-item.x)*fraction,
@@ -177,14 +196,17 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     const players = [...room.players.values()];
     room.elapsed++;
     for (const p of players) {
+      const c = classAt(p.cls);
       p.previous.x = p.x;
       p.previous.y = p.y;
       p.previous.z = p.z;
       p.grace = Math.max(0, p.grace - 1);
       p.length = roundLength(mode, p.catches, room.elapsed);
-      p.yaw += p.sx * 1.65 * dt;
-      p.pitch = clamp(p.pitch - p.sy * 1.22 * dt, -1.35, 1.35);
-      const travel = (6.6 + 0.12 * Math.min(p.catches, 12)) * dt * (p.effect === "sprint" ? 1.55 : 1);
+      if (p.act && room.elapsed >= p.actUntil) p.act = null;
+      p.yaw += p.sx * 1.65 * c.turn * dt;
+      p.pitch = clamp(p.pitch - p.sy * 1.22 * c.turn * dt, -1.35, 1.35);
+      const travel = (6.6 + 0.12 * Math.min(p.catches, 12)) * dt * c.speed *
+        (p.effect === "sprint" ? 1.55 : 1) * (p.act === "burn" ? 1.6 : 1);
       p.x += Math.sin(p.yaw) * Math.cos(p.pitch) * travel;
       p.z -= Math.cos(p.yaw) * Math.cos(p.pitch) * travel;
       p.y += Math.sin(p.pitch) * travel;
@@ -200,6 +222,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         if (terrain) hits.set(p.slot,terrain);
       }
     }
+    // Phase and Steel ride out whatever they touched; the danger resumes the
+    // moment the ability lapses, so phasing into a wall is still fatal.
+    for (const p of players)
+      if ((p.act === "phase" || p.act === "steel") && hits.has(p.slot)) hits.delete(p.slot);
     if (mode === "deathsnake" && hits.size) {
       finishDeathsnake(hits);
       return;
@@ -209,7 +235,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       if (hits.has(p.slot)) {
         p.grace = 30;
         home(p, openings[p.slot]);
-        p.score = Math.max(0, p.score - 10);
+        p.score = Math.max(0, p.score - Math.round(10 * classAt(p.cls).penalty));
         p.effect = null;
         p.time = 0;
         continue;
@@ -217,7 +243,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       recordTrail(p);
       for (const item of room.items) {
         const power = EFFECTS[item.kind];
-        if (distance(p, item) > (power ? 1.35 : FRUIT_CATCH_RADIUS))
+        if (distance(p, item) > (power ? 1.35 : FRUIT_CATCH_RADIUS * classAt(p.cls).catch))
           continue;
         let points = 0;
         if (power) {
@@ -279,9 +305,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   }
   return {
     get size() { return room.players.size; },
-    add(socket, lanAddress, protocol = 2, playerId) {
+    add(socket, lanAddress, protocol = 2, playerId, profile) {
       const current = room.players.get(socket);
       if (current) {
+        if (profile) Object.assign(current, cleanProfile(profile));
         confirmSeat(socket, current.slot, lanAddress);
         lobby(room, socket);
         if (room.phase === "playing") {
@@ -298,6 +325,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           // switch hands the old link's close first, but not always). Hand the
           // seat over instead of refusing, so reconnects never lose progress.
           room.players.delete(prior[0]);
+          if (profile) Object.assign(prior[1], cleanProfile(profile));
           room.players.set(socket, prior[1]);
           confirmSeat(socket, prior[1].slot, lanAddress);
           lobby(room, socket);
@@ -319,7 +347,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       }
       const used = new Set([...room.players.values()].map((p) => p.slot));
       const slot = [0, 1, 2, 3].find((i) => !used.has(i));
-      room.players.set(socket, { slot, life: 0, playerId });
+      room.players.set(socket, { slot, life: 0, playerId, ...cleanProfile(profile) });
       confirmSeat(socket, slot, lanAddress);
       lobby(room);
       return true;
@@ -327,6 +355,27 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     input(socket, msg) {
       const p = room.players.get(socket);
       if (!p) return;
+      if (msg.type === "profile") {
+        // Names, skins and classes may change between matches; the rebroadcast
+        // lobby is what clients render from, and clients ignore swaps mid-race.
+        const clean = cleanProfile(msg);
+        if (room.phase === "playing" && p.cls !== undefined) clean.cls = p.cls; // class locked while a match runs
+        Object.assign(p, clean);
+        lobby(room);
+        return;
+      }
+      if (msg.type === "act" && room.phase === "playing") {
+        // The one button every class gets: fire the ability if it is off
+        // cooldown. Timing is host-authoritative; clients just show it.
+        const a = classAt(p.cls).ability;
+        if (room.elapsed >= (p.readyAt ?? 0)) {
+          p.act = a.id;
+          p.actUntil = room.elapsed + Math.round(a.dur * 30);
+          p.readyAt = room.elapsed + Math.round(a.cd * 30);
+          publish(room, "ability", { slot: p.slot, id: a.id });
+        }
+        return;
+      }
       if (
         msg.type === "start" &&
         p.slot === room.host &&

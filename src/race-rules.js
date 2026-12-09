@@ -10,6 +10,27 @@ export const RACERS = [
   { name: "Iris", color: 0xc4a0ff },
   { name: "Lagoon", color: 0x85dfff },
 ];
+// Selectable skins, shared by solo and multiplayer: index 0 keeps the classic
+// vertex-colored scales, index n>0 wears RACERS[n-1]'s tint. skinHex gives a
+// representative color for collars, lamps, and swatches (classic is its own
+// dorsal green, close to Jade but textured rather than flat).
+export const SKINS = [null, ...RACERS];
+export const CLASSIC_COLOR = 0x6ad4a2;
+export const skinHex = skin => skin ? RACERS[skin - 1]?.color ?? CLASSIC_COLOR : CLASSIC_COLOR;
+// Snake classes: a passive stat profile plus one active ability (Shift key,
+// or tap the HUD pill). Stats multiply the game's baseline numbers; the
+// ability id is what the simulators switch on, so keep ids stable online.
+export const CLASSES = [
+  { name: "Comet", blurb: "Raw speed, wider turns.", speed: 1.08, turn: 0.9, catch: 1, penalty: 1,
+    ability: { id: "burn", name: "Burn", cd: 14, dur: 3, text: "3s of surging speed" } },
+  { name: "Anchor", blurb: "Heavy, slow, hard to hurt.", speed: 0.92, turn: 0.85, catch: 1, penalty: 0.5,
+    ability: { id: "steel", name: "Steel", cd: 18, dur: 3.5, text: "3.5s of immunity" } },
+  { name: "Forager", blurb: "Fruit leans toward you.", speed: 0.95, turn: 1, catch: 1.35, penalty: 1,
+    ability: { id: "gather", name: "Gather", cd: 12, dur: 2.5, text: "2.5s pulling far fruit" } },
+  { name: "Phantom", blurb: "Quick turns, slender catch.", speed: 1, turn: 1.25, catch: 0.85, penalty: 1,
+    ability: { id: "phase", name: "Phase", cd: 16, dur: 2.5, text: "2.5s slipping through all" } },
+];
+export const classAt = i => CLASSES[Number.isInteger(i) && i >= 0 && i < CLASSES.length ? i : 0];
 // Give pickups a little clearance around the visible head and fruit.
 export const FRUIT_CATCH_RADIUS = 1.5;
 export const MAGNET_PULL = 7.5;

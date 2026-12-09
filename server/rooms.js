@@ -77,7 +77,7 @@ export function attachRooms(server) {
         }
         if (!room) {
           send(socket, { type: "error", message: "Room unavailable. Check the code." });
-        } else if (room.add(socket, lanAddress, msg.protocol ?? 1, msg.playerId)) {
+        } else if (room.add(socket, lanAddress, msg.protocol ?? 1, msg.playerId, msg.profile)) {
           socket.room = room;
         }
         return;
