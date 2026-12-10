@@ -6,6 +6,9 @@ import {
   MAGNET_PULL,
   classAt,
   CLASSES,
+  MAX_LENGTH,
+  STAR,
+  STAR_BONUS,
   reward,
   roundLength,
 } from "./race-rules.js";
@@ -128,7 +131,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     room.elapsed = 0;
     for (const p of room.players.values()) {
       home(p, openings[p.slot]);
-      Object.assign(p, { score: 0, catches: 0, length: 5, grace: 0, effect: null, time: 0, act: null, actUntil: 0, readyAt: 0, boost: false, boosting: false, beam: false, beamTick: 0, burn: 0, burned: 0, scoreBurn: 0, extra: 0, grow: 0, chain: 0, chainUntil: 0 });
+      Object.assign(p, { score: 0, catches: 0, length: 5, grace: 0, effect: null, time: 0, act: null, actUntil: 0, readyAt: 0, boost: false, boosting: false, beam: false, segOwed: 0, coinOwed: 0, siphonSeg: 0, siphonScore: 0, cinders: 0, burn: 0, burned: 0, scoreBurn: 0, extra: 0, grow: 0, chain: 0, chainUntil: 0 });
       const appleDistance = Math.min(10,openings[p.slot].runway-1);
       const opening = mode === "deathsnake" ? [["apple",appleDistance]]
         : [["magnet",Math.min(4,appleDistance*.5)],["apple",appleDistance]];
@@ -146,6 +149,12 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       : ["double","double","magnet","magnet"];
     for (const kind of ["pear","mandarin","apple","pear",...powers])
       room.items.push({ id: room.items.length, kind, ...randomSpot(room) });
+    // Cinders needs its golden fruit on the board before the first burn, so every
+    // Beam snake starts the round with a star of its own somewhere in the arena.
+    // What the line burns drags that star to the point of contact.
+    for (const p of room.players.values())
+      if (classAt(p.cls).passive?.star)
+        room.items.push({ id: room.items.length, kind: STAR, caster: p.slot, ...randomSpot(room) });
     lobby(room);
     publish(room, "items", { items: room.items });
     snapshot(room);
@@ -160,14 +169,27 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     lobby(room);
   }
   function beamBurns(players) {
-    // A beam is a ray, not an area: whoever's head sits along it loses a segment
-    // every `tick` seconds of contact, and a graze along the visible body does it
-    // at half rate. Length is the currency in both modes - it is the thing a
-    // snake can actually feel, and it heals the same way: with fruit.
+    // A beam is a ray, not an area. Whatever is held on the line pays 5/3 of
+    // what the caster pays to keep it lit - body first, purse alongside it -
+    // and half of everything stripped off sticks to the caster. That is the
+    // whole trick of the kit: an empty line is ruinous and a connected one
+    // nearly pays for itself. A graze along the visible body does it at half
+    // rate, and nothing is taken below the tail floor or past a rival's purse.
+    // Anything the line drains all the way down to that floor is finished with:
+    // the slots it kills belong to the caller, which folds them into the same
+    // contact list as walls, tails and heads.
+    const killed = new Map();
     for (const p of players) {
       if (!p.beam) continue;
       const a = classAt(p.cls).ability;
       const range = a.range ?? 14, reach = (a.width ?? .62) + .55;
+      const prey = a.prey ?? 5 / 3, keep = a.keep ?? .5;
+      // The line leaves six segments of body behind - the same floor the caster
+      // burns down to - and the tick a rival crosses it is the tick they are
+      // finished. Six rather than the game's own tail of five so that reaching
+      // the bottom means the burn got there first.
+      const floor = a.floor ?? a.min ?? 6;
+      const segs = (a.drain ?? 1) * prey, coins = segs * (a.points ?? 5);
       const dx = Math.sin(p.yaw) * Math.cos(p.pitch);
       const dy = Math.sin(p.pitch);
       const dz = -Math.cos(p.yaw) * Math.cos(p.pitch);
@@ -175,23 +197,63 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         const along = x * dx + y * dy + z * dz;
         return along > 0 && along <= range && x * x + y * y + z * z - along * along < reach * reach;
       };
+      let cooked = null; // the last rival the line actually took body from
       for (const v of players) {
         if (v === p || v.grace) continue;
         let rate = 0;
         if (onLine(v.x - p.x, v.y - p.y, v.z - p.z)) rate = 1;
         else for (let i = 6; v.trail && i < v.trail.length && i < (v.length - 1) * 2; i += 6)
           if (onLine(v.trail[i].x - p.x, v.trail[i].y - p.y, v.trail[i].z - p.z)) { rate = .5; break; }
-        if (!rate) { v.beamTick = 0; continue; }
-        v.beamTick = (v.beamTick || 0) + rate * dt;
-        const burn = a.tick ?? .35;
-        while (v.beamTick >= burn) {
-          if (v.length <= 5) { v.beamTick = 0; break; } // no banked debt at the tail floor
-          v.beamTick -= burn;
-          v.burned += 1;
+        if (!rate) { v.segOwed = v.coinOwed = 0; continue; } // the contact broke: no debt banks
+        const whole = Math.max(0, Math.floor(v.length - floor)); // body the line can take
+        v.segOwed = (v.segOwed || 0) + segs * rate * dt;
+        const taken = Math.min(Math.floor(v.segOwed + 1e-6), whole);
+        if (taken) {
+          v.segOwed -= taken;
+          v.burned += taken;
           v.length = Math.max(5, roundLength(mode, v.catches, room.elapsed) + v.extra - v.burned);
+          p.siphonSeg += taken * keep;
+          p.cinders = (p.cinders || 0) + taken; // Cinders counts what came off
+          cooked = v;
+        } else if (!whole) v.segOwed = 0; // nothing above the floor left to take
+        if (mode !== "deathsnake") {
+          // Deathsnake's purse is a tiebreaker, not a resource, so there the
+          // line only ever takes body - from both snakes.
+          v.coinOwed = (v.coinOwed || 0) + coins * rate * dt;
+          const paid = Math.min(Math.floor(v.coinOwed + 1e-6), v.score);
+          if (paid) { v.coinOwed -= paid; v.score -= paid; p.siphonScore += paid * keep; }
+          else if (!v.score) v.coinOwed = 0; // a broke rival simply cannot pay
+        }
+        // Burned to the floor is burned out. Crossing it is the kill, not sitting
+        // on it: a rival already six long is too thin to finish, and one who
+        // respawns back into the line is not burned twice for the same tail.
+        if (whole && v.length <= floor) killed.set(v.slot, "burned");
+      }
+      // Cinders: eight segments come off a rival and the golden fruit slides
+      // along the line to the spot where they stood, so a good burn always has
+      // something to show for it. It drags rather than spawns because every Beam
+      // snake's star is already in play from the first tick of the round.
+      const need = classAt(p.cls).passive?.star ?? 0;
+      if (need && p.cinders >= need && cooked) {
+        p.cinders -= need;
+        const star = room.items.find(item => item.kind === STAR && item.caster === p.slot);
+        if (star) {
+          Object.assign(star, { x: cooked.x, y: cooked.y, z: cooked.z });
+          publish(room, "drop", { item: { ...star } });
         }
       }
+      // The take lands the way Chain Pay's thirds of a segment do: banked on top
+      // of the body, and never beyond what a snake can actually draw.
+      const grown = Math.min(Math.floor(p.siphonSeg + 1e-6), Math.max(0, MAX_LENGTH - p.length));
+      if (grown) {
+        p.siphonSeg -= grown;
+        p.extra += grown;
+        p.length = Math.max(5, roundLength(mode, p.catches, room.elapsed) + p.extra - p.burned);
+      }
+      const kept = Math.floor(p.siphonScore + 1e-6);
+      if (kept) { p.siphonScore -= kept; p.score += kept; }
     }
+    return killed;
   }
   function pullFruit(players, hits) {
     // Magnet power-ups pull at stock range; Gather is a Forager's wider field.
@@ -243,11 +305,13 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       if (p.act && room.elapsed >= p.actUntil) p.act = null;
       const a = c.ability;
       // The held key always means "my class's ability": only Boost trades speed
-      // for fuel, only Beam pays points to burn a line it aims by steering.
-      // Boost runs on two fuel tanks like solo does - points or length, and it
-      // only dies when both run dry (Deathsnake stays length-only, because its
-      // purse is a tiebreaker rather than fuel).
-      p.beam = !!p.boost && a.id === "beam" && p.score > 0;
+      // for fuel, only Beam pays to burn a line it aims by steering. Both run on
+      // two fuel tanks - points and length together - and only die when both
+      // run dry (Deathsnake stays length-only, because its purse is a
+      // tiebreaker rather than fuel). Beam's tanks are twice as leaky.
+      p.beam = !!p.boost && a.id === "beam" && (mode === "deathsnake"
+        ? p.length > (a.min ?? 6)
+        : p.score > 0 || p.length > (a.min ?? 6));
       p.boosting = !!p.boost && a.id === "boost" && (mode === "deathsnake"
         ? p.length > (a.min ?? 6)
         : p.score > 0 || p.length > (a.min ?? 6));
@@ -262,10 +326,11 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       p.y += Math.sin(p.pitch) * travel;
       p.time = Math.max(0, p.time - dt);
       if (!p.time) p.effect = null;
-      if (p.boosting) {
+      if (p.boosting || p.beam) {
         // Points first, segments alongside them: the score tank drains at
         // `points` per segment burned, and the length tank only pays out
-        // while there is body above the floor to give.
+        // while there is body above the floor to give. Beam reads the same two
+        // knobs at twice the rate, which is the whole difference between them.
         if (mode !== "deathsnake") {
           p.scoreBurn += (a.drain ?? 1) * (a.points ?? 5) * dt;
           const paid = Math.floor(p.scoreBurn);
@@ -276,15 +341,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         const spent = Math.floor(p.burn);
         if (spent) { p.burn -= spent; p.burned += spent; }
       }
-      if (p.beam) {
-        // No cooldown, so the bill runs by the second: sustained fire is a purse
-        // decision, and a broke snake simply cannot light up.
-        p.scoreBurn += (a.drain ?? 4) * dt;
-        const paid = Math.floor(p.scoreBurn);
-        if (paid) { p.scoreBurn -= paid; p.score = Math.max(0, p.score - paid); }
-      }
     }
-    beamBurns(players);
+    const burned = beamBurns(players);
     const hits = snakeContacts(players, mode === "deathsnake");
     for (const p of players) {
       const outside = outsideArena(room.map,p,.45);
@@ -294,6 +352,11 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         if (terrain) hits.set(p.slot,terrain);
       }
     }
+    // A burn that drained somebody to the floor is a death like any other, so it
+    // rides the contact list the modes already read: crash and respawn in Harvest,
+    // the round ending in Deathsnake. It goes in last so the card blames the beam
+    // rather than whatever wall they happened to be nosed into at the time.
+    for (const [slot, cause] of burned) hits.set(slot, cause);
     // Phase and Steel ride out whatever they touched; the danger resumes the
     // moment the ability lapses, so phasing into a wall is still fatal.
     for (const p of players)
@@ -330,9 +393,9 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           // Chain Pay is Boost's passive: every fruit in the chain pays +1
           // point and banks a third of a segment, so chaining refuels the surge.
           const pas = classAt(p.cls).passive;
-          points = reward(10 + 5 * Math.min(p.chain - 1, 3) + (pas ? pas.score * p.chain : 0), p.effect);
+          points = reward(10 + 5 * Math.min(p.chain - 1, 3) + (item.kind === STAR ? STAR_BONUS : 0) + (pas?.score ?? 0) * p.chain, p.effect);
           p.score += points;
-          if (pas) {
+          if (pas?.length) {
             p.grow += pas.length * p.chain;
             // The epsilon keeps thirds of a segment from drifting a link behind
             // through float rounding.

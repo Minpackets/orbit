@@ -9,7 +9,7 @@ const rules = {
 function survivalResult(result, nameOf) {
   const names = result.survivors.map(nameOf);
   const verdict = names.length ? names.join(" & ") + (names.length === 1 ? " wins!" : " survive!") : "Draw!";
-  const causes = { wall: "hit the boundary", shoal: "hit a shoal", terrain: "hit the terrain", tree: "hit the oak", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", left: "left the room" };
+  const causes = { wall: "hit the boundary", shoal: "hit a shoal", terrain: "hit the terrain", tree: "hit the oak", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", burned: "burned to the tail", left: "left the room" };
   return verdict + " " + result.out.map(({ slot, cause }) => nameOf(slot) + " " + causes[cause]).join(" · ") + ".";
 }
 
@@ -154,6 +154,7 @@ export function setupRooms(game) {
         }
       }
       if (m.type === "items") game.items(m.items);
+      if (m.type === "drop") game.drop(m.item);
       if (m.type === "ability") game.ability(m.slot, m.id);
       if (m.type === "pickup") game.pickup(m, slot);
       if (m.type === "frame") {

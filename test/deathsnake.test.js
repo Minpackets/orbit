@@ -41,7 +41,7 @@ test("self hits use the visible body and skip the neck", () => {
   assert.equal(snakeContacts([p], false).size, 0);
 });
 
-function startRoom(t, mode, count, map = "reef") {
+function startRoom(t, mode, count, map = "reef", classes = []) {
   let elapsed = 1000;
   t.mock.method(performance, "now", () => elapsed);
   let seed = 281;
@@ -50,7 +50,10 @@ function startRoom(t, mode, count, map = "reef") {
   const room = createRace("ABCDEF", map, (client, msg) => {
     if (client === 0) messages.push(msg);
   }, mode);
-  for (let i = 0; i < count; i++) room.add(i);
+  // Classes have to be on the profile before the round starts: a Beam snake's
+  // Cinders star is laid out with the rest of the board in start().
+  for (let i = 0; i < count; i++)
+    room.add(i, undefined, undefined, undefined, Number.isInteger(classes[i]) ? { cls: classes[i] } : undefined);
   room.input(0, { type: "start" });
   function advance(ticks) {
     for (let i = 0; i < ticks; i++) {
@@ -97,22 +100,28 @@ test("Beam bills the purse, grounds its own steering, and adds no speed", t => {
   const items = last("items").items;
   for (const item of items) if (item.kind !== "apple") Object.assign(item, { x: 9999, z: 9999 });
   const apple = items.find(item => item.kind === "apple");
-  for (let tick = 0; tick < 90 && me().score < 20; tick++) {
+  for (let tick = 0; tick < 200 && me().score < 60; tick++) {
     const p = me();
     Object.assign(apple, { x: p.x, y: p.y, z: p.z });
     advance(1);
   }
-  assert.ok(me().score >= 20, "the purse has to cover the beam");
+  assert.ok(me().score >= 60, "the purse has to cover a whole second of fire");
 
   const measure = b => {
-    const before = me();
-    const yaw = before.yaw, at = { x: before.x, z: before.z };
+    const snake = me();
+    const yaw = snake.yaw, at = { x: snake.x, z: snake.z }, body = snake.length;
     room.input(0, { type: "steer", x: 1, y: 0, b });
-    advance(30);
+    for (let tick = 0; tick < 30; tick++) {
+      // Nothing on the table during a measurement: what the purse and the body
+      // lose is then only ever the bill.
+      for (const item of last("items").items) Object.assign(item, { x: 9999, z: 9999 });
+      advance(1);
+    }
     const after = me();
     return {
-      turn: Math.abs(after.yaw - yaw), purse: before.score - after.score,
+      turn: Math.abs(after.yaw - yaw), body: snake.length - after.length,
       travel: Math.hypot(after.x - at.x, after.z - at.z), beam: after.beam,
+      bill: snake.score - after.score,
     };
   };
   room.input(0, { type: "steer", x: 0, y: 0, b: 0 });
@@ -123,7 +132,9 @@ test("Beam bills the purse, grounds its own steering, and adds no speed", t => {
   // The whole downside: it fires at full cruise and can barely come about.
   assert.ok(lit.turn / free.turn < .35 && lit.turn / free.turn > .1, `turn ratio ${lit.turn / free.turn}`);
   assert.ok(Math.abs(lit.travel / free.travel - 1) < .15, "speed is untouched");
-  assert.ok(lit.purse >= 3 && free.purse === 0, "no cooldown, so it bills by the second");
+  assert.ok(free.bill === 0 && free.body === 0, "a dark line costs nothing at all");
+  assert.ok(lit.bill >= 18 && lit.bill <= 24, `it bills the purse by the second, double Boost's eleven: ${lit.bill}`);
+  assert.ok(lit.body >= 3 && lit.body <= 5, `and the same twice over in body: ${lit.body} segments`);
   room.input(0, { type: "steer", x: 0, y: 0, b: 0 });
   const purse = me().score;
   advance(30);
@@ -152,54 +163,103 @@ test("Chain Pay pays the chain's size and banks thirds of a segment", t => {
   assert.equal(me.length, roundLength("harvest", 3, 0) + 2);
 });
 
-test("Beam strips segments off a rival held on the line", t => {
+test("Beam bleeds a held rival and keeps half of it", t => {
   for (const mode of [undefined, "deathsnake"]) {
     const { room, advance, last } = startRoom(t, mode, 2);
     const at = slot => [...room.state.players.values()].find(p => p.slot === slot);
     at(0).cls = 1; // slot 0 wears the Beam class; the rival stays a plain Boost snake
-    // One apple per player, nothing else to eat, so a rival's honest body
-    // length is 5 + 2 (harvest) or 5 + 4 (deathsnake) for the whole probe.
-    const apples = last("items").items.filter(i => i.kind === "apple");
-    for (const item of last("items").items) if (!apples.includes(item)) Object.assign(item, { x: 9999, z: 9999 });
-    const [mine, theirs] = apples;
     room.input(1, { type: "steer", x: 0, y: 0 });
-    for (let tick = 0; tick < 400 && !(at(0).score > 30 && at(1).catches >= 1); tick++) {
-      const p = at(0), v = at(1);
-      Object.assign(mine, { x: p.x, y: p.y, z: p.z });
-      // One fruit for the victim, then it gets nothing more: a greedier loop
-      // and the rival wins the round mid-probe, which stops the sim stepping.
-      Object.assign(theirs, v.catches ? { x: 9999, y: 0, z: 9999 } : { x: v.x, y: v.y, z: v.z });
-      advance(1);
-    }
-    assert.equal(room.state.phase, "playing", "and nobody finished on the way");
-    const body = at(1).length; // whatever its own pickups have grown it to
-    assert.ok(body > 6, "the victim needs body to lose before the beam starts: " + body);
+    advance(2);
+    // Fuel is bought up front and never refilled, and so is the victim's body:
+    // this is the siphon's arithmetic, not a farming run. Deathsnake has no
+    // purse to burn, so there the caster fires on body alone.
+    if (mode === "deathsnake") at(0).extra = 24; else at(0).score = 240;
+    at(1).extra = 120; // deep enough that ten seconds of burn never reaches the floor
+    at(1).score = mode === "deathsnake" ? 0 : 40;
+    advance(1); // one tick to let each body recompute from the banked segments
+    const before = { purse: at(0).score, extra: at(0).extra, rival: at(1).length, coins: at(1).score };
+    assert.ok(before.rival > 6, "the victim needs body to lose before the beam starts: " + before.rival);
 
-    // Phase two is posed, not played: the caster parks at the origin with the
-    // line lit, and the victim is held 7 units out along that ray, exactly where
-    // a snake caught in the beam would be. Everything else is the real sim: the
-    // bill runs by the second, and each burn is one segment off the rival.
-    room.input(1, { type: "steer", x: 0, y: 0 });
-    let floorAt = -1;
     for (let tick = 0; tick < 300; tick++) {
       const p = at(0), v = at(1);
       const dx = Math.sin(p.yaw) * Math.cos(p.pitch), dz = -Math.cos(p.yaw) * Math.cos(p.pitch);
       Object.assign(p, { x: 0, y: -2, z: 0, pitch: 0 });
-      Object.assign(v, { x: dx * 7, y: -2, z: dz * 7, yaw: p.yaw, pitch: 0 });
-      // The caster is handed just enough fruit to keep paying; every other
-      // pickup, including respawns, goes out of play so a lost segment can only
-      // have been burned off, never grown back.
-      for (const item of room.state.items)
-        Object.assign(item, p.score <= 40 && item === mine ? { x: p.x, y: p.y, z: p.z } : { x: 9999, y: 0, z: 9999 });
+      Object.assign(v, { x: dx * 7, y: -2, z: dz * 7, yaw: p.yaw, pitch: 0 }); // held on the line
+      // Nothing may be eaten anywhere in the hold: a gained segment has to be a
+      // siphoned one, and a lost one has to be the beam's doing.
+      for (const item of room.state.items) Object.assign(item, { x: 9999, y: 0, z: 9999 });
       room.input(0, { type: "steer", x: 0, y: 0, b: 1 });
       advance(1);
-      if (floorAt < 0 && at(1).length <= 5) floorAt = tick;
     }
-    assert.ok(at(0).beam, `the line stays lit while there is purse to pay (score ${at(0).score})`);
-    assert.ok(at(1).length <= 5, `the beam only took ${body - at(1).length} of ${body - 5} segments`);
-    assert.ok(floorAt > 0, "and it took the whole body down to the tail floor");
+    assert.equal(room.state.phase, "playing", "and nobody finished on the way");
+    const took = at(1).burned, kept = at(0).extra - before.extra;
+    assert.ok(at(1).length > 6, "a long burn stops short of the floor, so nobody dies here: " + at(1).length);
+    assert.equal(at(1).grace, 0, "and no contact was ever finished");
+    assert.ok(took >= 5, `the line took ${took} segments off the rival`);
+    assert.ok(Math.abs(kept - took / 2) <= 1, `and half of it - ${kept} of ${took} - grew onto the caster`);
+    if (mode === "deathsnake") {
+      assert.equal(at(1).score, before.coins, "Deathsnake's purse is a tiebreaker, so the line never touches it");
+      assert.ok(at(0).beam, "and even on body alone a connected line funds itself: it came back with "
+        + (at(0).extra - before.extra) + " segments against " + at(0).burned + " burned");
+    } else {
+      assert.equal(at(1).score, 0, "a held rival is bled dry as well, at the same 5/3 rate");
+      assert.ok(at(0).score > before.purse - 22 * 10, `and ${before.coins / 2} of that came back: ${at(0).score} left`);
+      assert.ok(at(0).beam, `a purse-fed line stays lit (score ${at(0).score})`);
+    }
     assert.equal(last("frame").players.find(p => p.slot === 1).length, at(1).length);
-    assert.equal(last("frame").players.find(p => p.slot === 0).beam, 1, "frames carry the beam for the clients");
+    assert.equal(last("frame").players.find(p => p.slot === 0).beam, at(0).beam ? 1 : 0, "frames carry the beam for the clients");
+  }
+});
+
+test("A rival drained down to six segments is finished where they hang", t => {
+  for (const mode of [undefined, "deathsnake"]) {
+    const { room, advance, last } = startRoom(t, mode, 2);
+    const at = slot => [...room.state.players.values()].find(p => p.slot === slot);
+    at(0).cls = 1; // slot 0 wears the Beam class
+    room.input(1, { type: "steer", x: 0, y: 0 });
+    if (mode === "deathsnake") at(0).extra = 24; else at(0).score = 240;
+    at(1).extra = 6; // eleven long: five segments of body, then the floor
+    at(1).score = mode === "deathsnake" ? 0 : 60;
+    advance(1);
+    assert.ok(at(1).length > 6, "the victim starts just above the floor: " + at(1).length);
+
+    let died = -1;
+    for (let tick = 0; tick < 90 && room.state.phase === "playing"; tick++) {
+      const p = at(0), v = at(1);
+      const dx = Math.sin(p.yaw) * Math.cos(p.pitch), dz = -Math.cos(p.yaw) * Math.cos(p.pitch);
+      Object.assign(p, { x: 0, y: -2, z: 0, pitch: 0 });
+      Object.assign(v, { x: dx * 7, y: -2, z: dz * 7, yaw: p.yaw, pitch: 0 }); // held on the line
+      for (const item of room.state.items) Object.assign(item, { x: 9999, y: 0, z: 9999 });
+      room.input(0, { type: "steer", x: 0, y: 0, b: 1 });
+      advance(1);
+      if (died < 0 && v.life) died = tick;
+    }
+    // Five segments off a held rival is under a second of a line that eats 7⅓ a
+    // second, so the kill has to arrive long before the loop's three seconds.
+    assert.ok(died >= 0 && died < 40, `the burn finished them (tick ${died}, ${at(1).burned} burned)`);
+    assert.equal(at(1).burned, 5, "and it took exactly the body above the floor, no more");
+    assert.equal(at(1).length, 6, "the line leaves six segments, never the game's own tail of five");
+    if (mode === "deathsnake") {
+      assert.equal(room.state.phase, "finished", "where one death is the whole round");
+      assert.deepEqual(last("lobby").result.out, [{ slot: 1, cause: "burned" }]);
+      continue;
+    }
+    assert.equal(room.state.phase, "playing", "Harvest only crashes them, like any other contact");
+    assert.ok(at(1).score < 60, "and the crash bills the purse the way a wall does");
+
+    // The hold goes on: they came back at six, and six is not crossed again.
+    const lives = at(1).life;
+    for (let tick = 0; tick < 90; tick++) {
+      const p = at(0), v = at(1);
+      const dx = Math.sin(p.yaw) * Math.cos(p.pitch), dz = -Math.cos(p.yaw) * Math.cos(p.pitch);
+      Object.assign(p, { x: 0, y: -2, z: 0, pitch: 0 });
+      Object.assign(v, { x: dx * 7, y: -2, z: dz * 7, yaw: p.yaw, pitch: 0 });
+      for (const item of room.state.items) Object.assign(item, { x: 9999, y: 0, z: 9999 });
+      room.input(0, { type: "steer", x: 0, y: 0, b: 1 });
+      advance(1);
+    }
+    assert.equal(at(1).life, lives, "a rival already at the floor is too thin to finish twice");
+    assert.equal(at(1).burned, 5, "and nothing more comes off them: the line is on empty");
   }
 });
 
@@ -231,6 +291,54 @@ test("only the Beam class burns, and a rival's key never buys it", t => {
     else
       assert.ok(at(0).score < purse, "and in harvest it pays in points, the way it always has");
   }
+});
+
+test("Cinders drags the golden fruit onto a rival held on the line", t => {
+  const { room, advance, last } = startRoom(t, undefined, 2, "reef", [1, 0]);
+  const at = slot => [...room.state.players.values()].find(p => p.slot === slot);
+  const star = room.state.items.find(item => item.kind === "star");
+  assert.ok(star, "a Beam snake brings a starfruit onto the board with it");
+  assert.equal(star.caster, 0, "and it is the Beam snake's own");
+  assert.equal(room.state.items.filter(item => item.kind === "star").length, 1, "one star, not one per burn");
+  Object.assign(star, { x: -60, y: 0, z: 0 }); // a spot plainly nowhere near the fight
+
+  at(0).score = 240;
+  at(1).extra = 12;
+  advance(1);
+  assert.ok(at(1).length >= 17, "the victim has to have eight segments to give: " + at(1).length);
+  room.input(1, { type: "steer", x: 0, y: 0 });
+
+  let held = null;
+  for (let tick = 0; tick < 120 && !last("drop"); tick++) {
+    const p = at(0), v = at(1);
+    const dx = Math.sin(p.yaw) * Math.cos(p.pitch), dz = -Math.cos(p.yaw) * Math.cos(p.pitch);
+    Object.assign(p, { x: 0, y: -2, z: 0, pitch: 0 });
+    Object.assign(v, { x: dx * 7, y: -2, z: dz * 7, yaw: p.yaw, pitch: 0 });
+    held = { x: v.x, y: v.y, z: v.z };
+    // Nothing else may be eaten, and the star must not drift in on its own.
+    for (const item of room.state.items) if (item !== star) Object.assign(item, { x: 9999, y: 0, z: 9999 });
+    room.input(0, { type: "steer", x: 0, y: 0, b: 1 });
+    advance(1);
+  }
+  const drop = last("drop");
+  assert.ok(drop, `eight burned segments pulled the star in (took ${at(1).burned})`);
+  assert.equal(drop.item.id, star.id, "the frame's drop names the same fruit");
+  assert.ok(Math.hypot(drop.item.x - held.x, drop.item.z - held.z) < 2,
+    `and it landed where the rival stood: ${Math.round(drop.item.x)},${Math.round(drop.item.z)} not ${Math.round(held.x)},${Math.round(held.z)}`);
+  assert.ok(at(1).burned >= 8 && at(1).burned < 10, `the bank spends exactly eight: ${at(1).burned}`);
+
+  // A dark line drags nothing, and seven more segments are not yet eight.
+  const settled = { x: star.x, y: star.y, z: star.z };
+  room.input(0, { type: "steer", x: 0, y: 0, b: 0 });
+  for (let tick = 0; tick < 30; tick++) {
+    const p = at(0), v = at(1);
+    const dx = Math.sin(p.yaw) * Math.cos(p.pitch), dz = -Math.cos(p.yaw) * Math.cos(p.pitch);
+    Object.assign(p, { x: 0, y: -2, z: 0, pitch: 0 });
+    Object.assign(v, { x: dx * 7, y: -2, z: dz * 7, yaw: p.yaw, pitch: 0 });
+    for (const item of room.state.items) if (item !== star) Object.assign(item, { x: 9999, y: 0, z: 9999 });
+    advance(1);
+  }
+  assert.deepEqual({ x: star.x, y: star.y, z: star.z }, settled, "letting go of the key stops the dragging too");
 });
 
 test("simultaneous fatal boundary contact is a draw", t => {

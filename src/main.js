@@ -9,7 +9,7 @@ import { buildSnakeHead } from './snake-head.js';
 import { createPatrolModel } from './patrol-models.js';
 import { setupRooms } from './rooms.js';
 import { boostModels } from './boosts.js';
-import { EFFECTS, RACERS, SKINS, skinHex, CLASSES, classAt, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, FRUIT_CATCH_RADIUS, MAGNET_PULL, reward } from './race-rules.js';
+import { EFFECTS, RACERS, SKINS, skinHex, CLASSES, classAt, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, FRUIT_CATCH_RADIUS, MAGNET_PULL, STAR, reward } from './race-rules.js';
 import { createSound } from './sound.js';
 import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
 import { createBeam } from './beam.js';
@@ -487,13 +487,17 @@ function clearForFruit(p) {
     && hazards.every(h => h.userData.anchor.distanceToSquared(p) > 30);
 }
 
-function spawnFruit(starter = false, bonus = false) {
+function spawnFruit(starter = false, bonus = false, at = null) {
   const template = bonus ? starfruit : produce[produceIndex++ % produce.length];
   const fruit = template.clone();
   fruit.traverse(part=>{ if(part.isMesh)part.receiveShadow=currentMap === 'crystal'; });
   const p = new THREE.Vector3();
+  // Cinders hands a cooked critter's starfruit to the spot it died on. The caller
+  // only passes a position it has already checked for rock, so `at` is taken at
+  // face value: no search, no rounding through the arena.
+  const onTheSpot = !!at;
   let openingDistance = 0;
-  if (starter) {
+  if (!onTheSpot && starter) {
     // Put the first catch on a clear approach even when a random cavern ridge
     // crosses the usual 12 m starting lane.
     for (let d = 1; d <= 12; d += 0.5) {
@@ -502,7 +506,8 @@ function spawnFruit(starter = false, bonus = false) {
       openingDistance = d;
     }
   }
-  if (openingDistance >= 3) {
+  if (onTheSpot) p.copy(at);
+  else if (openingDistance >= 3) {
     p.copy(state.position).addScaledVector(state.direction, openingDistance);
   } else {
     let chosen = false;
@@ -826,32 +831,54 @@ const BEAM_RANGE = BEAM.range ?? 14;
 const makeBeam = () => { const beam = createBeam(BEAM_RANGE); world.add(beam.object); return beam; };
 const soloBeam = makeBeam();
 function beamBurnsHazards(dt) {
-  // Solo has no rivals to burn, so the line's target here is the one thing that
-  // can be: patrols freeze where they hang for a beat and stop closing in.
+  // Solo has no rivals to burn, so the line's targets are the patrols: snapfish,
+  // bats, birds, ice hawks - whatever this arena swims or flies. Held on the
+  // line they freeze where they hang, and a full second of contact finishes them
+  // outright. The stage still wants its quota, so another one drifts in later.
   const reach = (BEAM.width ?? .62) + .8;
+  const finish = BEAM.finish ?? 1;
   const dir = state.direction, origin = state.position;
+  const done = [];
+  let dropped = false; // did a starfruit come out of this burn?
   for (const mine of hazards) {
+    const u = mine.userData;
     const x = mine.position.x - origin.x, y = mine.position.y - origin.y, z = mine.position.z - origin.z;
     const along = x * dir.x + y * dir.y + z * dir.z;
     const clear = along > 0 && along <= BEAM_RANGE && x * x + y * y + z * z - along * along < reach * reach;
-    if (!clear) continue;
-    if (!mine.userData.stun) sparks.burst(mine.position, 'collision');
-    mine.userData.stun = 1.4;
+    if (!clear) { u.cook = 0; continue; } // contact broke: the second starts over
+    if (!u.stun) sparks.burst(mine.position, 'collision');
+    u.stun = 1.4;
+    u.cook = (u.cook || 0) + dt;
+    if (u.cook >= finish) done.push(mine);
   }
+  if (!done.length) return;
+  for (const mine of done) {
+    sparks.burst(mine.position, 'collision');
+    // Cinders: what the line finishes leaves its golden fruit right where it was,
+    // provided that spot is open air rather than inside rock, and provided the
+    // field is not already holding a star - one at a time, same rule the rooms use.
+    const at = mine.position.clone();
+    if (!dropped && !fruitMeshes.some(fruit => fruit.userData.bonus)
+      && !outsideArena(currentMap, at, 1.6)
+      && !terrainHit(currentMap, obstacleMeshes, at, 2)) { spawnFruit(false, true, at); dropped = true; }
+    world.remove(mine);
+    hazards.splice(hazards.indexOf(mine), 1);
+  }
+  const species = MAPS[currentMap].enemy.name;
+  showToast(species.replace(/^./, letter => letter.toUpperCase()) + (dropped ? ' burned away · Starfruit left' : ' burned away'));
 }
 function updateSnake(dt, elapsed) {
   const cls = race?.joined ? null : classAt(soloClass); // race motion is engine-simulated; only solo wears the stats
   const ab = cls?.ability;
   const boostFloor = ab?.min ?? 6;
-  // The held key always means this class's own ability: Shift surges for Boost,
-  // Space burns a line for Beam, so only one of the two is ever live.
-  // Boost runs on two fuel tanks - points and length burn together, and the
-  // surge keeps going on either one alone until both run dry.
+  // The held key always means this class's own ability - and both kits use the
+  // same one, so only either the surge or the line is ever live. Both run on two
+  // fuel tanks: points and length burn together, and either one alone keeps the
+  // power going until both run dry. Beam's tanks are twice as leaky as Boost's,
+  // which is the price of a line that reaches fourteen metres.
   boostOn = !!cls && ab.id === 'boost' && abilityHeld && (score > 0 || state.length > boostFloor);
-  // Beam has no cooldown, so the purse is the only throttle: it bills by the
-  // second and simply will not light on empty.
-  beamOn = !!cls && ab.id === 'beam' && abilityHeld && score > 0;
-  if (boostOn) {
+  beamOn = !!cls && ab.id === 'beam' && abilityHeld && (score > 0 || state.length > boostFloor);
+  if (boostOn || beamOn) {
     boostScore += (ab.drain ?? 1) * (ab.points ?? 5) * dt;
     const spent = Math.floor(boostScore);
     if (spent) { boostScore -= spent; if (score > 0) setScore(Math.max(0, score - spent)); }
@@ -864,11 +891,6 @@ function updateSnake(dt, elapsed) {
       }
     } else boostBurn = 0; // no segment debt banks up while riding the floor
   }
-  if (beamOn) {
-    boostScore += (ab.drain ?? 4) * dt;
-    const spent = Math.floor(boostScore);
-    if (spent) { boostScore -= spent; if (score > 0) setScore(Math.max(0, score - spent)); }
-  }
   // Turning is untouched by classes everywhere else in the game; the Beam's own
   // downside is the single exception, and only while it fires.
   updateSteering(dt, beamOn ? (ab.turn ?? .25) : 1);
@@ -880,7 +902,7 @@ function updateSnake(dt, elapsed) {
   updateSnakeBody();
   headRoot.quaternion.setFromUnitVectors(forward, state.direction);
   soloBeam.aim(runTime, state.position, state.direction, beamOn, dt); // eases in and out, so it has to be aimed every frame
-  if (beamOn) beamBurnsHazards();
+  if (beamOn) beamBurnsHazards(dt);
   updateSoloBoost(dt);
   const pullRange = MAGNET_PULL; // the suction field's reach
   for (const fruit of fruitMeshes) {
@@ -919,9 +941,11 @@ function updateSnake(dt, elapsed) {
       // of a segment, so the 3rd link returns a whole segment - a hot chain
       // refuels the surge faster than it drains.
       const pas = cls?.passive;
-      const points = reward(stages[previousStage].points + 5 * chainStep + (u.bonus || 0) + (pas ? pas.score * chainCount : 0), soloEffect);
+      // Chain Pay pays +1 point and a third of a segment per link; a passive
+      // that doesn't trade in those numbers (Cinders) adds nothing here.
+      const points = reward(stages[previousStage].points + 5 * chainStep + (u.bonus || 0) + (pas?.score ?? 0) * chainCount, soloEffect);
       setScore(score + points);
-      if (pas) {
+      if (pas?.length) {
         chainGrow += pas.length * chainCount;
         // The epsilon keeps thirds of a segment from drifting a link behind
         // through float rounding.
@@ -1081,12 +1105,12 @@ window.addEventListener('keydown', e => {
   if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)) e.preventDefault();
   keyboard.add(key);
   if (key === 'f') toggleFullscreen();
-  if (key === classAt(soloClass).ability.key) abilityHeld = true; // hold the class's own key: Shift surges, Space burns
-  if (!race?.joined && key === 'escape') setPaused(!paused); // Space is an ability key now, never a pause
+  if (key === classAt(soloClass).ability.key) abilityHeld = true; // hold the class's own key: both kits run on Shift
+  if (!race?.joined && key === 'escape') setPaused(!paused); // Escape only: the ability keys are spoken for
   if (!race?.joined && key === 'p') setPaused(!paused);
   if (!race?.joined && key === 'r' && (gameOver || !paused)) resetGame();
 });
-window.addEventListener('keyup', e => { const key = e.key.toLowerCase(); keyboard.delete(key); if (key === 'shift' || key === ' ') abilityHeld = false; });
+window.addEventListener('keyup', e => { const key = e.key.toLowerCase(); keyboard.delete(key); if (key === classAt(soloClass).ability.key) abilityHeld = false; });
 // A tab that loses focus never sees the keyup: drop the held ability on blur.
 window.addEventListener('blur', () => { abilityHeld = false; });
 
@@ -1248,6 +1272,8 @@ function clearSoloSkin() {
 }
 function applySoloSkin() {
   clearSoloSkin();
+  // The line of fire wears the snake's own scales, in solo and in a room alike.
+  soloBeam.tint(skinHex(soloSkin));
   if(!soloSkin||race?.joined) return;
   const dark=MAPS[currentMap].dark;
   soloHeadSkin=racerSkin(headMaterial,soloSkin,true,dark);
@@ -1295,10 +1321,12 @@ if(soloSkin) applySoloSkin();
 function syncClasses(){
   document.querySelectorAll('.class-option').forEach(b=>b.classList.toggle('active',Number(b.dataset.cls)===soloClass));
   // The bottom-bar hint and the pill follow whichever key the chosen class uses.
-  const beam = classAt(soloClass).ability.id === 'beam';
-  document.querySelector('#ability-key').textContent = beam ? '␣' : '⇧';
+  const ab = classAt(soloClass).ability;
+  const beam = ab.id === 'beam';
+  const keycap = { shift: '⇧', ' ': '␣', control: '⌃' }[ab.key] ?? ab.key;
+  document.querySelector('#ability-key').textContent = keycap;
   document.querySelector('#ability-hint').textContent = beam ? 'hold to beam' : 'hold to boost';
-  abilityPill.title = `Class ability — ${beam ? 'Space' : 'Shift'}`;
+  abilityPill.title = `Class ability — ${ab.key === 'shift' ? 'Shift' : ab.key === ' ' ? 'Space' : ab.key}`;
 }
 function setSoloClass(i){
   soloClass=i;localStorage.setItem('orbitSnakeClass',String(i));syncClasses();
@@ -1372,6 +1400,7 @@ function makePeer(slot) {
   if(slot!==mySlot) {
     root=new THREE.Group();head=headRoot.clone();geometry=bodyGeometry.clone();beamFx=makeBeam();
     const dark=MAPS[currentMap].dark, skin=skinOf(slot);
+    beamFx.tint(skinHex(skin)); // a rival's fire is recognisably theirs
     tint=racerSkin(bodyMaterial,skin,false,dark);
     headTint=racerSkin(headMaterial,skin,true,dark);
     swapHeadSkin(head,raceHeadSkin,headTint);
@@ -1404,6 +1433,7 @@ function reskinRace() {
   swapHeadSkin(headRoot,headMaterial,raceHeadSkin);
   bodyMesh.material=raceBodySkin;
   if(localCollar)localCollar.material.color.setHex(skinHex(mine));
+  soloBeam.tint(skinHex(mine));
   document.querySelector('#status-text').textContent=nameOf(mySlot);
   for(const [slot,peer] of peers) {
     if(peer.root===snakeRoot) continue;
@@ -1414,12 +1444,14 @@ function reskinRace() {
     peer.tint.dispose();peer.headTint.dispose();
     peer.tint=tint;peer.headTint=headTint;
     if(peer.collar)peer.collar.material.color.setHex(skinHex(skin));
+    peer.beamFx.tint(skinHex(skin));
   }
 }
 function raceItem(item) {
   let mesh=raceItems.get(item.id);
   if(!mesh) {
-    const template=(currentMap === 'crystal' ? caveBoosts : boosts)[item.kind] || produce[['apple','pear','mandarin'].indexOf(item.kind)];
+    const template=(currentMap === 'crystal' ? caveBoosts : boosts)[item.kind]
+      || (item.kind === STAR ? starfruit : produce[['apple','pear','mandarin'].indexOf(item.kind)]);
     if (!template) return;
     mesh=template.clone();
     mesh.userData.raceTarget = new THREE.Vector3();
@@ -1489,6 +1521,14 @@ race=setupRooms({
   racerName:slot=>nameOf(slot),
   ability(slot,id){ if(slot!==mySlot)showToast(nameOf(slot)+' · '+id+'!'); },
   items(items){items.forEach(raceItem);},
+  // Cinders: a burn pulls the golden fruit along the line to wherever the rival
+  // stood. The mesh is already on the board from the round's first frame, so this
+  // only moves its target and drawRace glides it there rather than teleporting.
+  drop(item){
+    const mesh = raceItems.get(item.id);
+    if (!mesh) return raceItem(item); // a late joiner: seat it where it already is
+    mesh.userData.raceTarget.set(item.x, item.y, item.z);
+  },
   pickup(msg,slot){
     const item=raceItems.get(msg.item.id);
     const chainStep=Math.min(Math.max((msg.chain||0)-1,0),3);

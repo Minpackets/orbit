@@ -1,4 +1,9 @@
 export const GOAL = 100;
+// The golden starfruit. It is a fruit kind, not an EFFECTS power, so clients can
+// look up its model the same way they look up apple/pear/mandarin, and it pays
+// STAR_BONUS on top of the fruit's base in solo and in a room alike.
+export const STAR = "star";
+export const STAR_BONUS = 25;
 export const EFFECTS = {
   magnet: { name: "Fruit magnet", duration: 10, color: 0x64e0ff },
   double: { name: "Double harvest", duration: 8, color: 0xffbf52 },
@@ -25,9 +30,19 @@ export const CLASSES = [
     ability: { id: "boost", name: "Boost", hold: true, key: "shift", mult: 1.5, drain: 2.2, points: 5, min: 6, text: "hold Shift · costs length + points" },
     passive: { id: "chain", name: "Chain Pay", score: 1, length: 1 / 3, text: "every fruit in your chain · +1 point and a third of a segment each" } },
   // Beam is the offensive kit: a burning line ahead of the head, aimed by
-  // steering - and steering is exactly what it takes away while it fires.
-  { name: "Beam", blurb: "Hold Space to burn a line — it costs points, and you barely turn.", speed: 1, turn: 1, catch: 1, penalty: 1,
-    ability: { id: "beam", name: "Beam", hold: true, key: " ", range: 14, width: .62, turn: .25, drain: 4, tick: .35, text: "hold Space · 4 points/s · burns rivals" } },
+  // steering - and steering is exactly what it takes away while it fires. It
+  // burns its own fuel twice as hard as a surge does, but anything held on the
+  // line pays 5/3 of that, and half of what comes off sticks to the caster.
+  // And the floor is the threat: a rival drained down to six segments is finished
+  // where they stand, which is the whole reason to point this at somebody.
+  // Cinders is the rest of the loop: the part that does not come back to you
+  // condenses into a starfruit on the spot, so a good burn leaves something to
+  // chase instead of vanishing into arithmetic. One star may be live at a time,
+  // in a room and in solo alike - there the cooked critter leaves one behind,
+  // unless the field is already holding a star for someone else to find.
+  { name: "Beam", blurb: "Hold Shift to burn a line — it costs double Boost, and whatever it starves dies.", speed: 1, turn: 1, catch: 1, penalty: 1,
+    ability: { id: "beam", name: "Beam", hold: true, key: "shift", range: 14, width: .62, turn: .25, drain: 4.4, points: 5, min: 6, floor: 6, prey: 5 / 3, keep: .5, finish: 1, text: "hold Shift · double Boost's cost · 5/3 drained, half kept, six to death" },
+    passive: { id: "cinders", name: "Cinders", star: 8, text: "what you burn leaves a starfruit · 8 segments off a rival, or one critter" } },
 ];
 export const classAt = i => CLASSES[Number.isInteger(i) && i >= 0 && i < CLASSES.length ? i : 0];
 // Give pickups a little clearance around the visible head and fruit.
