@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ACHIEVEMENTS, ARENA_RATINGS, MULTIPLAYER_ACHIEVEMENT, PROGRESS_KEY, createProgression } from "../src/progression.js";
+import { ACHIEVEMENTS, ARENA_RATINGS, MULTIPLAYER_ACHIEVEMENT, PROGRESS_KEY, createProgression, starsForScore } from "../src/progression.js";
 import { createRace } from "../src/race-engine.js";
 
 function memoryStorage(initial) {
@@ -27,6 +27,30 @@ test("a personal best earns each habitat's stars and unlocks only its own three-
   assert.equal(reloaded.equipped,reward);
   assert.equal(reloaded.equip(ARENA_RATINGS.ice.reward),false);
   assert.equal(reloaded.equip(null),true);
+});
+
+test("every habitat rates solo runs at 500, 1,000, and 2,000 points",()=>{
+  for (const map of Object.keys(ARENA_RATINGS)) {
+    assert.deepEqual([499,500,999,1000,1999,2000].map(score=>starsForScore(map,score)),[0,1,1,2,2,3]);
+  }
+});
+
+test("old habitat unlocks carry forward while new runs earn gear at 2,000",()=>{
+  const storage=memoryStorage([[PROGRESS_KEY,JSON.stringify({
+    best:{reef:240,crystal:179,ice:220},equipped:"dive-kit",
+  })]]);
+  const progress=createProgression(storage);
+  assert.equal(progress.best("reef"),240);
+  assert.equal(progress.equipped,"dive-kit");
+  assert.equal(progress.isUnlocked("arctic-hood"),true);
+  assert.equal(progress.stars("reef"),0);
+  assert.equal(progress.recordScore("crystal",180),null);
+  const reloaded=createProgression(storage);
+  assert.equal(reloaded.equipped,"dive-kit");
+  assert.equal(reloaded.isUnlocked("arctic-hood"),true);
+  assert.equal(reloaded.isUnlocked("cave-helmet"),false);
+  assert.deepEqual(reloaded.recordScore("crystal",2000),{ stars:3,reward:"cave-helmet" });
+  assert.deepEqual(reloaded.recordScore("reef",2000),{ stars:3,reward:null });
 });
 
 test("Beam and Bomb defeats persist independently and award a crossed milestone once",()=>{

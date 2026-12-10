@@ -20,7 +20,7 @@ In solo play, catch another fruit within six seconds to extend your chain. Conse
 
 ## Progress and gear
 
-Open **Progress & gear** from the main menu or a paused solo run. Each habitat awards up to three stars for the highest score reached in a solo run. Three stars unlock that habitat’s gear. Defeating patrols with the Beam and Bomber also earns achievements and gear. Your browser saves progress and the gear you equip. Equipped gear appears in solo and multiplayer.
+Open **Progress & gear** from the main menu or a paused solo run. Each habitat awards stars when your solo high score reaches 500, 1,000, and 2,000 points. Three stars unlock that habitat’s gear. Defeating patrols with the Beam and Bomber also earns achievements and gear. Your browser saves progress and the gear you equip. Equipped gear appears in solo and multiplayer.
 
 **Pirate Captain** is a separate multiplayer achievement. Score ten rival knockouts with your Beam, Bomb, or body to unlock the Pirate Tricorn & Patch.
 

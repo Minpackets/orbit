@@ -1,11 +1,13 @@
 export const PROGRESS_KEY = "orbitSnakeProgress";
 
+const starScores = [500,1000,2000];
 export const ARENA_RATINGS = {
-  reef: { scores:[50,120,240], reward:"dive-kit" },
-  crystal: { scores:[35,90,180], reward:"cave-helmet" },
-  garden: { scores:[60,140,270], reward:"flower-crown" },
-  ice: { scores:[45,110,220], reward:"arctic-hood" },
+  reef: { scores:starScores, reward:"dive-kit" },
+  crystal: { scores:starScores, reward:"cave-helmet" },
+  garden: { scores:starScores, reward:"flower-crown" },
+  ice: { scores:starScores, reward:"arctic-hood" },
 };
+const previousThreeStarScores = { reef:240, crystal:180, garden:270, ice:220 };
 
 export const COSMETICS = {
   "dive-kit": { name:"Dive Mask & Snorkel", theme:"reef" },
@@ -37,14 +39,21 @@ export function starsForScore(map, score) {
 
 function unlocked(data, id) {
   if (id===null) return true;
-  return maps.some(map=>ARENA_RATINGS[map].reward===id && starsForScore(map,data.best[map])===3)
+  return maps.some(map=>ARENA_RATINGS[map].reward===id
+    && (data.legacyHabitatRewards.includes(map) || starsForScore(map,data.best[map])===3))
     || ACHIEVEMENTS.some(achievement=>achievement.reward===id && data.defeats[achievement.weapon]>=achievement.target)
     || (id===MULTIPLAYER_ACHIEVEMENT.reward && data.knockouts>=MULTIPLAYER_ACHIEVEMENT.target);
 }
 
 function normalize(raw) {
+  const best=Object.fromEntries(maps.map(map=>[map,count(raw?.best?.[map])]));
+  const savedRewards=raw?.legacyHabitatRewards;
+  // Older saves tracked earned gear through their personal bests alone.
+  const legacyHabitatRewards=maps.filter(map=>Array.isArray(savedRewards)
+    ? savedRewards.includes(map) : best[map]>=previousThreeStarScores[map]);
   const data = {
-    best:Object.fromEntries(maps.map(map=>[map,count(raw?.best?.[map])])),
+    best,
+    legacyHabitatRewards,
     defeats:Object.fromEntries(weapons.map(weapon=>[weapon,count(raw?.defeats?.[weapon])])),
     knockouts:count(raw?.knockouts),
     knockoutClaims:Object.fromEntries(Object.entries(raw?.knockoutClaims ?? {})
@@ -93,7 +102,7 @@ export function createProgression(storage) {
       save();
       const stars=starsForScore(map,score);
       if (stars===starsForScore(map,before)) return null;
-      return { stars, reward:stars===3 ? ARENA_RATINGS[map].reward : null };
+      return { stars, reward:stars===3 && !data.legacyHabitatRewards.includes(map) ? ARENA_RATINGS[map].reward : null };
     },
     recordDefeats(weapon, amount=1) {
       if (!weapons.includes(weapon) || !count(amount)) return [];

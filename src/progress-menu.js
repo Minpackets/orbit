@@ -47,13 +47,14 @@ export function createProgressMenu(store,maps,onEquip,drawGear) {
       const thumb=element("span","map-thumb "+map+"-thumb");
       const title=element("div");
       const best=store.best(map);
-      title.append(element("strong","",maps[map].title),element("small","progress-secondary",best?"Solo best "+best:"No solo record yet"));
+      title.append(element("strong","",maps[map].title),element("small","progress-secondary",best?"Solo best "+best.toLocaleString():"No solo record yet"));
       top.append(thumb,title,stars(store.stars(map)));
       const goals=element("div","star-goals");
       for(const [i,score] of scores.entries()){
         const goal=element("span",best>=score?"reached":"");
-        goal.setAttribute("aria-label",(i+1)+" stars at "+score+" points");
-        goal.append(element("b","", "★".repeat(i+1)),element("span","",String(score)));
+        const points=score.toLocaleString();
+        goal.setAttribute("aria-label",(i+1)+" stars at "+points+" points");
+        goal.append(element("b","", "★".repeat(i+1)),element("span","",points));
         goals.append(goal);
       }
       const label=store.isUnlocked(reward)?"Unlocked ":"Three-star reward ";
@@ -99,7 +100,7 @@ export function createProgressMenu(store,maps,onEquip,drawGear) {
   function requirement(id) {
     if (!id) return "";
     for (const [map,{scores,reward}] of Object.entries(ARENA_RATINGS)) {
-      if (reward===id) return "Earn "+scores[2]+" points in "+maps[map].title;
+      if (reward===id) return "Earn "+scores[2].toLocaleString()+" points in "+maps[map].title;
     }
     const achievement=ACHIEVEMENTS.find(entry=>entry.reward===id);
     if (id===MULTIPLAYER_ACHIEVEMENT.reward) return "Earn "+MULTIPLAYER_ACHIEVEMENT.name+" in multiplayer";
@@ -168,7 +169,7 @@ export function createProgressMenu(store,maps,onEquip,drawGear) {
   return {
     syncRatings,
     showRating(map,score) {
-      rating.replaceChildren(stars(starsForScore(map,score)),element("span","",maps[map].title+" · Peak "+score));
+      rating.replaceChildren(stars(starsForScore(map,score)),element("span","",maps[map].title+" · Peak "+score.toLocaleString()));
       rating.hidden=false;
     },
     clearRating() { rating.hidden=true; },
