@@ -65,6 +65,7 @@
           <p>Collect fruit to grow your snake.</p>
           <div class="menu-actions">
             <button id="resume-button" class="primary-button">Start run →</button>
+            <button id="menu-button" class="room-button" hidden><span>←</span> Main menu</button>
             <button class="room-button menu-race" data-open-race>Multiplayer</button>
           </div>
           <button class="audio-link" data-open-audio>Audio settings</button>
@@ -84,12 +85,10 @@
       <dialog id="race-dialog" aria-labelledby="room-title">
         <div class="message-eyebrow">MULTIPLAYER</div><h2 id="room-title">Harvest Race</h2>
         <p id="room-rules">First to 100 points wins. Fly through fruit and power-ups. Hitting terrain or the boundary costs 10 points.</p>
-        <div class="power-guide"><span>⌒ &nbsp;Magnet · 10s</span><span>◆ &nbsp;Double points · 8s</span><span>» &nbsp;Speed burst · 5s</span></div>
+        <div class="power-guide"><span>⌒ &nbsp;Magnet · 10s</span><span>◆ &nbsp;Double points · 8s</span><span>⇧ &nbsp;Boost · costs length & points</span></div>
         <section id="race-profile">
           <label for="racer-name">Display name <small>required — other racers see this</small></label>
           <input id="racer-name" maxlength="16" autocomplete="off" placeholder="Your name">
-          <div id="race-skins" role="group" aria-label="Snake color"></div>
-          <div id="race-classes" role="group" aria-label="Snake class"></div>
         </section>
         <section id="race-entry">
           <fieldset id="room-modes"><legend>Host a game</legend>
@@ -103,7 +102,7 @@
         <p id="room-info" role="status"></p><button id="back-race" hidden>Back to game</button><button id="exit-room">Return to solo</button>
       </dialog>
       <div class="bottom-bar">
-        <div class="control-hint"><span class="keycap">W</span><span class="keycap">A</span><span class="keycap">S</span><span class="keycap">D</span><span class="hint-copy">to steer</span><span class="hint-separator"></span><span class="keycap">↑</span><span class="keycap">↓</span><span class="keycap">←</span><span class="keycap">→</span><span class="hint-copy">or drag the pad on touch</span><span class="hint-separator"></span><span class="keycap">⇧</span><span class="hint-copy">class ability</span></div>
+        <div class="control-hint"><span class="keycap">W</span><span class="keycap">A</span><span class="keycap">S</span><span class="keycap">D</span><span class="hint-copy">to steer</span><span class="hint-separator"></span><span class="keycap">↑</span><span class="keycap">↓</span><span class="keycap">←</span><span class="keycap">→</span><span class="hint-copy">or drag the pad on touch</span><span class="hint-separator"></span><span class="keycap" id="ability-key">⇧</span><span class="hint-copy" id="ability-hint">hold to boost</span></div>
         <div class="bottom-right"><button id="restart-button" class="restart-button"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"/></svg> NEW RUN</button></div>
       </div>
 

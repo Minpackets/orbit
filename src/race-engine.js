@@ -96,6 +96,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         effect: p.effect,
         remaining: Math.ceil(p.time),
         ab: p.act ?? null,
+        boost: p.boosting ? 1 : 0,
+        beam: p.beam ? 1 : 0,
         cd: Math.max(0, Math.ceil((p.readyAt - room.elapsed) / 30)),
       })),
     }, recipient);
@@ -126,7 +128,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     room.elapsed = 0;
     for (const p of room.players.values()) {
       home(p, openings[p.slot]);
-      Object.assign(p, { score: 0, catches: 0, length: 5, grace: 0, effect: null, time: 0, act: null, actUntil: 0, readyAt: 0 });
+      Object.assign(p, { score: 0, catches: 0, length: 5, grace: 0, effect: null, time: 0, act: null, actUntil: 0, readyAt: 0, boost: false, boosting: false, beam: false, beamTick: 0, burn: 0, burned: 0, scoreBurn: 0, extra: 0, grow: 0, chain: 0, chainUntil: 0 });
       const appleDistance = Math.min(10,openings[p.slot].runway-1);
       const opening = mode === "deathsnake" ? [["apple",appleDistance]]
         : [["magnet",Math.min(4,appleDistance*.5)],["apple",appleDistance]];
@@ -140,8 +142,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         });
       }
     }
-    const powers = mode === "deathsnake" ? ["magnet","sprint"]
-      : ["double","double","sprint","sprint"];
+    const powers = mode === "deathsnake" ? ["magnet"]
+      : ["double","double","magnet","magnet"];
     for (const kind of ["pear","mandarin","apple","pear",...powers])
       room.items.push({ id: room.items.length, kind, ...randomSpot(room) });
     lobby(room);
@@ -156,6 +158,40 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     };
     snapshot(room);
     lobby(room);
+  }
+  function beamBurns(players) {
+    // A beam is a ray, not an area: whoever's head sits along it loses a segment
+    // every `tick` seconds of contact, and a graze along the visible body does it
+    // at half rate. Length is the currency in both modes - it is the thing a
+    // snake can actually feel, and it heals the same way: with fruit.
+    for (const p of players) {
+      if (!p.beam) continue;
+      const a = classAt(p.cls).ability;
+      const range = a.range ?? 14, reach = (a.width ?? .62) + .55;
+      const dx = Math.sin(p.yaw) * Math.cos(p.pitch);
+      const dy = Math.sin(p.pitch);
+      const dz = -Math.cos(p.yaw) * Math.cos(p.pitch);
+      const onLine = (x, y, z) => {
+        const along = x * dx + y * dy + z * dz;
+        return along > 0 && along <= range && x * x + y * y + z * z - along * along < reach * reach;
+      };
+      for (const v of players) {
+        if (v === p || v.grace) continue;
+        let rate = 0;
+        if (onLine(v.x - p.x, v.y - p.y, v.z - p.z)) rate = 1;
+        else for (let i = 6; v.trail && i < v.trail.length && i < (v.length - 1) * 2; i += 6)
+          if (onLine(v.trail[i].x - p.x, v.trail[i].y - p.y, v.trail[i].z - p.z)) { rate = .5; break; }
+        if (!rate) { v.beamTick = 0; continue; }
+        v.beamTick = (v.beamTick || 0) + rate * dt;
+        const burn = a.tick ?? .35;
+        while (v.beamTick >= burn) {
+          if (v.length <= 5) { v.beamTick = 0; break; } // no banked debt at the tail floor
+          v.beamTick -= burn;
+          v.burned += 1;
+          v.length = Math.max(5, roundLength(mode, v.catches, room.elapsed) + v.extra - v.burned);
+        }
+      }
+    }
   }
   function pullFruit(players, hits) {
     // Magnet power-ups pull at stock range; Gather is a Forager's wider field.
@@ -201,18 +237,54 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       p.previous.y = p.y;
       p.previous.z = p.z;
       p.grace = Math.max(0, p.grace - 1);
-      p.length = roundLength(mode, p.catches, room.elapsed);
+      // Boost burns are permanent until more fruit grows the snake back out;
+      // Chain Pay's regrown segments (extra) are banked on top of the body.
+      p.length = Math.max(5, roundLength(mode, p.catches, room.elapsed) + p.extra - p.burned);
       if (p.act && room.elapsed >= p.actUntil) p.act = null;
-      p.yaw += p.sx * 1.65 * c.turn * dt;
-      p.pitch = clamp(p.pitch - p.sy * 1.22 * c.turn * dt, -1.35, 1.35);
-      const travel = (6.6 + 0.12 * Math.min(p.catches, 12)) * dt * c.speed *
-        (p.effect === "sprint" ? 1.55 : 1) * (p.act === "burn" ? 1.6 : 1);
+      const a = c.ability;
+      // The held key always means "my class's ability": only Boost trades speed
+      // for fuel, only Beam pays points to burn a line it aims by steering.
+      // Boost runs on two fuel tanks like solo does - points or length, and it
+      // only dies when both run dry (Deathsnake stays length-only, because its
+      // purse is a tiebreaker rather than fuel).
+      p.beam = !!p.boost && a.id === "beam" && p.score > 0;
+      p.boosting = !!p.boost && a.id === "boost" && (mode === "deathsnake"
+        ? p.length > (a.min ?? 6)
+        : p.score > 0 || p.length > (a.min ?? 6));
+      // The one hard negative: a firing snake is a freight train. Full speed,
+      // no turn, so the line has to be chosen before it is lit.
+      const turnRate = c.turn * (p.beam ? (a.turn ?? 0.25) : 1);
+      p.yaw += p.sx * 1.65 * turnRate * dt;
+      p.pitch = clamp(p.pitch - p.sy * 1.22 * turnRate * dt, -1.35, 1.35);
+      const travel = (6.6 + 0.12 * Math.min(p.catches, 12)) * dt * c.speed * (p.boosting ? (a.mult ?? 1.5) : 1);
       p.x += Math.sin(p.yaw) * Math.cos(p.pitch) * travel;
       p.z -= Math.cos(p.yaw) * Math.cos(p.pitch) * travel;
       p.y += Math.sin(p.pitch) * travel;
       p.time = Math.max(0, p.time - dt);
       if (!p.time) p.effect = null;
+      if (p.boosting) {
+        // Points first, segments alongside them: the score tank drains at
+        // `points` per segment burned, and the length tank only pays out
+        // while there is body above the floor to give.
+        if (mode !== "deathsnake") {
+          p.scoreBurn += (a.drain ?? 1) * (a.points ?? 5) * dt;
+          const paid = Math.floor(p.scoreBurn);
+          if (paid) { p.scoreBurn -= paid; p.score = Math.max(0, p.score - paid); }
+        }
+        if (mode === "deathsnake" || p.length > (a.min ?? 6)) p.burn += (a.drain ?? 1) * dt;
+        else p.burn = 0; // riding the floor: no segment debt banks up
+        const spent = Math.floor(p.burn);
+        if (spent) { p.burn -= spent; p.burned += spent; }
+      }
+      if (p.beam) {
+        // No cooldown, so the bill runs by the second: sustained fire is a purse
+        // decision, and a broke snake simply cannot light up.
+        p.scoreBurn += (a.drain ?? 4) * dt;
+        const paid = Math.floor(p.scoreBurn);
+        if (paid) { p.scoreBurn -= paid; p.score = Math.max(0, p.score - paid); }
+      }
     }
+    beamBurns(players);
     const hits = snakeContacts(players, mode === "deathsnake");
     for (const p of players) {
       const outside = outsideArena(room.map,p,.45);
@@ -238,6 +310,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         p.score = Math.max(0, p.score - Math.round(10 * classAt(p.cls).penalty));
         p.effect = null;
         p.time = 0;
+        p.chain = 0; // a crash breaks the chain, like everything else does
         continue;
       }
       recordTrail(p);
@@ -250,10 +323,24 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           p.effect = item.kind;
           p.time = power.duration;
         } else {
-          points = reward(10, p.effect);
+          // Fruit chain, same as solo: land the next one within six seconds
+          // and the link pays +5 more (up to +15) on top of the base.
+          p.chain = room.elapsed <= p.chainUntil ? p.chain + 1 : 1;
+          p.chainUntil = room.elapsed + 6 * 30;
+          // Chain Pay is Boost's passive: every fruit in the chain pays +1
+          // point and banks a third of a segment, so chaining refuels the surge.
+          const pas = classAt(p.cls).passive;
+          points = reward(10 + 5 * Math.min(p.chain - 1, 3) + (pas ? pas.score * p.chain : 0), p.effect);
           p.score += points;
+          if (pas) {
+            p.grow += pas.length * p.chain;
+            // The epsilon keeps thirds of a segment from drifting a link behind
+            // through float rounding.
+            const extra = Math.floor(p.grow + 1e-6);
+            if (extra) { p.grow -= extra; p.extra += extra; }
+          }
           p.catches++;
-          p.length = roundLength(mode, p.catches, room.elapsed);
+          p.length = Math.max(5, roundLength(mode, p.catches, room.elapsed) + p.extra - p.burned);
         }
         const collectedAt = {x:item.x, y:item.y, z:item.z};
         Object.assign(item, randomSpot(room, item));
@@ -262,6 +349,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           slot: p.slot,
           kind: item.kind,
           points,
+          chain: points ? p.chain : 0,
           collectedAt,
           item: { ...item },
         });
@@ -368,6 +456,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         // The one button every class gets: fire the ability if it is off
         // cooldown. Timing is host-authoritative; clients just show it.
         const a = classAt(p.cls).ability;
+        if (a.hold) return; // hold abilities ride the steer stream instead
         if (room.elapsed >= (p.readyAt ?? 0)) {
           p.act = a.id;
           p.actUntil = room.elapsed + Math.round(a.dur * 30);
@@ -391,6 +480,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       ) {
         p.sx = clamp(msg.x, -1, 1);
         p.sy = clamp(msg.y, -1, 1);
+        p.boost = msg.b === 1; // hold-state rides every steer, so drops self-heal
         // Network events fire even in a background tab whose 30 Hz timer has
         // been throttled to 1 Hz — let each incoming steer pump the sim so a
         // host that loses focus still plays at (nearly) full speed.
@@ -414,6 +504,14 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     },
     tick() {
       pump();
+    },
+    // A door for tests and live QA probes: the room object is the whole truth
+    // (phase, elapsed, items, and the live players), and the frames the room
+    // broadcasts are deliberately a lossy view of it. Nothing gameplay-facing
+    // reads this; it exists so a harness can pose a snake where a ray would
+    // have to land.
+    get state() {
+      return room;
     },
   };
 }

@@ -2,7 +2,6 @@ export const GOAL = 100;
 export const EFFECTS = {
   magnet: { name: "Fruit magnet", duration: 10, color: 0x64e0ff },
   double: { name: "Double harvest", duration: 8, color: 0xffbf52 },
-  sprint: { name: "Speed burst", duration: 5, color: 0xff7a4a },
 };
 export const RACERS = [
   { name: "Jade", color: 0x9af1af },
@@ -17,18 +16,18 @@ export const RACERS = [
 export const SKINS = [null, ...RACERS];
 export const CLASSIC_COLOR = 0x6ad4a2;
 export const skinHex = skin => skin ? RACERS[skin - 1]?.color ?? CLASSIC_COLOR : CLASSIC_COLOR;
-// Snake classes: a passive stat profile plus one active ability (Shift key,
-// or tap the HUD pill). Stats multiply the game's baseline numbers; the
-// ability id is what the simulators switch on, so keep ids stable online.
+// Snake classes: a passive stat profile plus one active ability. Stats
+// multiply the game's baseline numbers; ability ids are read by the online
+// simulators, so keep them stable. "hold" abilities run while Shift (or the
+// HUD pill) is held down instead of firing on a cooldown.
 export const CLASSES = [
-  { name: "Comet", blurb: "Raw speed, wider turns.", speed: 1.08, turn: 0.9, catch: 1, penalty: 1,
-    ability: { id: "burn", name: "Burn", cd: 14, dur: 3, text: "3s of surging speed" } },
-  { name: "Anchor", blurb: "Heavy, slow, hard to hurt.", speed: 0.92, turn: 0.85, catch: 1, penalty: 0.5,
-    ability: { id: "steel", name: "Steel", cd: 18, dur: 3.5, text: "3.5s of immunity" } },
-  { name: "Forager", blurb: "Fruit leans toward you.", speed: 0.95, turn: 1, catch: 1.35, penalty: 1,
-    ability: { id: "gather", name: "Gather", cd: 12, dur: 2.5, text: "2.5s pulling far fruit" } },
-  { name: "Phantom", blurb: "Quick turns, slender catch.", speed: 1, turn: 1.25, catch: 0.85, penalty: 1,
-    ability: { id: "phase", name: "Phase", cd: 16, dur: 2.5, text: "2.5s slipping through all" } },
+  { name: "Boost", blurb: "Hold Shift to surge — it burns length and points, and chains pay it back.", speed: 1, turn: 1, catch: 1, penalty: 1,
+    ability: { id: "boost", name: "Boost", hold: true, key: "shift", mult: 1.5, drain: 2.2, points: 5, min: 6, text: "hold Shift · costs length + points" },
+    passive: { id: "chain", name: "Chain Pay", score: 1, length: 1 / 3, text: "every fruit in your chain · +1 point and a third of a segment each" } },
+  // Beam is the offensive kit: a burning line ahead of the head, aimed by
+  // steering - and steering is exactly what it takes away while it fires.
+  { name: "Beam", blurb: "Hold Space to burn a line — it costs points, and you barely turn.", speed: 1, turn: 1, catch: 1, penalty: 1,
+    ability: { id: "beam", name: "Beam", hold: true, key: " ", range: 14, width: .62, turn: .25, drain: 4, tick: .35, text: "hold Space · 4 points/s · burns rivals" } },
 ];
 export const classAt = i => CLASSES[Number.isInteger(i) && i >= 0 && i < CLASSES.length ? i : 0];
 // Give pickups a little clearance around the visible head and fruit.
