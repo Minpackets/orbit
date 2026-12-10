@@ -86,3 +86,17 @@ test("cave spill tracks each beam and shares the mobile light budget", () => {
   assert.ok(world.children.every(light => !light.visible));
   beams.forEach(beam => beam.dispose());
 });
+
+test("bomb flashes reuse the mobile spill lights and return them to idle",()=>{
+  const world = new THREE.Group();
+  const lighting = createBeamLighting(world,true);
+  const flash = { origin:new THREE.Vector3(2,4,6), color:new THREE.Color(0xffa852), strength:.8 };
+  lighting.update(true,flash);
+  assert.equal(world.children.length,4);
+  const lamps = world.children.filter(light=>light.visible && light.intensity>0);
+  assert.equal(lamps.length,1);
+  assert.ok(lamps[0].position.equals(flash.origin));
+  flash.strength=0;
+  lighting.update(true,flash);
+  assert.ok(world.children.every(light=>!light.visible));
+});

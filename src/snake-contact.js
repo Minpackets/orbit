@@ -5,6 +5,7 @@ const sampleDistance = 0.32;
 const maxSamples = Math.ceil((MAX_LENGTH * SEGMENT_SPACING + 1) / sampleDistance) + 2;
 const clampUnit = t => Math.min(1, Math.max(0, t));
 const point = p => ({ x: p.x, y: p.y, z: p.z });
+const bodyEnd = length => 0.64 + (length - 1) * SEGMENT_SPACING;
 
 // Trails are newest first. Keep enough history for growth, but only the visible
 // arc of the current snake can collide. No trail data goes over the network.
@@ -43,6 +44,39 @@ function segmentsTouch(a, b, c, d, lo, hi, radius) {
   return (wx+s*ux-t*vx)**2 + (wy+s*uy-t*vy)**2 + (wz+s*uz-t*vz)**2 <= radius*radius;
 }
 
+export function tailPosition(head, trail, length) {
+  let remaining = bodyEnd(length), from = head;
+  for (const to of trail) {
+    const span = Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z);
+    if (span >= remaining) {
+      const t = remaining/span;
+      return { x:from.x+(to.x-from.x)*t, y:from.y+(to.y-from.y)*t, z:from.z+(to.z-from.z)*t };
+    }
+    remaining -= span;
+    from = to;
+  }
+  return point(from);
+}
+
+export function blastHitsSnake(center, radius, head, trail, length) {
+  if (Math.hypot(head.x-center.x,head.y-center.y,head.z-center.z) <= radius+headRadius) return true;
+  const end = bodyEnd(length);
+  let arc = 0, from = head;
+  for (const to of trail) {
+    const span = Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z);
+    if (span) {
+      const hi = Math.min(1,(end-arc)/span);
+      const u = clampUnit((arc-.64)/(end-.64));
+      const skin = .045+(.43-.04*u)*(1-u)**.58;
+      if (segmentsTouch(center,center,from,to,0,hi,radius+skin)) return true;
+      arc += span;
+      if (arc >= end) break;
+    }
+    from = to;
+  }
+  return false;
+}
+
 function headsTouch(a, b) {
   // Relative motion puts both heads at the same instant, including a crossing
   // between two simulation ticks.
@@ -54,7 +88,7 @@ function headsTouch(a, b) {
 }
 
 function hitsBody(head, body) {
-  const end = 0.64 + (body.length-1)*SEGMENT_SPACING;
+  const end = bodyEnd(body.length);
   const start = head === body ? 2 : 0.64;
   let arc = 0, from = body;
   for (const to of body.trail) {

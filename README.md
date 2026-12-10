@@ -50,6 +50,8 @@ The room uses the host's currently selected solo arena, including its terrain la
 
 **Harvest Race** ends at 100 points. Collisions cost 10 points and send you back to your starting lane.
 
+Choose **Bomber** under **Classes**, then press **Shift** or tap the arena away from the joystick to drop a tail bomb. The bomb counts down from five and can be used every ten seconds. A blast defeats solo patrols and takes up to eight segments and 20 points from each snake it catches, including the Bomber.
+
 Two tabs of the same browser can room together instantly (they skip WebRTC and talk through the browser itself). If the first cross-device connection stalls, the browsers retry automatically; after about half a minute the dialog says so plainly instead of waiting forever. Keep the host’s tab open during the race; if it loses focus there may be a slight limp while other players’ packets pump the simulation along. On GitHub Pages the host’s browser runs the room. PeerJS Cloud helps the browsers establish a direct WebRTC connection. Networks that block peer-to-peer UDP entirely (some mobile carriers and corporate VPNs) can’t form rooms this way — for those, use the dedicated WebSocket server below.
 
 ## Run a dedicated race server

@@ -9,13 +9,15 @@ import {
   MAX_LENGTH,
   STAR,
   STAR_BONUS,
+  BOMB,
   reward,
   roundLength,
 } from "./race-rules.js";
 
 import { outsideArena } from "./arena-shape.js";
 import { createArenaLayout, racingOpening, terrainHit } from "./arena-layout.js";
-import { seedTrail, recordTrail, snakeContacts } from "./snake-contact.js";
+import { seedTrail, recordTrail, snakeContacts, blastHitsSnake } from "./snake-contact.js";
+import { bombDamage, bombDropPosition } from "./bomb-rules.js";
 
 const dt = 1 / 30;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -65,6 +67,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   // Include shifted fruit in subsequent snapshots so a dropped frame can't
   // leave a guest looking at the original spawn position.
   const displaced = new Map();
+  const bombs = new Map();
+  let nextBombId = 0;
   function publish(room, type, fields, recipient) {
     if (recipient !== undefined) return send(recipient, { type, ...fields });
     for (const socket of room.players.keys()) send(socket, { type, ...fields });
@@ -81,6 +85,9 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   }
   function snapshot(room, recipient) {
     publish(room, "frame", {
+      ...(bombs.size ? { bombs: [...bombs.values()].map(({ expires,...bomb }) => ({
+        ...bomb, remaining: (expires-room.elapsed)*dt,
+      })) } : {}),
       ...(displaced.size ? {
         fruitMoves: room.items.filter(item=>displaced.has(item.id))
           .map(({id,x,y,z})=>({id,x,y,z,pulling:displaced.get(id)})),
@@ -125,6 +132,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   function start(room) {
     room.items = [];
     displaced.clear();
+    bombs.clear();
     room.phase = "playing";
     room.winner = null;
     room.result = null;
@@ -161,12 +169,42 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   }
   function finishDeathsnake(hits) {
     room.phase = "finished";
+    bombs.clear();
     room.result = {
       out: [...hits].map(([slot, cause]) => ({ slot, cause })),
       survivors: [...room.players.values()].map(p => p.slot).filter(slot => !hits.has(slot)),
     };
     snapshot(room);
     lobby(room);
+  }
+  function detonateBombs(players, hits) {
+    const damage = new Map(), blasts = [];
+    for (const [id,bomb] of bombs) {
+      if (room.elapsed < bomb.expires) continue;
+      bombs.delete(id);
+      const victims = [];
+      for (const p of players) {
+        if (p.grace || !blastHitsSnake(bomb,BOMB.radius,p,p.trail,p.length)) continue;
+        victims.push(p.slot);
+        damage.set(p,(damage.get(p) ?? 0)+1);
+      }
+      const { expires,...position } = bomb;
+      blasts.push({ bomb:position, victims });
+    }
+    // Resolve every intersection before shortening anyone. Two blasts in one
+    // tick can both hit the same section of tail.
+    const injuries = new Map();
+    for (const [p,count] of damage) {
+      const impact = bombDamage(p.length,p.score,count);
+      p.burned += impact.segments;
+      p.length -= impact.segments;
+      p.score -= impact.points;
+      p.chain = 0;
+      injuries.set(p.slot,impact);
+      if (impact.fatal) hits.set(p.slot,"bombed");
+    }
+    for (const { bomb,victims } of blasts)
+      publish(room,"bomb-blast",{ bomb, victims:victims.map(slot=>({ slot,...injuries.get(slot) })) });
   }
   // Ids are handed out by position in the list, which is unique because a fruit
   // that is eaten gets moved rather than removed. The maximum is only for the one
@@ -375,6 +413,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     // the round ending in Deathsnake. It goes in last so the card blames the beam
     // rather than whatever wall they happened to be nosed into at the time.
     for (const [slot, cause] of burned) hits.set(slot, cause);
+    if (bombs.size) detonateBombs(players,hits);
     // Phase and Steel ride out whatever they touched; the danger resumes the
     // moment the ability lapses, so phasing into a wall is still fatal.
     for (const p of players)
@@ -388,7 +427,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       if (hits.has(p.slot)) {
         p.grace = 30;
         home(p, openings[p.slot]);
-        p.score = Math.max(0, p.score - Math.round(10 * classAt(p.cls).penalty));
+        if (hits.get(p.slot) !== "bombed") p.score = Math.max(0, p.score - Math.round(10 * classAt(p.cls).penalty));
         p.effect = null;
         p.time = 0;
         p.chain = 0; // a crash breaks the chain, like everything else does
@@ -437,6 +476,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         });
         if (mode === "harvest" && p.score >= GOAL) {
           room.phase = "finished";
+          bombs.clear();
           room.winner = p.slot;
           snapshot(room);
           lobby(room);
@@ -535,15 +575,16 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         return;
       }
       if (msg.type === "act" && room.phase === "playing") {
-        // The one button every class gets: fire the ability if it is off
-        // cooldown. Timing is host-authoritative; clients just show it.
-        const a = classAt(p.cls).ability;
-        if (a.hold) return; // hold abilities ride the steer stream instead
-        if (room.elapsed >= (p.readyAt ?? 0)) {
-          p.act = a.id;
-          p.actUntil = room.elapsed + Math.round(a.dur * 30);
-          p.readyAt = room.elapsed + Math.round(a.cd * 30);
-          publish(room, "ability", { slot: p.slot, id: a.id });
+        if (classAt(p.cls).ability.id === "bomb" && room.elapsed >= p.readyAt) {
+          const spot = bombDropPosition(room.map,blockers,p,p.trail,p.length);
+          if (!spot) {
+            publish(room,"bomb-blocked",{},socket);
+            return;
+          }
+          const id = nextBombId++;
+          p.readyAt = room.elapsed + BOMB.cooldown/dt;
+          bombs.set(id,{ id, ...spot, owner:p.slot, expires:room.elapsed+BOMB.fuse/dt });
+          snapshot(room);
         }
         return;
       }
@@ -580,6 +621,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       }
       if (room.phase === "playing" && room.players.size < 2) {
         room.phase = "waiting";
+        bombs.clear();
         room.winner = null;
       }
       lobby(room);

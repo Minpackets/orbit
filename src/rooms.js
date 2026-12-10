@@ -9,7 +9,7 @@ const rules = {
 function survivalResult(result, nameOf) {
   const names = result.survivors.map(nameOf);
   const verdict = names.length ? names.join(" & ") + (names.length === 1 ? " wins!" : " survive!") : "Draw!";
-  const causes = { wall: "hit the boundary", shoal: "hit a shoal", terrain: "hit the terrain", tree: "hit the oak", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", burned: "burned to the tail", left: "left the room" };
+  const causes = { wall: "hit the boundary", shoal: "hit a shoal", terrain: "hit the terrain", tree: "hit the oak", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", burned: "burned to the tail", bombed: "was caught in a blast", left: "left the room" };
   return verdict + " " + result.out.map(({ slot, cause }) => nameOf(slot) + " " + causes[cause]).join(" · ") + ".";
 }
 
@@ -149,6 +149,7 @@ export function setupRooms(game) {
           }
         } else {
           steerTimer(false);
+          game.bombs([]);
           board.hidden = phase !== "finished";
           if (!dialog.open) dialog.showModal(); // re-showing an open modal throws
         }
@@ -156,9 +157,12 @@ export function setupRooms(game) {
       if (m.type === "items") game.items(m.items);
       if (m.type === "drop") game.drop(m.item);
       if (m.type === "ability") game.ability(m.slot, m.id);
+      if (m.type === "bomb-blast") game.bombBlast(m.bomb,m.victims,slot);
+      if (m.type === "bomb-blocked") game.bombBlocked();
       if (m.type === "pickup") game.pickup(m, slot);
       if (m.type === "frame") {
         game.frame(m.players, slot, m.fruitMoves);
+        game.bombs(m.bombs ?? []);
         for (const p of m.players) scores.set(p.slot, p.score);
         const byLength = mode === "deathsnake";
         const lines = [...m.players]
@@ -266,6 +270,7 @@ export function setupRooms(game) {
     }
   }
   return {
+    activate() { if (phase === "playing" && !dialog.open) socket?.send({ type:"act" }); },
     get mode() { return mode; },
     get joined() {
       return joined;

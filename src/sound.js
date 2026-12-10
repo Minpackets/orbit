@@ -238,6 +238,17 @@ export function createSound() {
     } else if (kind === "collision") {
       brush(effects, t, 0.21, 0.25, 480);
       play(0, 0, 0.28, 0.34, "triangle", -18);
+    } else if (kind === "bomb-arm") {
+      play(0, 12, .075, .12, "triangle");
+      play(.07, 19, .13, .13, "sine");
+    } else if (kind === "bomb-tick") {
+      play(0, chainStep===1 ? 24 : 17, .09, .13, "triangle", -1);
+    } else if (kind === "bomb-blast") {
+      brush(effects,t,.21,.31,390);
+      brush(effects,t+.025,.21,.16,1550);
+      play(0,-4,.39,.39,"sine",-21);
+      play(.014,7,.19,.2,"triangle",-16);
+      play(.16,17,.34,.082,"sine",-7);
     } else if (kind === "enemy-defeat" && t - lastDefeat > .08) {
       lastDefeat = t;
       brush(effects, t, .16, .23, map === "reef" ? 820 : 1570);

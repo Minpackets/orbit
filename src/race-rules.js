@@ -23,8 +23,8 @@ export const CLASSIC_COLOR = 0x6ad4a2;
 export const skinHex = skin => skin ? RACERS[skin - 1]?.color ?? CLASSIC_COLOR : CLASSIC_COLOR;
 // Snake classes: a passive stat profile plus one active ability. Stats
 // multiply the game's baseline numbers; ability ids are read by the online
-// simulators, so keep them stable. "hold" abilities run while Shift (or the
-// HUD pill) is held down instead of firing on a cooldown.
+// simulators, so keep them stable. Some fire on a press and others run while held.
+export const BOMB = { fuse: 5, cooldown: 10, radius: 6, segments: 8, points: 20, minimumLength: 5 };
 export const CLASSES = [
   { name: "Boost", blurb: "Hold Shift to surge — it burns length and points, and chains pay it back.", speed: 1, turn: 1, catch: 1, penalty: 1,
     ability: { id: "boost", name: "Boost", hold: true, key: "shift", mult: 1.5, drain: 2.2, points: 5, min: 6, text: "hold Shift · costs length + points" },
@@ -43,6 +43,8 @@ export const CLASSES = [
   { name: "Beam", blurb: "Hold Shift to burn a line — it costs double Boost, and whatever it starves dies.", speed: 1, turn: 1, catch: 1, penalty: 1,
     ability: { id: "beam", name: "Beam", hold: true, key: "shift", range: 14, width: .62, turn: .25, drain: 4.4, points: 5, min: 6, floor: 6, prey: 5 / 3, keep: .5, finish: 1, text: "hold Shift · double Boost's cost · 5/3 drained, half kept, six to death" },
     passive: { id: "cinders", name: "Cinders", star: 8, text: "what you burn leaves a starfruit · 8 segments off a rival, or one critter" } },
+  { name: "Bomber", blurb: "Drop a bomb from your tail and clear the blast radius.", speed: 1, turn: 1, catch: 1, penalty: 1,
+    ability: { id: "bomb", name: "Bomb", hold: false, key: "shift", text: `${BOMB.fuse}s fuse · ${BOMB.cooldown}s cooldown · ${BOMB.segments} segments + ${BOMB.points} points` } },
 ];
 export const classAt = i => CLASSES[Number.isInteger(i) && i >= 0 && i < CLASSES.length ? i : 0];
 // Give pickups a little clearance around the visible head and fruit.

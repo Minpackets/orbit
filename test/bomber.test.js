@@ -1,0 +1,120 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRace } from "../src/race-engine.js";
+import { BOMB, CLASSES } from "../src/race-rules.js";
+import { blastHitsSnake, seedTrail, tailPosition } from "../src/snake-contact.js";
+
+const bomber = CLASSES.findIndex(c=>c.ability.id==="bomb");
+const step = 1000/30;
+
+function raceFixture(t, mode) {
+  let time = 1000;
+  t.mock.method(performance,"now",()=>time);
+  const messages = [[],[]];
+  const race = createRace("B04B33","ice",(seat,message)=>messages[seat].push(structuredClone(message)),mode);
+  race.add(0,undefined,3,undefined,{ cls:bomber });
+  race.add(1,undefined,3,undefined,{ cls:0 });
+  race.input(0,{ type:"start" });
+  for (const item of race.state.items) Object.assign(item,{ x:9999,z:9999 });
+  const [caster,victim] = race.state.players.values();
+  function place(player,x,z,yaw) {
+    Object.assign(player,{ x,y:-2,z,yaw,pitch:0,sx:0,sy:0 });
+    seedTrail(player);
+  }
+  function advance(ticks,position) {
+    for (let i=0;i<ticks;i++) {
+      position?.();
+      time+=step;
+      race.tick();
+    }
+  }
+  const last = (seat,kind)=>messages[seat].findLast(message=>message.type===kind);
+  place(caster,0,0,0);
+  place(victim,14,3,Math.PI/2);
+  return { race,caster,victim,place,advance,last };
+}
+
+test("a bomb reaches the visible tail between trail samples, and excludes hidden trail",()=>{
+  const head={ x:14,y:0,z:0 }, trail=[{ x:14,y:0,z:0 },{ x:0,y:0,z:0 },{ x:-4,y:0,z:0 }];
+  const end=tailPosition(head,trail,14);
+  assert.ok(Math.abs(end.x-5.3)<1e-8);
+  const blast={ x:0,y:0,z:0 };
+  assert.ok(blastHitsSnake(blast,BOMB.radius,head,trail,14));
+  assert.ok(!blastHitsSnake(blast,BOMB.radius,head,trail,6));
+  assert.ok(!blastHitsSnake({x:0,y:8,z:0},BOMB.radius,head,trail,30));
+});
+
+test("Bomber drops at the tail, charges for five seconds, and damages a tail exactly once",t=>{
+  const {race,caster,victim,place,advance,last}=raceFixture(t,"harvest");
+  victim.extra=20;
+  victim.score=48;
+  race.input(0,{ type:"act" });
+  race.input(0,{ type:"act" });
+  race.input(1,{ type:"act" }); // Boost uses hold input.
+  const initial=last(0,"frame").bombs;
+  const [bomb]=initial;
+  assert.equal(initial.length,1);
+  assert.equal(bomb.remaining,5);
+  assert.equal(bomb.owner,0);
+  assert.deepEqual({ x:bomb.x,y:bomb.y,z:bomb.z },tailPosition(caster,caster.trail,caster.length));
+  assert.deepEqual(last(1,"frame").bombs,initial);
+  const park=()=>{
+    place(caster,-18,-12,0);
+    place(victim,14,bomb.z,Math.PI/2);
+  };
+  advance(120,park);
+  assert.equal(last(1,"frame").bombs[0].remaining,1);
+  advance(29,park);
+  assert.equal(last(0,"bomb-blast"),undefined);
+  assert.equal(victim.score,48);
+  assert.equal(victim.length,25);
+  advance(1,park);
+  const event=last(0,"bomb-blast");
+  assert.deepEqual(last(1,"bomb-blast"),event);
+  assert.deepEqual(event.victims,[{ slot:1,segments:8,points:20,fatal:false }]);
+  assert.equal(victim.length,17);
+  assert.equal(victim.score,28);
+  assert.equal(caster.length,5);
+  advance(3,park);
+  assert.equal(last(0,"frame").bombs,undefined);
+  race.input(0,{ type:"act" });
+  assert.equal(last(0,"frame").bombs,undefined);
+  advance(147,park);
+  assert.equal(victim.length,17,"damage stays applied as the round continues");
+  race.input(0,{ type:"act" });
+  assert.notEqual(last(1,"frame").bombs[0].id,bomb.id);
+});
+
+test("a fatal blast ends Deathsnake and can catch the Bomber",t=>{
+  const {race,caster,victim,place,advance,last}=raceFixture(t,"deathsnake");
+  caster.score=52;
+  race.input(0,{ type:"act" });
+  const bomb=last(0,"frame").bombs[0];
+  advance(150,()=>{
+    place(caster,bomb.x,bomb.z,0);
+    place(victim,22,8,0);
+  });
+  assert.deepEqual(last(0,"lobby").result,{ out:[{ slot:0,cause:"bombed" }], survivors:[1] });
+  assert.equal(caster.score,32);
+  assert.equal(last(0,"frame").bombs,undefined);
+  race.input(0,{ type:"start" });
+  assert.equal(last(1,"lobby").phase,"playing");
+  assert.equal(last(1,"frame").players[0].cd,0);
+  assert.equal(last(1,"frame").bombs,undefined);
+});
+
+test("a fatal blast in Harvest respawns the victim with just the blast score penalty",t=>{
+  const {race,caster,victim,place,advance,last}=raceFixture(t,"harvest");
+  victim.score=50;
+  victim.extra=5;
+  race.input(0,{ type:"act" });
+  const bomb=last(0,"frame").bombs[0];
+  advance(151,()=>{
+    place(caster,-17,-12,0);
+    place(victim,bomb.x,bomb.z,0);
+  });
+  assert.equal(victim.score,30);
+  assert.equal(victim.length,5);
+  assert.equal(victim.life,2);
+  assert.equal(last(0,"lobby").phase,"playing");
+});

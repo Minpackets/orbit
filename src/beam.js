@@ -260,12 +260,20 @@ export function createBeamLighting(world, mobile) {
       }
       finally { for (const light of lights) light.visible = visible; }
     },
-    update(dark) {
+    update(dark, flash) {
       let shooters = 0;
       for (const beam of beams) if (beam.strength) shooters++;
-      for (const light of lights) light.visible = shooters > 0;
-      if (!shooters) return;
+      const bursting = flash?.strength > 0 && shooters < lights.length;
+      for (const light of lights) light.visible = shooters > 0 || bursting;
+      if (!shooters && !bursting) return;
       let cursor = 0, remaining = shooters;
+      if (bursting) {
+        const light = lights[cursor++];
+        light.position.copy(flash.origin);
+        light.color.copy(flash.color);
+        light.intensity = flash.strength*(dark ? 142 : 94);
+        light.distance = 12;
+      }
       for (const beam of beams) {
         if (!beam.strength) continue;
         const count = Math.floor((lights.length-cursor)/remaining--);
@@ -277,6 +285,7 @@ export function createBeamLighting(world, mobile) {
           light.distance = count === 1 ? 9.5 : 7;
         }
       }
+      for (; cursor < lights.length; cursor++) lights[cursor].intensity = 0;
     },
   };
 }
