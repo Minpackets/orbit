@@ -198,6 +198,8 @@ button:disabled { cursor:default; opacity:.48 }
 
 .touch-controls { display:none; position:absolute; z-index:20; left:max(18px,env(safe-area-inset-left)); bottom:max(48px,env(safe-area-inset-bottom)); width:105px; height:105px; pointer-events:none }
 .joystick { position:absolute; inset:0; pointer-events:auto; touch-action:none }
+/* Give the steering thumb room to land outside the drawn ring. */
+.joystick::before { content:""; position:absolute; inset:-22px }
 .joy-ring, .joy-knob { position:absolute; border-radius:50% }
 .joy-ring { inset:0; border:1px solid rgb(204 244 229 / 53%); background:rgb(8 24 29 / 52%); box-shadow:inset 0 0 0 6px rgb(157 227 204 / 7%) }
 .joy-knob { top:50%; left:50%; width:41%; height:41%; transform:translate(-50%,-50%); background:radial-gradient(circle at 37% 25%,#81b29b,#28584d 85%); border:1px solid #bbe3cc }

@@ -1197,12 +1197,17 @@ function moveJoy(e) {
   knob.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`;
   steering.x = clamp(x / max, -1, 1); steering.y = clamp(y / max, -1, 1);
 }
-joystick.addEventListener('pointerdown', e => { e.preventDefault(); joyPointer = e.pointerId;
+joystick.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (joyPointer !== null || paused || gameOver) return;
+  joyPointer = e.pointerId;
   try { joystick.setPointerCapture(e.pointerId); } catch {} // capture is an enhancement; never let it veto the first move
-  moveJoy(e); });
+  moveJoy(e);
+});
 joystick.addEventListener('pointermove', e => { if (joyPointer === e.pointerId) moveJoy(e); });
 function releaseJoy() { joyPointer = null; steering.x = 0; steering.y = 0; knob.style.transform = 'translate(-50%,-50%)'; }
-joystick.addEventListener('pointerup', releaseJoy); joystick.addEventListener('pointercancel', releaseJoy); joystick.addEventListener('lostpointercapture', releaseJoy);
+for (const ev of ['pointerup','pointercancel','lostpointercapture'])
+  window.addEventListener(ev,e=>{ if (joyPointer === e.pointerId) releaseJoy(); },true);
 
 document.querySelector('#pause-button').addEventListener('click', () => setPaused(!paused));
 document.querySelector('#resume-button').addEventListener('click', () => {sound.unlock(); sound.cue('start');gameOver ? resetGame() : setPaused(false);});
