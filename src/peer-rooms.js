@@ -123,14 +123,14 @@ export function connectPeerRoom(request, receive, disconnected, status) {
     if (attempts > 1) status("Retrying the connection to the host…");
     outbound = peer.connect(hostId, {
       reliable: true, serialization: "json",
-      metadata: { protocol: 3, attemptId, playerId: request.playerId },
+      metadata: { protocol: 3, attemptId, playerId: request.playerId, profile: request.profile },
     });
     guestChannel(outbound);
     if (attempts === 1) later(dial, 10000);
   }
   function hostChannel(channel, metadata) {
     function admit() {
-      if (!closed && channel.open && !race.add(channel, undefined, metadata.protocol ?? 1, metadata.playerId))
+      if (!closed && channel.open && !race.add(channel, undefined, metadata.protocol ?? 1, metadata.playerId, metadata.profile))
         channel.close({ flush: true });
     }
     // Older guests expect the host to announce their seat on open.
@@ -158,7 +158,7 @@ export function connectPeerRoom(request, receive, disconnected, status) {
         if (data.m.type !== "join") return;
         ep = { attemptId: data.from, send: m => { try { bus.postMessage({ to: data.from, from: "host", m }); } catch {} } };
         tabs.set(data.from, ep);
-        if (!race.add(ep, undefined, 3, data.m.playerId)) tabs.delete(data.from);
+        if (!race.add(ep, undefined, 3, data.m.playerId, data.m.profile)) tabs.delete(data.from);
         return;
       }
       if (data.m.type === "leave") { race.remove(ep); tabs.delete(ep.attemptId); return; }
@@ -186,7 +186,7 @@ export function connectPeerRoom(request, receive, disconnected, status) {
           }
           deliver(data.m);
         };
-        bus.postMessage({ to: "host", from: attemptId, m: { type: "join", playerId: request.playerId } });
+        bus.postMessage({ to: "host", from: attemptId, m: { type: "join", playerId: request.playerId, profile: request.profile } });
         later(() => {
           if (joined) return;
           try { bus.close(); } catch {}
@@ -203,7 +203,7 @@ export function connectPeerRoom(request, receive, disconnected, status) {
   // and cross-device guests start their bus probe immediately too.
   if (hosting) {
     race = createRace(code, request.map, broadcastTo, request.mode, request.seed);
-    race.add(local, undefined, 3, request.playerId);
+    race.add(local, undefined, 3, request.playerId, request.profile);
     tickTimer = setInterval(() => race.tick(), 1000 / 30);
     openBus();
   } else {

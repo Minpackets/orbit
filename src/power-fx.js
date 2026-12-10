@@ -58,19 +58,19 @@ export function createPowerFx(world) {
   streakAttr.setUsage(THREE.DynamicDrawUsage);
   streakGeo.setAttribute('position', streakAttr);
   streakGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 9);
-  const sprintGroup = new THREE.Group();
-  sprintGroup.name = "Speed burst effect";
-  sprintGroup.add(new THREE.Points(streakGeo, new THREE.PointsMaterial({
-    map: softSprite, color: EFFECTS.sprint.color, size: .3, transparent: true, opacity: .8,
+  const boostGroup = new THREE.Group();
+  boostGroup.name = "Boost streaks";
+  boostGroup.add(new THREE.Points(streakGeo, new THREE.PointsMaterial({
+    map: softSprite, color: 0xff7a4a, size: .3, transparent: true, opacity: .8,
     depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
   })));
-  sprintGroup.visible = false;
-  world.add(sprintGroup);
+  boostGroup.visible = false;
+  world.add(boostGroup);
   const BACK = new THREE.Vector3();
 
   return {
     dispose() {
-      for (const group of [magnet,double,sprintGroup]) {
+      for (const group of [magnet,double,boostGroup]) {
         group.removeFromParent();
         for (const mesh of group.children) {
           mesh.geometry.dispose();
@@ -78,13 +78,13 @@ export function createPowerFx(world) {
         }
       }
     },
-    update(t, position, direction, kind) {
+    update(t, position, direction, kind, boost) {
       magnet.visible = kind === 'magnet';
       double.visible = kind === 'double';
-      sprintGroup.visible = kind === 'sprint';
-      if (sprintGroup.visible) {
-        sprintGroup.position.copy(position);
-        sprintGroup.quaternion.setFromUnitVectors(AXIS_Z, BACK.copy(direction).negate());
+      boostGroup.visible = !!boost;
+      if (boostGroup.visible) {
+        boostGroup.position.copy(position);
+        boostGroup.quaternion.setFromUnitVectors(AXIS_Z, BACK.copy(direction).negate());
         const p = streakAttr.array;
         for (let i = 0; i < STREAKS; i++) {
           const s = streakSeeds[i], j = i * 3;

@@ -18,6 +18,8 @@
         </div>
         <div class="top-center"><span class="live-dot"></span><span id="mode">SOLO RUN</span><span class="divider">/</span><span id="map-tag">NEON REEF</span></div>
         <div class="top-actions"><button class="room-button" data-open-race>Multiplayer</button><button id="maps-toggle" aria-controls="maps" aria-expanded="false">Maps</button>
+          <button id="skins-toggle" aria-controls="skins" aria-expanded="false">Colors</button>
+          <button id="classes-toggle" aria-controls="classes" aria-expanded="false">Classes</button>
           <button class="icon-button" id="fullscreen-button" aria-label="Toggle fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
           <button class="icon-button" id="sound-button" data-open-audio aria-label="Audio settings" title="Audio settings"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
           <button class="icon-button" id="pause-button" aria-label="Pause game" title="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
@@ -38,6 +40,14 @@
           <button class="map-option" data-map="garden"><span class="map-thumb garden-thumb"></span><span><strong>Cloud Garden</strong><small>Sunlit canopy</small></span><span class="map-check" aria-hidden="true">✓</span></button>
           <button class="map-option" data-map="ice"><span class="map-thumb ice-thumb"></span><span><strong>Frost Igloo</strong><small>Glowing ice dome</small></span><span class="map-check" aria-hidden="true">✓</span></button>
         </div>
+        <div class="skin-picker" id="skins">
+          <div class="rail-label">Snake color</div>
+          <div id="snake-skins"></div>
+        </div>
+        <div class="class-picker" id="classes">
+          <div class="rail-label">Snake class</div>
+          <div id="snake-classes"></div>
+        </div>
       </aside>
 
       <div id="bearing" aria-label="Nearest fruit"></div>
@@ -45,6 +55,7 @@
         <div class="status-pill glass"><span class="status-ring"></span><span id="status-text">IN MOTION</span></div>
         <div class="stage-display"><strong id="level">Stage 1</strong><small id="progress">3 to advance</small></div>
         <div class="speed-label">CRUISE SPEED <strong id="speed">1.0×</strong></div>
+        <button id="ability-pill" hidden title="Class ability — Shift"><span class="ab-name"></span><span class="ab-time"></span></button>
       </div>
 
       <div class="center-message" id="message" aria-live="polite">
@@ -54,6 +65,7 @@
           <p>Collect fruit to grow your snake.</p>
           <div class="menu-actions">
             <button id="resume-button" class="primary-button">Start run →</button>
+            <button id="menu-button" class="room-button" hidden><span>←</span> Main menu</button>
             <button class="room-button menu-race" data-open-race>Multiplayer</button>
           </div>
           <button class="audio-link" data-open-audio>Audio settings</button>
@@ -73,7 +85,12 @@
       <dialog id="race-dialog" aria-labelledby="room-title">
         <div class="message-eyebrow">MULTIPLAYER</div><h2 id="room-title">Harvest Race</h2>
         <p id="room-rules">First to 100 points wins. Fly through fruit and power-ups. Hitting terrain or the boundary costs 10 points.</p>
-        <div class="power-guide"><span>⌒ &nbsp;Magnet · 10s</span><span>◆ &nbsp;Double points · 8s</span><span>» &nbsp;Speed burst · 5s</span></div><section id="race-entry">
+        <div class="power-guide"><span>⌒ &nbsp;Magnet · 10s</span><span>◆ &nbsp;Double points · 8s</span><span>⇧ &nbsp;Boost · costs length & points</span></div>
+        <section id="race-profile">
+          <label for="racer-name">Display name <small>required — other racers see this</small></label>
+          <input id="racer-name" maxlength="16" autocomplete="off" placeholder="Your name">
+        </section>
+        <section id="race-entry">
           <fieldset id="room-modes"><legend>Host a game</legend>
             <label><input type="radio" name="room-mode" value="harvest" checked><span>Harvest Race</span></label>
             <label><input type="radio" name="room-mode" value="deathsnake"><span>Deathsnake</span></label>
@@ -85,7 +102,7 @@
         <p id="room-info" role="status"></p><button id="back-race" hidden>Back to game</button><button id="exit-room">Return to solo</button>
       </dialog>
       <div class="bottom-bar">
-        <div class="control-hint"><span class="keycap">W</span><span class="keycap">A</span><span class="keycap">S</span><span class="keycap">D</span><span class="hint-copy">to steer</span><span class="hint-separator"></span><span class="keycap">↑</span><span class="keycap">↓</span><span class="keycap">←</span><span class="keycap">→</span><span class="hint-copy">or drag the pad on touch</span></div>
+        <div class="control-hint"><span class="keycap">W</span><span class="keycap">A</span><span class="keycap">S</span><span class="keycap">D</span><span class="hint-copy">to steer</span><span class="hint-separator"></span><span class="keycap">↑</span><span class="keycap">↓</span><span class="keycap">←</span><span class="keycap">→</span><span class="hint-copy">or drag the pad on touch</span><span class="hint-separator"></span><span class="keycap" id="ability-key">⇧</span><span class="hint-copy" id="ability-hint">hold to boost</span></div>
         <div class="bottom-right"><button id="restart-button" class="restart-button"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"/></svg> NEW RUN</button></div>
       </div>
 

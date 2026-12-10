@@ -1,16 +1,16 @@
-import { RACERS, GOAL, MODE_NAMES } from "./race-rules.js";
+import { GOAL, MODE_NAMES } from "./race-rules.js";
 
 import { newPlayerId, roomPlayerId } from "./room-identity.js";
 
 const rules = {
   harvest: "First to 100 points wins. A collision with terrain or another snake costs 10 points.",
-  deathsnake: "First crash ends the round. Grow four segments per fruit and one every four seconds. Share one Fruit Magnet and one Speed Burst.",
+  deathsnake: "First crash ends the round. Grow four segments per fruit and one every four seconds. Share one Fruit Magnet.",
 };
-function survivalResult(result) {
-  const names = result.survivors.map(slot => RACERS[slot].name);
+function survivalResult(result, nameOf) {
+  const names = result.survivors.map(nameOf);
   const verdict = names.length ? names.join(" & ") + (names.length === 1 ? " wins!" : " survive!") : "Draw!";
-  const causes = { wall: "hit the boundary", shoal: "hit a shoal", terrain: "hit the terrain", tree: "hit the oak", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", left: "left the room" };
-  return verdict + " " + result.out.map(({ slot, cause }) => RACERS[slot].name + " " + causes[cause]).join(" · ") + ".";
+  const causes = { wall: "hit the boundary", shoal: "hit a shoal", terrain: "hit the terrain", tree: "hit the oak", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", burned: "burned to the tail", left: "left the room" };
+  return verdict + " " + result.out.map(({ slot, cause }) => nameOf(slot) + " " + causes[cause]).join(" · ") + ".";
 }
 
 export function setupRooms(game) {
@@ -23,6 +23,7 @@ export function setupRooms(game) {
   const info = document.querySelector("#room-info");
   const start = document.querySelector("#race-start");
   const field = document.querySelector("#room-input");
+  const identity = document.querySelector("#race-profile");
   const board = document.querySelector("#standings");
   let socket,
     joined = false,
@@ -61,6 +62,7 @@ export function setupRooms(game) {
     board.textContent = "";
     board.hidden = true;
     joinPanel.hidden = false;
+    identity.hidden = false;
     lobby.hidden = true;
     info.textContent = "";
     dialog.close();
@@ -77,7 +79,13 @@ export function setupRooms(game) {
     socket = null;
     const roomCode = field.value.trim().toUpperCase();
     const playerId = type === "create" ? newPlayerId() : roomPlayerId(roomCode);
-    const request = { type, protocol: 3, code: roomCode, playerId, map: game.map(), seed:game.layoutSeed(), mode: selectedMode() };
+    const profile = game.profile();
+    if (!profile.name) {
+      info.textContent = "Enter a display name before you can race.";
+      document.querySelector("#racer-name").focus();
+      return;
+    }
+    const request = { type, protocol: 3, code: roomCode, playerId, profile, map: game.map(), seed:game.layoutSeed(), mode: selectedMode() };
     info.textContent = "Connecting…";
     function receive(m) {
       if (attempt !== id) return;
@@ -109,10 +117,12 @@ export function setupRooms(game) {
         if (phase === "finished" && before === "playing") game.finish(m.result ? m.result.survivors.includes(slot) : m.winner === slot);
         if (phase === "playing" && before !== phase) scores.clear();
         document.querySelector("#back-race").hidden = phase !== "playing";
+        identity.hidden = phase === "playing"; // identity is lobby-only: locked mid-match
+        if (m.profiles) game.profiles(m.profiles, m.phase !== "playing"); // mid-race echoes record for next match, never re-skin
         document.querySelector("#room-members").textContent = m.members
           .map(
             (i) =>
-              RACERS[i].name +
+              game.racerName(i) +
               (i === slot ? " (you)" : "") +
               (phase === "finished" && mode === "harvest" ? " " + (scores.get(i) || 0) : ""),
           )
@@ -123,7 +133,7 @@ export function setupRooms(game) {
         start.textContent = phase === "finished" ? "Play again" : mode === "deathsnake" ? "Start Deathsnake" : "Start race";
         info.textContent =
           phase === "finished"
-            ? (m.result ? survivalResult(m.result) : RACERS[m.winner].name + " wins!")
+            ? (m.result ? survivalResult(m.result, game.racerName) : game.racerName(m.winner) + " wins!")
             : m.members.length < 2
               ? (peerRooms && m.host === slot ? "Share the code and keep this game open while hosting." : "Waiting for a second racer.")
               : m.host === slot
@@ -144,6 +154,8 @@ export function setupRooms(game) {
         }
       }
       if (m.type === "items") game.items(m.items);
+      if (m.type === "drop") game.drop(m.item);
+      if (m.type === "ability") game.ability(m.slot, m.id);
       if (m.type === "pickup") game.pickup(m, slot);
       if (m.type === "frame") {
         game.frame(m.players, slot, m.fruitMoves);
@@ -153,7 +165,7 @@ export function setupRooms(game) {
           .sort((a, b) => (byLength ? b.length - a.length : b.score - a.score) || a.slot - b.slot)
           .map(
             (p) =>
-              RACERS[p.slot].name +
+              game.racerName(p.slot) +
               (p.slot === slot ? " (you)" : "") +
               "  " +
               (byLength ? p.length + " seg" : p.score),
@@ -243,6 +255,7 @@ export function setupRooms(game) {
       type: "steer",
       x: dialog.open ? 0 : live[0],
       y: dialog.open ? 0 : live[1],
+      b: dialog.open ? 0 : live[2] ?? 0,
     });
   }
   function steerTimer(on) {
@@ -259,6 +272,9 @@ export function setupRooms(game) {
     },
     get playing() {
       return phase === "playing";
+    },
+    shareProfile() {
+      if (joined) socket?.send({ type: "profile", ...game.profile() });
     },
     tick(time, x, y) {
       latest[0] = x;

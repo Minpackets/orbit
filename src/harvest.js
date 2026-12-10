@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { STAR_BONUS } from './race-rules.js';
 
 export const stages = [
   { catches: 0, speed: 0.82, hazards: 0, sweep: 0, points: 10 },
