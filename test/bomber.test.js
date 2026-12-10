@@ -113,6 +113,7 @@ test("a fatal blast ends Deathsnake and can catch the Bomber",t=>{
     place(victim,22,8,0);
   });
   assert.deepEqual(last(0,"lobby").result,{ out:[{ slot:0,cause:"bombed" }], survivors:[1] });
+  assert.ok(last(0,"frame").players.every(p=>p.knockouts===undefined));
   assert.equal(caster.score,32);
   assert.equal(last(0,"frame").bombs,undefined);
   race.input(0,{ type:"start" });
@@ -135,6 +136,8 @@ test("a fatal blast in Harvest respawns the victim with just the blast score pen
   assert.equal(victim.score,30);
   assert.equal(victim.length,5);
   assert.equal(victim.life,2);
+  assert.equal(last(0,"frame").players[0].knockouts[1],1);
+  assert.equal(last(1,"frame").players[1].knockouts,undefined);
   assert.equal(last(0,"lobby").phase,"playing");
 });
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ACHIEVEMENTS, ARENA_RATINGS, PROGRESS_KEY, createProgression } from "../src/progression.js";
+import { ACHIEVEMENTS, ARENA_RATINGS, MULTIPLAYER_ACHIEVEMENT, PROGRESS_KEY, createProgression } from "../src/progression.js";
 import { createRace } from "../src/race-engine.js";
 
 function memoryStorage(initial) {
@@ -58,13 +58,42 @@ test("older or malformed progress cannot equip locked gear",()=>{
   assert.equal(progress.equip("unknown"),false);
 });
 
+test("multiplayer knockouts unlock pirate gear separately and only credit new results",()=>{
+  const storage=memoryStorage();
+  const progress=createProgression(storage);
+  const {reward}=MULTIPLAYER_ACHIEVEMENT;
+  const firstRoom="0123456789abcdef", secondRoom="fedcba9876543210";
+  assert.equal(progress.equip(reward),false);
+  assert.equal(progress.recordKnockouts(firstRoom,9),null);
+  assert.equal(progress.recordKnockouts(firstRoom,8),null);
+  assert.equal(progress.recordKnockouts("invalid",10),null);
+  assert.equal(progress.knockouts,9);
+  const reloaded=createProgression(storage);
+  assert.equal(reloaded.recordKnockouts(firstRoom,9),null);
+  assert.equal(reloaded.isUnlocked(reward),false);
+  assert.equal(reloaded.recordKnockouts(secondRoom,1),MULTIPLAYER_ACHIEVEMENT);
+  assert.equal(reloaded.recordKnockouts(firstRoom,10),null);
+  assert.equal(reloaded.knockouts,11);
+  assert.equal(reloaded.equip(reward),true);
+  assert.equal(createProgression(storage).equipped,reward);
+  assert.equal(reloaded.defeats("beam"),0);
+  assert.equal(reloaded.defeats("bomb"),0);
+  assert.ok(Object.keys(ARENA_RATINGS).every(map=>reloaded.stars(map)===0));
+});
+
 test("multiplayer relays known gear IDs and ignores unknown cosmetics",()=>{
   const messages=[];
   const room=createRace("BEEF42","reef",(_,message)=>messages.push(message));
   room.add(0,undefined,3,undefined,{ cosmetic:"dive-kit" });
-  room.add(1,undefined,3,undefined,{ cosmetic:"unknown" });
+  const playerId="a".repeat(32);
+  room.add(1,undefined,3,playerId,{ cosmetic:"unknown" });
   const profiles=messages.findLast(message=>message.type==="lobby").profiles;
   assert.deepEqual(profiles.map(player=>player.cosmetic),["dive-kit",null]);
   room.input(1,{ type:"profile",cosmetic:"arctic-hood" });
+  assert.equal(messages.findLast(message=>message.type==="lobby").profiles[1].cosmetic,"arctic-hood");
+  room.input(0,{ type:"start" });
+  room.input(1,{ type:"profile",cosmetic:"pirate-hat" });
+  assert.equal(messages.findLast(message=>message.type==="lobby").profiles[1].cosmetic,"arctic-hood");
+  room.add(2,undefined,3,playerId,{ cosmetic:"pirate-hat" });
   assert.equal(messages.findLast(message=>message.type==="lobby").profiles[1].cosmetic,"arctic-hood");
 });

@@ -120,6 +120,46 @@ function hood(add) {
   add(tube([[-.38,-.23,.16],[-.49,-.29,-.086],[-.43,-.245,-.37]],.014),stitching);
 }
 
+function tricorn(add) {
+  const felt=standard(0x262333,{ roughness:.88,side:THREE.DoubleSide });
+  const trim=standard(0xc89a53,{ metalness:.29,roughness:.52 });
+  const sash=standard(0x8f322e,{ roughness:.87 });
+  const ivory=standard(0xffedc0);
+  add(new THREE.SphereGeometry(1,24,14,0,Math.PI*2,0,1.55).scale(.485,.295,.452).translate(0,.374,.085),felt);
+  const edge=[], vertices=[], indices=[], uv=[];
+  const sides=36;
+  for (let i=0;i<sides;i++) {
+    const a=i*Math.PI*2/sides;
+    const tip=.5+.5*Math.cos(3*(a+Math.PI/2));
+    const radius=.64+.19*tip**2;
+    const x=Math.cos(a), z=Math.sin(a);
+    const point=[radius*x,.345+.225*(1-tip),.085+radius*z];
+    edge.push(point);
+    vertices.push(.434*x,.36,.085+.418*z,...point);
+    uv.push(.5+.25*x,.5+.25*z,.5+.5*x,.5+.5*z);
+    const j=i*2, next=(j+2)%(sides*2);
+    indices.push(j,next,j+1,j+1,next,next+1);
+  }
+  const brim=new THREE.BufferGeometry();
+  brim.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+  brim.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+  brim.setIndex(indices);
+  brim.computeVertexNormals();
+  add(brim,felt);
+  add(tube(edge,.021,true),trim);
+  add(tube(loop(.476,.434,0).map(([x,z])=>[x,.414,z+.085]),.029,true),sash);
+  for (const dir of [-1,1]) {
+    add(tube([[-.07,.50-dir*.053,-.39],[.07,.50+dir*.053,-.39]],.014),ivory);
+  }
+  add(oval(0,.554,-.391,.061,.061,.022),ivory);
+  add(oval(0,.518,-.391,.037,.031,.023),ivory);
+  for (const side of [-1,1]) add(oval(side*.022,.555,-.41,.012,.014,.006),felt);
+  add(tube(loop(.589,.371,-.19,.045),.027,true),sash);
+  const patchNormal=new THREE.Vector3(.88,.22,-.38).normalize();
+  add(new THREE.SphereGeometry(1,16,10).scale(.177,.156,.052)
+    .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(axis,patchNormal)).translate(.574,.193,-.252),felt);
+}
+
 function makeCosmetic(id) {
   const root=new THREE.Group();
   root.name="Snake cosmetic";
@@ -135,6 +175,7 @@ function makeCosmetic(id) {
   if (id==="arctic-hood") hood(add);
   if (id==="plasma-visor") goggles(add,"plasma");
   if (id==="blast-goggles") goggles(add,"blast");
+  if (id==="pirate-hat") tricorn(add);
   for (const [material,geometry] of parts) {
     const mesh=new THREE.Mesh(mergeGeometries(geometry),material);
     mesh.receiveShadow=true;

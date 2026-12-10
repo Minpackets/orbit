@@ -71,6 +71,14 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   const displaced = new Map();
   const bombs = new Map();
   let nextBombId = 0;
+  function applyProfile(player, profile, keepClass = false) {
+    const clean = cleanProfile(profile);
+    if (room.phase === "playing") {
+      clean.cosmetic = player.cosmetic;
+      if (keepClass) clean.cls = player.cls;
+    }
+    Object.assign(player,clean);
+  }
   function publish(room, type, fields, recipient) {
     if (recipient !== undefined) return send(recipient, { type, ...fields });
     for (const socket of room.players.keys()) send(socket, { type, ...fields });
@@ -111,6 +119,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         boost: p.boosting ? 1 : 0,
         beam: p.beam ? 1 : 0,
         ...(p.queuedBomb ? { bombQueued:true } : {}),
+        ...(p.knockoutCount ? { knockouts:[p.knockoutSeries,p.knockoutCount] } : {}),
         cd: Math.max(0, Math.ceil((p.readyAt - room.elapsed) / 30)),
       })),
     }, recipient);
@@ -189,7 +198,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     p.readyAt=room.elapsed+BOMB.cooldown/dt;
     bombs.set(id,{ id,x,y,z,owner:p.slot,expires:room.elapsed+BOMB.fuse/dt });
   }
-  function detonateBombs(players, hits) {
+  function detonateBombs(players, hits, attackers) {
     const damage = new Map(), blasts = [];
     for (const [id,bomb] of bombs) {
       if (room.elapsed < bomb.expires) continue;
@@ -198,7 +207,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       for (const p of players) {
         if (p.grace || !blastHitsSnake(bomb,BOMB.radius,p,p.trail,p.length)) continue;
         victims.push(p.slot);
-        damage.set(p,(damage.get(p) ?? 0)+1);
+        if (!damage.has(p)) damage.set(p,[]);
+        damage.get(p).push(bomb.owner);
       }
       const { expires,...position } = bomb;
       blasts.push({ bomb:position, victims });
@@ -206,14 +216,18 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     // Resolve every intersection before shortening anyone. Two blasts in one
     // tick can both hit the same section of tail.
     const injuries = new Map();
-    for (const [p,count] of damage) {
-      const impact = bombDamage(p.length,p.score,count);
+    for (const [p,owners] of damage) {
+      const impact = bombDamage(p.length,p.score,owners.length);
+      const lethalBlast = Math.max(0,Math.ceil((p.length-BOMB.minimumLength)/BOMB.segments)-1);
       p.burned += impact.segments;
       p.length -= impact.segments;
       p.score -= impact.points;
       p.chain = 0;
       injuries.set(p.slot,impact);
-      if (impact.fatal) hits.set(p.slot,"bombed");
+      if (impact.fatal) {
+        hits.set(p.slot,"bombed");
+        attackers.set(p.slot,owners[lethalBlast]);
+      }
     }
     for (const { bomb,victims } of blasts)
       publish(room,"bomb-blast",{ bomb, victims:victims.map(slot=>({ slot,...injuries.get(slot) })) });
@@ -281,7 +295,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         // Burned to the floor is burned out. Crossing it is the kill, not sitting
         // on it: a rival already six long is too thin to finish, and one who
         // respawns back into the line is not burned twice for the same tail.
-        if (whole && v.length <= floor) killed.set(v.slot, "burned");
+        if (whole && v.length <= floor) killed.set(v.slot,p.slot);
       }
       // Cinders: eight segments come off a rival and the golden fruit slides
       // along the line to the spot where they stood, so a good burn always has
@@ -410,26 +424,36 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         if (spent) { p.burn -= spent; p.burned += spent; }
       }
     }
-    const burned = beamBurns(players);
-    const hits = snakeContacts(players, mode === "deathsnake");
+    const burned = beamBurns(players), attackers = new Map();
+    const hits = snakeContacts(players, mode === "deathsnake", attackers);
     for (const p of players) {
-      const outside = outsideArena(room.map,p,.45);
-      if (outside) hits.set(p.slot, "wall");
-      else {
-        const terrain = terrainHit(room.map,blockers,p,.42);
-        if (terrain) hits.set(p.slot,terrain);
+      const blocked = outsideArena(room.map,p,.45) ? "wall" : terrainHit(room.map,blockers,p,.42);
+      if (blocked) {
+        hits.set(p.slot,blocked);
+        attackers.delete(p.slot);
       }
     }
     // A burn that drained somebody to the floor is a death like any other, so it
     // rides the contact list the modes already read: crash and respawn in Harvest,
     // the round ending in Deathsnake. It goes in last so the card blames the beam
     // rather than whatever wall they happened to be nosed into at the time.
-    for (const [slot, cause] of burned) hits.set(slot, cause);
-    if (bombs.size) detonateBombs(players,hits);
+    for (const [slot, attacker] of burned) {
+      hits.set(slot,"burned");
+      attackers.set(slot,attacker);
+    }
+    if (bombs.size) detonateBombs(players,hits,attackers);
     // Phase and Steel ride out whatever they touched; the danger resumes the
     // moment the ability lapses, so phasing into a wall is still fatal.
     for (const p of players)
       if ((p.act === "phase" || p.act === "steel") && hits.has(p.slot)) hits.delete(p.slot);
+    for (const [victim,owner] of attackers) {
+      if (victim===owner || !hits.has(victim)) continue;
+      const player=players.find(p=>p.slot===owner);
+      if (!player) continue;
+      player.knockoutSeries ??= Array.from(crypto.getRandomValues(new Uint8Array(8)),
+        byte=>byte.toString(16).padStart(2,"0")).join("");
+      player.knockoutCount=(player.knockoutCount ?? 0)+1;
+    }
     if (mode === "deathsnake" && hits.size) {
       finishDeathsnake(hits);
       return;
@@ -531,7 +555,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     add(socket, lanAddress, protocol = 2, playerId, profile) {
       const current = room.players.get(socket);
       if (current) {
-        if (profile) Object.assign(current, cleanProfile(profile));
+        if (profile) applyProfile(current,profile);
         confirmSeat(socket, current.slot, lanAddress);
         lobby(room, socket);
         if (room.phase === "playing") {
@@ -548,7 +572,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           // switch hands the old link's close first, but not always). Hand the
           // seat over instead of refusing, so reconnects never lose progress.
           room.players.delete(prior[0]);
-          if (profile) Object.assign(prior[1], cleanProfile(profile));
+          if (profile) applyProfile(prior[1],profile);
           room.players.set(socket, prior[1]);
           confirmSeat(socket, prior[1].slot, lanAddress);
           lobby(room, socket);
@@ -581,9 +605,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       if (msg.type === "profile") {
         // Names, skins and classes may change between matches; the rebroadcast
         // lobby is what clients render from, and clients ignore swaps mid-race.
-        const clean = cleanProfile(msg);
-        if (room.phase === "playing" && p.cls !== undefined) clean.cls = p.cls; // class locked while a match runs
-        Object.assign(p, clean);
+        applyProfile(p,msg,true);
         lobby(room);
         return;
       }

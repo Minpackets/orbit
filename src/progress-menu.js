@@ -1,4 +1,4 @@
-import { ACHIEVEMENTS, ARENA_RATINGS, COSMETICS, PROGRESS_KEY, starsForScore } from "./progression.js";
+import { ACHIEVEMENTS, ARENA_RATINGS, COSMETICS, MULTIPLAYER_ACHIEVEMENT, PROGRESS_KEY, starsForScore } from "./progression.js";
 
 const weaponNames = { beam:"Beam", bomb:"bombs" };
 
@@ -66,18 +66,17 @@ export function createProgressMenu(store,maps,onEquip,drawGear) {
   }
 
   function achievementsPanel() {
-    const cards=ACHIEVEMENTS.map(achievement=>{
-      const {weapon,target,reward}=achievement;
-      const current=Math.min(target,store.defeats(weapon));
+    function cardFor(achievement,score,description,symbol) {
+      const {target,reward}=achievement;
+      const current=Math.min(target,score);
       const complete=current>=target;
       const card=element("article","progress-card");
       card.dataset.complete=String(complete);
       const top=element("div","progress-card-top");
-      const medal=element("span","progress-medal",complete?"✓":weapon==="beam"?"✦":"✹");
+      const medal=element("span","progress-medal",complete?"✓":symbol);
       medal.setAttribute("aria-hidden","true");
       const title=element("div");
-      title.append(element("strong","",achievement.name),element("small","progress-secondary",
-        "Defeat "+target+(target===1?" patrol":" patrols")+" with "+weaponNames[weapon]));
+      title.append(element("strong","",achievement.name),element("small","progress-secondary",description));
       top.append(medal,title,element("span","achievement-count",complete?"Earned":current+" / "+target));
       const meter=element("progress","achievement-meter");
       meter.max=target;
@@ -86,8 +85,15 @@ export function createProgressMenu(store,maps,onEquip,drawGear) {
       card.append(top,meter);
       if(reward) card.append(element("small","progress-reward","Reward · "+COSMETICS[reward].name));
       return card;
-    });
-    document.querySelector("#progress-achievements").replaceChildren(...cards);
+    }
+    const solo=ACHIEVEMENTS.map(achievement=>cardFor(achievement,store.defeats(achievement.weapon),
+      "Defeat "+achievement.target+(achievement.target===1?" patrol":" patrols")+" with "+weaponNames[achievement.weapon],
+      achievement.weapon==="beam"?"✦":"✹"));
+    const pirate=cardFor(MULTIPLAYER_ACHIEVEMENT,store.knockouts,
+      "Score "+MULTIPLAYER_ACHIEVEMENT.target+" rival knockouts", "⚓");
+    document.querySelector("#progress-achievements").replaceChildren(
+      element("h3","progress-category","Solo"),...solo,element("h3","progress-category","Multiplayer"),pirate,
+    );
   }
 
   function requirement(id) {
@@ -96,6 +102,7 @@ export function createProgressMenu(store,maps,onEquip,drawGear) {
       if (reward===id) return "Earn "+scores[2]+" points in "+maps[map].title;
     }
     const achievement=ACHIEVEMENTS.find(entry=>entry.reward===id);
+    if (id===MULTIPLAYER_ACHIEVEMENT.reward) return "Earn "+MULTIPLAYER_ACHIEVEMENT.name+" in multiplayer";
     return achievement ? "Earn "+achievement.name : "";
   }
 

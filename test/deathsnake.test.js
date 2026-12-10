@@ -239,9 +239,16 @@ test("A rival drained down to six segments is finished where they hang", t => {
     assert.ok(died >= 0 && died < 40, `the burn finished them (tick ${died}, ${at(1).burned} burned)`);
     assert.equal(at(1).burned, 5, "and it took exactly the body above the floor, no more");
     assert.equal(at(1).length, 6, "the line leaves six segments, never the game's own tail of five");
+    assert.equal(at(0).knockoutCount, 1);
+    assert.equal(at(1).knockoutCount, undefined);
     if (mode === "deathsnake") {
       assert.equal(room.state.phase, "finished", "where one death is the whole round");
       assert.deepEqual(last("lobby").result.out, [{ slot: 1, cause: "burned" }]);
+      const [series,total] = last("frame").players[0].knockouts;
+      assert.match(series,/^[a-f0-9]{16}$/);
+      assert.equal(total,1);
+      room.input(0,{ type:"start" });
+      assert.deepEqual(last("frame").players[0].knockouts,[series,1]);
       continue;
     }
     assert.equal(room.state.phase, "playing", "Harvest only crashes them, like any other contact");
@@ -260,6 +267,7 @@ test("A rival drained down to six segments is finished where they hang", t => {
     }
     assert.equal(at(1).life, lives, "a rival already at the floor is too thin to finish twice");
     assert.equal(at(1).burned, 5, "and nothing more comes off them: the line is on empty");
+    assert.equal(at(0).knockoutCount, 1);
   }
 });
 
@@ -430,6 +438,7 @@ test("simultaneous fatal boundary contact is a draw", t => {
     out: [{ slot: 0, cause: "wall" }, { slot: 1, cause: "wall" }],
     survivors: [],
   });
+  assert.ok(last("frame").players.every(p=>p.knockouts===undefined));
 });
 
 for (const [name, turn, out, survivors] of [
@@ -443,6 +452,7 @@ for (const [name, turn, out, survivors] of [
     room.input(1, { type: "steer", x: -5/8, y: 0 });
     advance(330);
     assert.deepEqual(last("lobby").result, { out, survivors });
+    assert.deepEqual(last("frame").players.map(p=>p.knockouts?.[1]),[undefined,survivors.length || undefined]);
   });
 }
 

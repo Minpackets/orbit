@@ -106,7 +106,7 @@ function hitsBody(head, body) {
   return false;
 }
 
-export function snakeContacts(players, selfCollision) {
+export function snakeContacts(players, selfCollision, attackers) {
   const hits = new Map();
   for (const p of players) {
     if (p.grace > 0) continue;
@@ -114,10 +114,14 @@ export function snakeContacts(players, selfCollision) {
       if (other.grace > 0) continue;
       if (p !== other && headsTouch(p, other)) {
         hits.set(p.slot, "head-on");
+        attackers?.delete(p.slot);
         break;
       }
-      if ((selfCollision || p !== other) && hitsBody(p, other))
+      if ((selfCollision || p !== other) && hitsBody(p, other)) {
         hits.set(p.slot, p === other ? "self" : "body");
+        if (p === other) attackers?.delete(p.slot);
+        else attackers?.set(p.slot,other.slot);
+      }
     }
   }
   return hits;

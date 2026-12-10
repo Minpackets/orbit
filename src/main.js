@@ -1766,7 +1766,7 @@ race=setupRooms({
     if(apply) {
       reskinRace(); // between matches only; rooms.js withholds this mid-race
       abilityWarmupPending = true;
-    }
+    } else equipHeadCosmetic(headRoot,cosmeticOf(mySlot)); // A reconnect uses the outfit locked in for that round.
   },
   profile(){ return { name: profileName, skin: soloSkin, cls: soloClass, cosmetic: progression.equipped }; },
   racerName:slot=>nameOf(slot),
@@ -1838,6 +1838,12 @@ race=setupRooms({
         w: +p.yaw.toFixed(3), q: +p.pitch.toFixed(3), n: p.length, c: p.catches,
         k: p.score, b: p.boost || 0, m: p.beam || 0 });
       if(p.slot===slot){
+        const [series,total]=Array.isArray(p.knockouts) ? p.knockouts : [];
+        const achievement=progression.recordKnockouts(series,total);
+        if (achievement) {
+          progressMenu.announce(achievement.name,COSMETICS[achievement.reward].name+' unlocked');
+          sound.cue('unlock');
+        }
         if(score!==p.score)setScore(p.score);
         const length=String(snake.length).padStart(2,'0');
         if(document.querySelector('#length').textContent!==length)document.querySelector('#length').textContent=length;

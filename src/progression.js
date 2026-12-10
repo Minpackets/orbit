@@ -14,6 +14,7 @@ export const COSMETICS = {
   "arctic-hood": { name:"Arctic Parka Hood", theme:"ice" },
   "plasma-visor": { name:"Plasma Visor", theme:"crystal" },
   "blast-goggles": { name:"Blast Goggles", theme:"ice" },
+  "pirate-hat": { name:"Pirate Tricorn & Patch", theme:"reef" },
 };
 
 export const ACHIEVEMENTS = [
@@ -22,10 +23,12 @@ export const ACHIEVEMENTS = [
   { id:"first-blast", name:"First Blast", weapon:"bomb", target:1 },
   { id:"blast-specialist", name:"Blast Specialist", weapon:"bomb", target:10, reward:"blast-goggles" },
 ];
+export const MULTIPLAYER_ACHIEVEMENT = { id:"pirate-captain", name:"Pirate Captain", target:10, reward:"pirate-hat" };
 
 const weapons = [...new Set(ACHIEVEMENTS.map(entry=>entry.weapon))];
 const maps = Object.keys(ARENA_RATINGS);
 const count = value => Number.isSafeInteger(value) && value > 0 ? value : 0;
+const validSeries = value => typeof value==="string" && /^[a-f0-9]{16}$/.test(value);
 export const validCosmetic = value => typeof value==="string" && Object.hasOwn(COSMETICS,value) ? value : null;
 
 export function starsForScore(map, score) {
@@ -35,13 +38,17 @@ export function starsForScore(map, score) {
 function unlocked(data, id) {
   if (id===null) return true;
   return maps.some(map=>ARENA_RATINGS[map].reward===id && starsForScore(map,data.best[map])===3)
-    || ACHIEVEMENTS.some(achievement=>achievement.reward===id && data.defeats[achievement.weapon]>=achievement.target);
+    || ACHIEVEMENTS.some(achievement=>achievement.reward===id && data.defeats[achievement.weapon]>=achievement.target)
+    || (id===MULTIPLAYER_ACHIEVEMENT.reward && data.knockouts>=MULTIPLAYER_ACHIEVEMENT.target);
 }
 
 function normalize(raw) {
   const data = {
     best:Object.fromEntries(maps.map(map=>[map,count(raw?.best?.[map])])),
     defeats:Object.fromEntries(weapons.map(weapon=>[weapon,count(raw?.defeats?.[weapon])])),
+    knockouts:count(raw?.knockouts),
+    knockoutClaims:Object.fromEntries(Object.entries(raw?.knockoutClaims ?? {})
+      .filter(([series,total])=>validSeries(series) && count(total)).slice(-64)),
     equipped:validCosmetic(raw?.equipped),
   };
   if (!unlocked(data,data.equipped)) data.equipped=null;
@@ -67,6 +74,7 @@ export function createProgression(storage) {
     get equipped() { return data.equipped; },
     best:map=>Object.hasOwn(data.best,map) ? data.best[map] : 0,
     defeats:weapon=>Object.hasOwn(data.defeats,weapon) ? data.defeats[weapon] : 0,
+    get knockouts() { return data.knockouts; },
     stars:map=>starsForScore(map,data.best[map]),
     isUnlocked:id=>id===null || !!validCosmetic(id) && unlocked(data,id),
     equip(id) {
@@ -96,6 +104,23 @@ export function createProgression(storage) {
       save();
       return ACHIEVEMENTS.filter(achievement=>achievement.weapon===weapon
         && before<achievement.target && after>=achievement.target);
+    },
+    recordKnockouts(series,total) {
+      if (!validSeries(series) || !count(total) || total<=(data.knockoutClaims[series] ?? 0)) return null;
+      reload();
+      const added=total-(data.knockoutClaims[series] ?? 0);
+      if (added<=0) return null;
+      const before=data.knockouts;
+      data.knockouts=Math.min(Number.MAX_SAFE_INTEGER,before+added);
+      // Snapshots repeat a seat's total, including after reconnect. Save the
+      // latest total credited for each recently played seat alongside the award.
+      delete data.knockoutClaims[series];
+      data.knockoutClaims[series]=total;
+      const claims=Object.keys(data.knockoutClaims);
+      if (claims.length>64) delete data.knockoutClaims[claims[0]];
+      save();
+      return before<MULTIPLAYER_ACHIEVEMENT.target && data.knockouts>=MULTIPLAYER_ACHIEVEMENT.target
+        ? MULTIPLAYER_ACHIEVEMENT : null;
     },
   };
 }
