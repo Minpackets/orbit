@@ -854,13 +854,23 @@ function beamBurnsHazards(dt) {
   if (!done.length) return;
   for (const mine of done) {
     sparks.burst(mine.position, 'collision');
-    // Cinders: what the line finishes leaves its golden fruit right where it was,
-    // provided that spot is open air rather than inside rock, and provided the
-    // field is not already holding a star - one at a time, same rule the rooms use.
+    // Cinders: what the line finishes leaves its golden fruit right where it was.
+    // It drags rather than spawns, exactly as in a room, because a stage-up has
+    // usually already put a starfruit on the board - and skipping the drop for
+    // that reason left the passive looking dead in every run past stage one. So:
+    // move the star that is already in play, and only seat a new one when the
+    // field holds none. Either way the spot where a critter burned always keeps
+    // something, as long as it is open air rather than inside rock.
     const at = mine.position.clone();
-    if (!dropped && !fruitMeshes.some(fruit => fruit.userData.bonus)
-      && !outsideArena(currentMap, at, 1.6)
-      && !terrainHit(currentMap, obstacleMeshes, at, 2)) { spawnFruit(false, true, at); dropped = true; }
+    if (!dropped && !outsideArena(currentMap, at, 1.6) && !terrainHit(currentMap, obstacleMeshes, at, 2)) {
+      const star = fruitMeshes.find(fruit => fruit.userData.bonus);
+      if (star) {
+        star.position.copy(at);
+        star.userData.baseY = at.y;
+        star.userData.vel?.set(0, 0, 0);
+      } else spawnFruit(false, true, at);
+      dropped = true;
+    }
     world.remove(mine);
     hazards.splice(hazards.indexOf(mine), 1);
   }
@@ -1112,7 +1122,7 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => { const key = e.key.toLowerCase(); keyboard.delete(key); if (key === classAt(soloClass).ability.key) abilityHeld = false; });
 // A tab that loses focus never sees the keyup: drop the held ability on blur.
-window.addEventListener('blur', () => { abilityHeld = false; });
+window.addEventListener('blur', () => { releaseAbility(); });
 
 const joystick = document.querySelector('#joystick');
 const knob = document.querySelector('#joy-knob');
@@ -1177,7 +1187,7 @@ document.addEventListener('dragstart', e => {
 });
 const mixer=document.querySelector('#audio-mixer');
 function openMixer() {
-  sound.unlock();keyboard.clear();releaseJoy();steering.x=steering.y=0;
+  sound.unlock();keyboard.clear();releaseJoy();releaseAbility();steering.x=steering.y=0;
   mixer.showModal();
 }
 document.querySelectorAll('[data-open-audio]').forEach(button=>button.addEventListener('click',openMixer));
@@ -1326,7 +1336,8 @@ function syncClasses(){
   const keycap = { shift: '⇧', ' ': '␣', control: '⌃' }[ab.key] ?? ab.key;
   document.querySelector('#ability-key').textContent = keycap;
   document.querySelector('#ability-hint').textContent = beam ? 'hold to beam' : 'hold to boost';
-  abilityPill.title = `Class ability — ${ab.key === 'shift' ? 'Shift' : ab.key === ' ' ? 'Space' : ab.key}`;
+  const named = { shift: 'Shift', ' ': 'Space', control: 'Control' }[ab.key] ?? ab.key;
+  abilityPill.title = `Class ability — hold ${named}, or hold anywhere on a touch screen`;
 }
 function setSoloClass(i){
   soloClass=i;localStorage.setItem('orbitSnakeClass',String(i));syncClasses();
@@ -1350,7 +1361,26 @@ for(const [i,c] of CLASSES.entries()) {
   classRow.append(option);
 }
 const abilityPill=document.querySelector('#ability-pill');
-// The pill is the touch control: press and hold it exactly like Shift.
+const arenaHold=document.querySelector('#arena-hold');
+// On a phone the arena itself is the ability button: a hold that starts anywhere
+// but the stick, the pause icon or a card fires the chosen class's power. A thumb
+// chasing a widget in the corner while steering is doing homework, so there is no
+// widget. The pill stays a button for a mouse.
+const heldBy=new Set(); // every pointer asking for the power, so a second thumb lifting cannot cancel a first
+function holdAbility(e){
+  if (paused || gameOver) return; // a card is on screen: that tap belongs to the card
+  heldBy.add(e.pointerId);
+  abilityHeld = true;
+  try { e.currentTarget.setPointerCapture(e.pointerId); } catch {} // capture is an enhancement: sliding off the edge should never be punished
+}
+function releaseAbility(e){
+  if (e) { heldBy.delete(e.pointerId); if (heldBy.size) return; }
+  else heldBy.clear();
+  abilityHeld = false;
+}
+for (const ev of ['pointerdown', 'pointerup', 'pointercancel', 'lostpointercapture'])
+  arenaHold.addEventListener(ev, ev === 'pointerdown' ? holdAbility : releaseAbility);
+arenaHold.addEventListener('contextmenu', e => e.preventDefault()); // a resting thumb is a long press, and iOS reads that as a callout
 abilityPill.addEventListener('pointerdown',e=>{e.preventDefault();abilityPill.setPointerCapture?.(e.pointerId);abilityHeld=true;});
 for(const ev of ['pointerup','pointercancel'])abilityPill.addEventListener(ev,()=>abilityHeld=false);
 function updateAbilityHud(){
@@ -1359,8 +1389,11 @@ function updateAbilityHud(){
   if(hidden) return;
   const ab=classAt(soloClass).ability, beaming=ab.id==='beam';
   const active=race?.joined?(beaming?!!raceBeam:!!raceBoost):(beaming?beamOn:boostOn);
-  abilityPill.dataset.state=active?'on':'ready';
-  abilityPill.querySelector('.ab-name').textContent=active?(beaming?'BEAMING':'BOOSTING'):ab.name.toUpperCase();
+  const name=active?(beaming?'BEAMING':'BOOSTING'):ab.name.toUpperCase();
+  // Held but dark means both tanks are dry. At a keyboard you learn that from the
+  // speed you do not get; on a phone this pill is the only place left to say it.
+  abilityPill.dataset.state=active?'on':(abilityHeld?'dry':'ready');
+  abilityPill.querySelector('.ab-name').textContent=name;
   abilityPill.querySelector('.ab-time').textContent='';
 }
 syncClasses();
@@ -1483,7 +1516,7 @@ function drawRace(dt) {
   chase(dt);updateBearing(dt);
 }
 race=setupRooms({
-  pause(){keyboard.clear();releaseJoy();if(!race?.joined && !paused && !gameOver)setPaused(true);},
+  pause(){keyboard.clear();releaseJoy();releaseAbility();if(!race?.joined && !paused && !gameOver)setPaused(true);},
   map:()=>currentMap,
   layoutSeed:()=>layoutSeed,
   input:()=>mixer.open?[0,0,0]:[...axes(), abilityHeld?1:0], // live axis read for timer-driven steer packets

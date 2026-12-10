@@ -168,6 +168,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     snapshot(room);
     lobby(room);
   }
+  // Ids are handed out by position in the list, which is unique because a fruit
+  // that is eaten gets moved rather than removed. The maximum is only for the one
+  // thing that can add a fruit mid-round: a Beam snake's first cinder.
+  const nextItemId = () => 1 + room.items.reduce((top, item) => Math.max(top, item.id), -1);
   function beamBurns(players) {
     // A beam is a ray, not an area. Whatever is held on the line pays 5/3 of
     // what the caster pays to keep it lit - body first, purse alongside it -
@@ -240,6 +244,14 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         if (star) {
           Object.assign(star, { x: cooked.x, y: cooked.y, z: cooked.z });
           publish(room, "drop", { item: { ...star } });
+        } else {
+          // A Beam snake that joined after the round began never had its star laid
+          // out with the board, so the first burn seats one at the point of contact
+          // instead of quietly doing nothing. Clients meet a fruit they have never
+          // seen with raceItem, so all it needs is an id nobody is holding.
+          const born = { id: nextItemId(), kind: STAR, caster: p.slot, x: cooked.x, y: cooked.y, z: cooked.z };
+          room.items.push(born);
+          publish(room, "drop", { item: { ...born } });
         }
       }
       // The take lands the way Chain Pay's thirds of a segment do: banked on top
@@ -255,6 +267,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }
     return killed;
   }
+  // A starfruit laid down by Cinders belongs to the snake that burned for it. It
+  // lands on the rival holding the line, so without this the passive would hand
+  // the victim a fruit the tick it drops: eight segments off them for +35 to them.
+  const claimed = (item, p) => item.caster === undefined || item.caster === p.slot;
   function pullFruit(players, hits) {
     // Magnet power-ups pull at stock range; Gather is a Forager's wider field.
     const magnets = players.filter(p=>(p.effect==="magnet"||p.act==="gather") && !hits.has(p.slot))
@@ -265,6 +281,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       let target;
       let nearest = Infinity, nearestRange = MAGNET_PULL;
       for (const [player, range] of magnets) {
+        if (!claimed(item, player)) continue; // nobody hauls in another snake's cinders
         const length = distance(player,item);
         if (length >= range || length >= nearest || !clearPull(room.map,blockers,item,player,length)) continue;
         target = player;
@@ -379,6 +396,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       recordTrail(p);
       for (const item of room.items) {
         const power = EFFECTS[item.kind];
+        if (!claimed(item, p)) continue; // another snake's cinders are not on the menu
         if (distance(p, item) > (power ? 1.35 : FRUIT_CATCH_RADIUS * classAt(p.cls).catch))
           continue;
         let points = 0;

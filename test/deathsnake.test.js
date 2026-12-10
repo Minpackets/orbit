@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
 import { snakeContacts, seedTrail } from "../src/snake-contact.js";
-import { roundLength, MAX_LENGTH } from "../src/race-rules.js";
+import { roundLength, MAX_LENGTH, STAR_BONUS } from "../src/race-rules.js";
 
 function snake(slot, x, y, z) {
   const p = { slot, length: 5, x, y, z, pitch: 0, yaw: 0 };
@@ -339,6 +339,78 @@ test("Cinders drags the golden fruit onto a rival held on the line", t => {
     advance(1);
   }
   assert.deepEqual({ x: star.x, y: star.y, z: star.z }, settled, "letting go of the key stops the dragging too");
+});
+
+test("Cinders seats its own star when the board never got one", t => {
+  const { room, advance, last, messages } = startRoom(t, undefined, 2, "reef", [1, 0]);
+  const at = slot => [...room.state.players.values()].find(p => p.slot === slot);
+  // start() laid one out for the Beam snake; taking it away is what a round that
+  // began without this class looks like from the engine's side.
+  const laid = room.state.items.find(item => item.kind === "star");
+  room.state.items.splice(room.state.items.indexOf(laid), 1);
+  assert.ok(!room.state.items.includes(laid));
+
+  at(0).score = 240;
+  at(1).extra = 24; // deep enough that two drags never reach the six-segment floor
+  advance(1);
+  room.input(1, { type: "steer", x: 0, y: 0 });
+  const held = () => {
+    const p = at(0), v = at(1);
+    const dx = Math.sin(p.yaw) * Math.cos(p.pitch), dz = -Math.cos(p.yaw) * Math.cos(p.pitch);
+    Object.assign(p, { x: 0, y: -2, z: 0, pitch: 0 });
+    Object.assign(v, { x: dx * 7, y: -2, z: dz * 7, yaw: p.yaw, pitch: 0 });
+    for (const item of room.state.items) if (item.kind !== "star") Object.assign(item, { x: 9999, y: 0, z: 9999 });
+    return { x: v.x, y: v.y, z: v.z };
+  };
+  const drops = () => messages.filter(msg => msg.type === "drop").length;
+
+  let spot = null;
+  for (let tick = 0; tick < 120 && !drops(); tick++) { spot = held(); room.input(0, { type: "steer", x: 0, y: 0, b: 1 }); advance(1); }
+  assert.equal(drops(), 1, `the first burn made a star of its own (took ${at(1).burned} segments)`);
+  const born = room.state.items.find(item => item.kind === "star");
+  assert.ok(born, "and it stayed on the board for the rest of the round");
+  assert.equal(born.caster, 0, "tagged to the snake that burned it");
+  assert.equal(last("drop").item.id, born.id, "the message carries the fruit the room is holding");
+  assert.ok(new Set(room.state.items.map(item => item.id)).size === room.state.items.length,
+    "and its id collides with nothing, even though a fruit left the list");
+  assert.ok(Math.hypot(born.x - spot.x, born.z - spot.z) < 2, "seated where the rival stood");
+
+  // A second burn drags that star rather than adding another fruit to the board.
+  for (let tick = 0; tick < 120 && drops() < 2; tick++) { spot = held(); room.input(0, { type: "steer", x: 0, y: 0, b: 1 }); advance(1); }
+  assert.equal(drops(), 2, `eight more segments dropped it again (took ${at(1).burned} in all)`);
+  assert.equal(room.state.items.filter(item => item.kind === "star").length, 1, "still exactly one star in play");
+  assert.equal(last("drop").item.id, born.id, "and the second drop names that same fruit");
+});
+
+test("Cinders' starfruit feeds the snake that burned for it, not the rival", t => {
+  const { room, advance } = startRoom(t, undefined, 2, "reef", [1, 0]);
+  const at = slot => [...room.state.players.values()].find(p => p.slot === slot);
+  const star = room.state.items.find(item => item.kind === "star");
+  const parked = () => {
+    for (const item of room.state.items) if (item !== star) Object.assign(item, { x: 9999, y: 0, z: 9999 });
+    for (const p of room.state.players.values()) room.input(p.slot, { type: "steer", x: 0, y: 0 });
+  };
+  Object.assign(at(0), { score: 100 });
+  Object.assign(at(1), { score: 40 });
+  advance(1);
+
+  // The whole point of the drop: it lands on whoever is held on the line. Sitting
+  // there must not pay them a single point, or eight segments off a rival would be
+  // worth +35 to that rival and the burn would fund the snake it is punishing.
+  parked();
+  Object.assign(star, { x: at(1).x, y: at(1).y, z: at(1).z });
+  const before = { score: at(1).score, catches: at(1).catches, length: at(1).length };
+  advance(6);
+  assert.equal(at(1).catches, before.catches, "the victim never catches their own burning");
+  assert.ok(at(1).score >= before.score, "and never gain a point from it: " + at(1).score);
+  assert.equal(at(1).length, before.length, "nor a segment");
+  assert.ok(room.state.items.includes(star), "the star is still there, waiting for its owner");
+
+  parked();
+  Object.assign(star, { x: at(0).x, y: at(0).y, z: at(0).z });
+  advance(6);
+  assert.equal(at(0).catches, 1, "the caster collects it off their own line");
+  assert.equal(at(0).score, 100 + 10 + STAR_BONUS, "at the usual fruit value plus the golden bonus");
 });
 
 test("simultaneous fatal boundary contact is a draw", t => {
