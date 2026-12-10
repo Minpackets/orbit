@@ -12,7 +12,7 @@ import { boostModels } from './boosts.js';
 import { EFFECTS, RACERS, SKINS, skinHex, CLASSES, classAt, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, FRUIT_CATCH_RADIUS, MAGNET_PULL, STAR, reward } from './race-rules.js';
 import { createSound } from './sound.js';
 import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
-import { createBeam } from './beam.js';
+import { createBeam, createBeamLighting } from './beam.js';
 import { createAmbience, createBubbleVents, createBreath } from './particles.js';
 import { createSchools } from './schools.js';
 import { createUnderwaterPass } from './underwater.js';
@@ -663,6 +663,10 @@ function setPaused(value) {
     document.querySelector('#app').classList.remove('choosing-map', 'choosing-skin', 'choosing-class');
   }
   if (paused) {
+    if (!race?.joined) {
+      beamOn = false;
+      soloBeam.reset();
+    }
     document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
     document.querySelector('.message-card h1').textContent = 'Run paused';
     document.querySelector('.message-card p').textContent = 'Stage ' + (stageIndex(fruitEaten)+1) + ' · ' + fruitEaten + ' fruit collected';
@@ -828,7 +832,13 @@ function releasePull(fruit) {
 // from the class table so the visual and the sim's burn line can't drift apart.
 const BEAM = CLASSES.find(c => c.ability.id === 'beam')?.ability ?? {};
 const BEAM_RANGE = BEAM.range ?? 14;
-const makeBeam = () => { const beam = createBeam(BEAM_RANGE); world.add(beam.object); return beam; };
+const beamLighting = createBeamLighting(world,MOBILE);
+function makeBeam() {
+  const beam = createBeam(BEAM_RANGE,{ mobile:MOBILE, reducedMotion:reducedMotion.matches });
+  world.add(beam.object);
+  beamLighting.add(beam);
+  return beam;
+}
 const soloBeam = makeBeam();
 function beamBurnsHazards(dt) {
   // Solo has no rivals to burn, so the line's targets are the patrols: snapfish,
@@ -901,7 +911,6 @@ function updateSnake(dt, elapsed) {
   snakeRoot.position.copy(state.position);
   updateSnakeBody();
   headRoot.quaternion.setFromUnitVectors(forward, state.direction);
-  soloBeam.aim(runTime, state.position, state.direction, beamOn, dt); // eases in and out, so it has to be aimed every frame
   if (beamOn) beamBurnsHazards(dt);
   updateSoloBoost(dt);
   const pullRange = MAGNET_PULL; // the suction field's reach
@@ -1067,6 +1076,7 @@ function animate(time) {
   // Menus still refresh when textures finish loading, without continuously drawing a static arena.
   const inPlay = race?.joined ? race.playing : !paused && !gameOver;
   const moving=inPlay && (race?.joined || !mixer.open);
+  if (!race?.joined) soloBeam.aim(time/1000,state.position,state.direction,moving && beamOn,dt);
   sound.scene(inPlay || mixer.open,currentMap,race?.playing ? 2 : Math.min(2,stageIndex(fruitEaten)));
   const audioLive = sound.ready();
   if (audioLive !== animate.audioLive) {
@@ -1080,6 +1090,7 @@ function animate(time) {
   const animating=sparks.tick(moving || gameOver || race?.joined ? dt : 0,canvas.height);
   if (moving || (animating && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
     const dark = MAPS[currentMap].dark;
+    beamLighting.update(dark);
     drawHarvestMarkers(inPlay && !race?.joined ? fruitMeshes : [], dark ? null : markedFruit,
       clamp((chainExpires-runTime)/chainWindow, 0, 1), dark ? flashlightReveals : undefined);
     habitat.update(time/1000,camera.position);
@@ -1379,6 +1390,7 @@ function removePeer(peer) {
     // Only dispose materials the peer cloned; the detail mesh shares the
     // local head's, and disposing it used to blacken the player's own eyes.
     world.remove(peer.root);peer.geometry.dispose();peer.tint.dispose();peer.headTint.dispose();peer.collar.material.dispose();
+    beamLighting.remove(peer.beamFx);
     peer.beamFx.dispose();
     peer.effects.dispose();
     if (peer.lamp) {
@@ -1489,6 +1501,7 @@ race=setupRooms({
   input:()=>mixer.open?[0,0,0]:[...axes(), abilityHeld?1:0], // live axis read for timer-driven steer packets
   join(map,slot,mode,seed){
     delete document.querySelector('#app').dataset.screen;
+    soloBeam.reset();
     mySlot=slot; gameOver=false;paused=false; // race motion gates on race.joined; a stale 'paused' here would deafen mouse/joystick steering for the whole race
     raceProfiles.clear(); // the new room's roster arrives with its first lobby
     document.querySelector('.status-pill').classList.remove('paused');
@@ -1509,7 +1522,9 @@ race=setupRooms({
     for(const peer of peers.values()) {
       peer.effect=null;
       peer.effects?.update(fxTime,peer.snake.position,peer.snake.direction,null);
+      peer.beamFx.reset();
     }
+    raceBeam=0;
   },
   start(mode){sound.cue('start');clearRace();soloEffect=null;setScore(0);runTime=0;effectHud(null,0);reskinRace();raceBoost=0;raceBeam=0;boostOn=false;beamOn=false;soloBeam.reset();showToast((mode==='deathsnake'?'Survive the first crash':'First to 100')+' · '+nameOf(mySlot));},
   members(slots){ for(const [slot,peer] of peers)if(!slots.includes(slot)){removePeer(peer);peers.delete(slot);}},
@@ -1551,6 +1566,7 @@ race=setupRooms({
       peer.target.set(p.x,p.y,p.z);
       peer.facing.set(Math.sin(p.yaw)*Math.cos(p.pitch),Math.sin(p.pitch),-Math.cos(p.yaw)*Math.cos(p.pitch));
       if(peer.life!==p.life){
+        peer.beamFx.reset();
         if(peer.life>=0) {
           sparks.burst(snake.position,'collision');
           if(p.slot===slot){sound.cue('collision');showToast('Collision · Respawn');}

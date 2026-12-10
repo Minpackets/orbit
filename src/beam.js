@@ -1,96 +1,272 @@
 import * as THREE from "three";
 
-// The Beam class's line of fire: three concentric tubes (a hot filament inside a
-// burn inside a halo) running from the mouth to a needle at the range limit, with
-// a splash at each end. Everything is additive with depthWrite off so it reads as
-// light, and each beam lives in the fogged world group like the other effects.
-// The colours below are only the starting point: a beam wears its snake's skin,
-// recoloured toward white from the halo inward so the core still reads as heat.
 const AXIS = new THREE.Vector3(0, 0, 1);
-const WHITE = new THREE.Color(0xffffff);
-const TUBES = [
-  { radius: 0.42, color: 0xff4a1a, opacity: 0.17, heat: 0 }, // the halo that shows the width
-  { radius: 0.19, color: 0xff9a52, opacity: 0.55, heat: .38 }, // the burn
-  { radius: 0.062, color: 0xfff6ea, opacity: 1, heat: .85 }, // the filament
-];
-const ENDS = [
-  { color: 0xfff0dc, heat: .7 }, // at the mouth, where the line is widest
-  { color: 0xffd9a8, heat: .3 }, // the needle at full reach
-];
+const WHITE = new THREE.Color();
+const MUZZLE = .98;
+const HALO = 1.18;
+const additive = {
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  toneMapped: false,
+};
 
-export function createBeam(range, tint) {
-  // A unit tube along +z, starting at the mouth: the group's z scale is the
-  // range, and each layer's x/y scale is its radius in world units.
-  const tube = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
-  tube.rotateX(Math.PI / 2);
-  tube.translate(0, 0, 0.5);
-  const blob = new THREE.SphereGeometry(1, 12, 8);
+function plasmaRibbon(color, clock, strength, reach) {
+  const geometry = new THREE.PlaneGeometry(2, 1, 1, 8);
+  const material = new THREE.ShaderMaterial({
+    ...additive,
+    side: THREE.DoubleSide,
+    forceSinglePass: true,
+    uniforms: { plasma: color, clock, strength, reach },
+    vertexShader: `
+      uniform float reach;
+      varying vec2 ribbon;
+      void main() {
+        vec4 root = modelViewMatrix * vec4(0.,0.,0.,1.);
+        vec3 axis = normalize(modelViewMatrix[2].xyz);
+        vec3 across = cross(axis,-root.xyz);
+        across /= max(.001,length(across));
+        ribbon = vec2(position.x,uv.y);
+        vec3 eye = root.xyz + axis*(reach*uv.y) + across*(${HALO}*position.x);
+        gl_Position = projectionMatrix * vec4(eye,1.);
+      }`,
+    fragmentShader: `
+      uniform vec3 plasma;
+      uniform float clock, strength, reach;
+      varying vec2 ribbon;
+      float band(float distanceToArc, float width) {
+        return 1. - smoothstep(width,width+max(.018,fwidth(distanceToArc)),abs(distanceToArc));
+      }
+      void main() {
+        float u = ribbon.y;
+        float z = u*reach;
+        float x = ribbon.x;
+        float taper = 1. - .74*smoothstep(.64,1.,u);
+        float envelope = (1. - smoothstep(.88,1.,u))*strength;
+        float mouth = smoothstep(0.,.95,z);
+        float hot = .79 + .21*sin(z*4.7-clock*25.);
+        float filament = x - .018*sin(z*5.8-clock*18.)*taper;
+        float core = band(filament,.042*taper);
+        float sheath = exp(-26.*filament*filament/max(.15,taper));
+        float halo = pow(max(0.,1.-abs(x)),3.1)*mouth;
 
+        // The bright front edge of each helix becomes dimmer as it turns away.
+        float phase = z*2.7-clock*16.;
+        float arc = .26*taper*sin(phase);
+        float split = .37*taper*sin(z*1.7+clock*9. + 1.4);
+        float arcs = band(x-arc,.016)*(.42+.44*abs(cos(phase)));
+        arcs += .65*band(x-split,.009)*smoothstep(-.52,.45,sin(z*5.3+clock*9.));
+        float shell = max(0.,sin(z*6.8 - clock*23. + abs(x)*8.));
+        vec3 glow = plasma * (.29*halo + sheath*(.44 + .16*shell)*mix(.30,1.,mouth))
+                  + mix(plasma,vec3(.87,.95,1.),.66)*arcs*.71*mouth
+                  + vec3(.9,.98,1.)*core*(1.15 + .58*hot);
+        if (envelope < .002 || length(glow) < .005) discard;
+        gl_FragColor = vec4(glow,envelope);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = "Plasma ribbon";
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+// One point cloud holds the muzzle flash, tip flare, and short-lived sparks.
+// Trail particles are born in world space so they peel away when the snake turns.
+function plasmaParticles(color, clock, mobile) {
+  const capacity = mobile ? 52 : 90;
+  const geometry = new THREE.BufferGeometry();
+  for (const [name, size] of [["position",3],["velocity",3],["life",4]]) {
+    geometry.setAttribute(name,new THREE.BufferAttribute(new Float32Array(capacity*size),size)
+      .setUsage(THREE.DynamicDrawUsage));
+  }
+  const { position, velocity, life } = geometry.attributes;
+  const pixels = { value: 500 };
+  const material = new THREE.ShaderMaterial({
+    ...additive,
+    uniforms: { plasma: color, clock, pixels },
+    vertexShader: `
+      attribute vec3 velocity;
+      attribute vec4 life;
+      uniform float clock,pixels;
+      varying float fade,flare,heat;
+      void main() {
+        float age = max(0.,clock-life.x);
+        float u = age/max(.001,life.y);
+        fade = life.w < 0. ? -life.w : 1.-smoothstep(.05,1.,u);
+        flare = step(life.w,0.);
+        heat = mix(.35,.92,life.w);
+        vec3 p = position + velocity*age;
+        p.y -= (1. - flare)*1.6*age*age;
+        vec4 eye = modelViewMatrix * vec4(p,1.);
+        gl_Position = projectionMatrix*eye;
+        gl_PointSize = clamp(life.z*pixels/max(.1,-eye.z)*(1.-.63*min(1.,u)),1.,84.);
+        if (life.y <= 0. || u >= 1.) gl_Position = vec4(2.,2.,2.,1.);
+      }`,
+    fragmentShader: `
+      uniform vec3 plasma;
+      varying float fade,flare,heat;
+      void main() {
+        vec2 p = gl_PointCoord*2.-1.;
+        float r = length(p);
+        if (r >= 1.) discard;
+        float core = exp(-mix(38.,80.,flare)*r*r);
+        float halo = pow(1.-r,3.5);
+        float rays = pow(max(0.,1.-min(abs(p.x),abs(p.y))*27.),3.) * pow(1.-r,3.);
+        vec3 fire = mix(plasma,vec3(.9,.97,1.),clamp(heat,.12,.94));
+        vec3 glow = fire*(core*(1.3+flare) + .62*halo) + plasma*flare*(.36*halo+.32*rays);
+        gl_FragColor = vec4(glow,fade);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const points = new THREE.Points(geometry,material);
+  points.name = "Plasma sparks";
+  points.frustumCulled = false;
+  const viewport = new THREE.Vector4();
+  points.onBeforeRender = (renderer, _scene, camera) => {
+    pixels.value = renderer.getCurrentViewport(viewport).w*camera.projectionMatrix.elements[5]*.5;
+  };
+  let cursor = 2, end = 0;
+  return {
+    object: points,
+    flare(index, point, size, opacity) {
+      position.setXYZ(index,point.x,point.y,point.z);
+      life.setXYZW(index,clock.value,1,size,-opacity);
+    },
+    spark(point, motion, duration, size, heat) {
+      position.setXYZ(cursor,point.x,point.y,point.z);
+      velocity.setXYZ(cursor,motion.x,motion.y,motion.z);
+      life.setXYZW(cursor,clock.value,duration,size,heat);
+      cursor = 2+(cursor-1)%(capacity-2);
+      end = Math.max(end,clock.value+duration);
+    },
+    update(firing) {
+      if (!firing) {
+        life.setY(0,0);
+        life.setY(1,0);
+      }
+      points.visible = firing || clock.value < end;
+      for (const attribute of Object.values(geometry.attributes)) attribute.needsUpdate = true;
+    },
+    reset() {
+      life.array.fill(0);
+      end = 0;
+      cursor = 2;
+      points.visible = false;
+    },
+  };
+}
+
+export function createBeam(range, { mobile = false, reducedMotion = false } = {}) {
   const group = new THREE.Group();
   group.name = "Class beam";
-  const streaks = TUBES.map(({ radius, color, opacity }) => {
-    // Front faces only, on purpose: an open tube seen from the inside would
-    // otherwise wrap the whole screen in additive light, and the moment two
-    // snakes overlap is exactly when the player needs to see. From outside it
-    // still reads as a solid column.
-    const mesh = new THREE.Mesh(tube, new THREE.MeshBasicMaterial({
-      color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending,
-    }));
-    mesh.frustumCulled = false;
-    mesh.userData.radius = radius;
-    group.add(mesh);
-    return mesh;
-  });
-  // The two splashes are spheres, so the group's long z scale has to be undone
-  // on them or they stretch into needles of their own.
-  const ends = ENDS.map(({ color }, z) => {
-    const mesh = new THREE.Mesh(blob, new THREE.MeshBasicMaterial({
-      color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    }));
-    mesh.frustumCulled = false;
-    mesh.position.z = z;
-    group.add(mesh);
-    return mesh;
-  });
   group.visible = false;
-  // A beam in its snake's colours: the skin itself on the halo, then pushed
-  // toward white layer by layer, so a long line still has a hot core and a rival
-  // can tell whose fire is crossing the arena before they are inside it.
-  const recolour = hex => {
-    const skin = new THREE.Color(hex);
-    streaks.forEach((streak, i) => streak.material.color.copy(skin).lerp(WHITE, TUBES[i].heat));
-    ends.forEach((end, i) => end.material.color.copy(skin).lerp(WHITE, ENDS[i].heat));
-  };
-  if (tint !== undefined) recolour(tint);
+  const color = { value: new THREE.Color(0x6ad4a2) };
+  const clock = { value: 0 }, strength = { value: 0 }, reach = { value: 0 };
+  const ribbon = plasmaRibbon(color,clock,strength,reach);
+  const particles = plasmaParticles(color,clock,mobile);
+  group.add(ribbon,particles.object);
 
-  let level = 0; // 0..1, eased, so the line strikes instead of snapping on
+  const direction = new THREE.Vector3(), tip = new THREE.Vector3();
+  const offset = new THREE.Vector3(), velocity = new THREE.Vector3(), spawn = new THREE.Vector3();
+  const spill = { origin: ribbon.position, direction, color: color.value, reach: 0, strength: 0 };
+  let level = 0, carry = 0;
+
+  function emit(count, flash) {
+    for (let i = 0; i < count; i++) {
+      const edge = Math.random();
+      const z = flash ? 0 : edge < .25 ? 0 : edge > .78 ? reach.value : reach.value*Math.random();
+      const angle = Math.random()*Math.PI*2;
+      const scatter = flash ? 1 + 2.1*Math.random() : .65 + 2.4*Math.random();
+      offset.set(Math.cos(angle),Math.sin(angle),0).applyQuaternion(ribbon.quaternion);
+      spawn.copy(ribbon.position).addScaledVector(direction,z).addScaledVector(offset,.07+Math.random()*.16);
+      const thrust = flash ? 3.1 : 2.4*(1.-z/Math.max(.1,reach.value));
+      velocity.copy(offset).multiplyScalar(scatter).addScaledVector(direction,thrust);
+      particles.spark(spawn,velocity,.18+Math.random()*.37,.10+Math.random()*.18,Math.random());
+    }
+  }
+
   return {
     object: group,
-    aim(time, origin, direction, on, dt = 1 / 60) {
-      level = Math.min(1, Math.max(0, level + (on ? 14 : -18) * dt));
-      group.visible = level > 0.01;
-      if (!group.visible) return;
-      const length = range * level;
-      group.position.copy(origin);
-      group.quaternion.setFromUnitVectors(AXIS, direction);
-      group.scale.set(1, 1, length);
-      const ripple = 1 + Math.sin(time * 41) * 0.1 + Math.sin(time * 17.3) * 0.05;
-      for (const streak of streaks) streak.scale.set(streak.userData.radius * ripple, streak.userData.radius * ripple, 1);
-      const [mouth, tip] = ends;
-      // World size ÷ current length = the local z scale that keeps a sphere round.
-      const flat = size => size / length;
-      mouth.scale.set(0.3 * ripple, 0.3 * ripple, flat(0.3));
-      mouth.material.opacity = 0.85 * level;
-      tip.scale.set(0.11 * ripple, 0.11 * ripple, flat(0.11));
-      tip.material.opacity = 0.7 * level;
+    spill,
+    tint(hex) { color.value.setHex(hex); },
+    aim(time, origin, heading, firing, dt = 1 / 60) {
+      if (!firing && !group.visible) return;
+      clock.value += dt;
+      const igniting = firing && !level;
+      level = THREE.MathUtils.clamp(level + (firing ? 14 : -18)*dt,0,1);
+      const lit = level > .01;
+      ribbon.visible = lit;
+      if (lit) {
+        direction.copy(heading);
+        // The tip still matches the simulation's reach, measured from the head.
+        ribbon.position.copy(origin).addScaledVector(direction,MUZZLE);
+        ribbon.quaternion.setFromUnitVectors(AXIS,direction);
+        reach.value = (range-MUZZLE)*level;
+        strength.value = level*(reducedMotion ? 1 : .95+.05*Math.sin(time*32.));
+        spill.reach = reach.value;
+        spill.strength = strength.value;
+        tip.copy(ribbon.position).addScaledVector(direction,reach.value);
+        particles.flare(0,ribbon.position,1.35*strength.value,strength.value);
+        particles.flare(1,tip,.71*strength.value,.72*strength.value);
+        if (igniting) emit(reducedMotion ? 2 : 8,true);
+        if (firing) {
+          carry += dt*(reducedMotion ? 13 : mobile ? 64 : 94);
+          const count = Math.floor(carry);
+          carry -= count;
+          emit(count,false);
+        }
+      } else spill.strength = 0;
+      particles.update(lit);
+      group.visible = lit || particles.object.visible;
     },
-    reset() { level = 0; group.visible = false; },
-    tint: recolour,
+    reset() {
+      level = carry = spill.strength = 0;
+      group.visible = ribbon.visible = false;
+      particles.reset();
+    },
     dispose() {
-      for (const part of group.children) part.material.dispose();
-      tube.dispose();
-      blob.dispose();
+      this.reset();
+      for (const part of group.children) {
+        part.material.dispose();
+        part.geometry.dispose();
+      }
       group.removeFromParent();
+    },
+  };
+}
+
+// Shadowless lights reflect the beam's colour on real meshes. Share a fixed
+// budget across shooters, with enough samples to light one beam end to end.
+export function createBeamLighting(world, mobile) {
+  const lights = Array.from({ length: mobile ? 4 : 6 }, () => {
+    const lamp = new THREE.PointLight(0xffffff,0,7,2);
+    lamp.name = "Plasma spill";
+    lamp.visible = false;
+    world.add(lamp);
+    return lamp;
+  });
+  const beams = new Set();
+  return {
+    add(beam) { beams.add(beam.spill); },
+    remove(beam) { beams.delete(beam.spill); },
+    update(dark) {
+      let shooters = 0;
+      for (const beam of beams) if (beam.strength) shooters++;
+      for (const light of lights) light.visible = shooters > 0;
+      if (!shooters) return;
+      let cursor = 0, remaining = shooters;
+      for (const beam of beams) {
+        if (!beam.strength) continue;
+        const count = Math.floor((lights.length-cursor)/remaining--);
+        for (let i = 0; i < count; i++) {
+          const light = lights[cursor++];
+          light.position.copy(beam.origin).addScaledVector(beam.direction,beam.reach*(i+.5)/count);
+          light.color.copy(beam.color).lerp(WHITE,.22);
+          light.intensity = (dark ? 36 : 21)*beam.strength*Math.min(1.55,3/count);
+          light.distance = count === 1 ? 9.5 : 7;
+        }
+      }
     },
   };
 }
