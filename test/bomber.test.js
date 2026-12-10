@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
 import { BOMB, CLASSES } from "../src/race-rules.js";
-import { blastHitsSnake, seedTrail, tailPosition } from "../src/snake-contact.js";
+import { blastHitsSnake, seedTrail, tailHasPassed } from "../src/snake-contact.js";
 
 const bomber = CLASSES.findIndex(c=>c.ability.id==="bomb");
 const step = 1000/30;
@@ -36,27 +36,42 @@ function raceFixture(t, mode) {
 
 test("a bomb reaches the visible tail between trail samples, and excludes hidden trail",()=>{
   const head={ x:14,y:0,z:0 }, trail=[{ x:14,y:0,z:0 },{ x:0,y:0,z:0 },{ x:-4,y:0,z:0 }];
-  const end=tailPosition(head,trail,14);
-  assert.ok(Math.abs(end.x-5.3)<1e-8);
   const blast={ x:0,y:0,z:0 };
   assert.ok(blastHitsSnake(blast,BOMB.radius,head,trail,14));
   assert.ok(!blastHitsSnake(blast,BOMB.radius,head,trail,6));
   assert.ok(!blastHitsSnake({x:0,y:8,z:0},BOMB.radius,head,trail,30));
 });
 
-test("Bomber drops at the tail, charges for five seconds, and damages a tail exactly once",t=>{
+test("the queued bomb follows trail distance through a turn and uses the current body length",()=>{
+  const anchor={ x:0,y:0,z:0 };
+  const corner={ x:2.6,y:0,z:0 };
+  const trail=[corner,anchor,{x:-1,y:0,z:0}];
+  assert.equal(tailHasPassed({x:2.6,y:0,z:.4},trail,5,anchor),false);
+  assert.equal(tailHasPassed({x:2.6,y:0,z:.6},trail,5,anchor),true);
+  assert.equal(tailHasPassed({x:2.6,y:0,z:.6},trail,6,anchor),false);
+});
+
+test("Bomber marks the head, arms after the tail passes, and damages a tail exactly once",t=>{
   const {race,caster,victim,place,advance,last}=raceFixture(t,"harvest");
   victim.extra=20;
   victim.score=48;
   race.input(0,{ type:"act" });
   race.input(0,{ type:"act" });
   race.input(1,{ type:"act" }); // Boost uses hold input.
+  assert.equal(last(0,"frame").bombs,undefined);
+  assert.equal(last(0,"frame").players[0].bombQueued,true);
+  assert.equal(last(0,"frame").players[0].cd,0);
+  advance(14);
+  assert.equal(last(1,"frame").bombs,undefined);
+  advance(1);
   const initial=last(0,"frame").bombs;
   const [bomb]=initial;
   assert.equal(initial.length,1);
   assert.equal(bomb.remaining,5);
   assert.equal(bomb.owner,0);
-  assert.deepEqual({ x:bomb.x,y:bomb.y,z:bomb.z },tailPosition(caster,caster.trail,caster.length));
+  assert.deepEqual({ x:bomb.x,y:bomb.y,z:bomb.z },{x:0,y:-2,z:0});
+  assert.equal(last(0,"frame").players[0].bombQueued,undefined);
+  assert.equal(last(0,"frame").players[0].cd,BOMB.cooldown);
   assert.deepEqual(last(1,"frame").bombs,initial);
   const park=()=>{
     place(caster,-18,-12,0);
@@ -82,6 +97,8 @@ test("Bomber drops at the tail, charges for five seconds, and damages a tail exa
   advance(147,park);
   assert.equal(victim.length,17,"damage stays applied as the round continues");
   race.input(0,{ type:"act" });
+  assert.equal(last(0,"frame").players[0].bombQueued,true);
+  advance(15);
   assert.notEqual(last(1,"frame").bombs[0].id,bomb.id);
 });
 
@@ -89,6 +106,7 @@ test("a fatal blast ends Deathsnake and can catch the Bomber",t=>{
   const {race,caster,victim,place,advance,last}=raceFixture(t,"deathsnake");
   caster.score=52;
   race.input(0,{ type:"act" });
+  advance(15);
   const bomb=last(0,"frame").bombs[0];
   advance(150,()=>{
     place(caster,bomb.x,bomb.z,0);
@@ -108,6 +126,7 @@ test("a fatal blast in Harvest respawns the victim with just the blast score pen
   victim.score=50;
   victim.extra=5;
   race.input(0,{ type:"act" });
+  advance(15);
   const bomb=last(0,"frame").bombs[0];
   advance(151,()=>{
     place(caster,-17,-12,0);
@@ -117,4 +136,15 @@ test("a fatal blast in Harvest respawns the victim with just the blast score pen
   assert.equal(victim.length,5);
   assert.equal(victim.life,2);
   assert.equal(last(0,"lobby").phase,"playing");
+});
+
+test("respawning abandons a charge whose tail never reached the marked spot",t=>{
+  const {race,caster,place,advance,last}=raceFixture(t,"harvest");
+  race.input(0,{ type:"act" });
+  assert.equal(last(0,"frame").players[0].bombQueued,true);
+  place(caster,39.5,0,Math.PI/2);
+  advance(2);
+  assert.equal(caster.life,2);
+  assert.equal(last(0,"frame").players[0].bombQueued,undefined);
+  assert.equal(last(0,"frame").bombs,undefined);
 });

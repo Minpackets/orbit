@@ -16,8 +16,8 @@ import {
 
 import { outsideArena } from "./arena-shape.js";
 import { createArenaLayout, racingOpening, terrainHit } from "./arena-layout.js";
-import { seedTrail, recordTrail, snakeContacts, blastHitsSnake } from "./snake-contact.js";
-import { bombDamage, bombDropPosition } from "./bomb-rules.js";
+import { seedTrail, recordTrail, snakeContacts, blastHitsSnake, tailHasPassed } from "./snake-contact.js";
+import { bombDamage, queueBombAtHead } from "./bomb-rules.js";
 
 const dt = 1 / 30;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -36,7 +36,7 @@ function clearPull(map, blockers, item, player, length) {
   return true;
 }
 function home(p, opening) {
-  Object.assign(p, opening, { pitch:0, sx:0, sy:0 });
+  Object.assign(p, opening, { pitch:0, sx:0, sy:0, queuedBomb:null });
   p.life++;
   seedTrail(p);
 }
@@ -108,6 +108,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         ab: p.act ?? null,
         boost: p.boosting ? 1 : 0,
         beam: p.beam ? 1 : 0,
+        ...(p.queuedBomb ? { bombQueued:true } : {}),
         cd: Math.max(0, Math.ceil((p.readyAt - room.elapsed) / 30)),
       })),
     }, recipient);
@@ -176,6 +177,15 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     };
     snapshot(room);
     lobby(room);
+  }
+  function armQueuedBomb(p) {
+    const queued = p.queuedBomb;
+    if (!queued || !tailHasPassed(p,p.trail,p.length,queued.anchor)) return;
+    const {x,y,z} = queued;
+    const id = nextBombId++;
+    p.queuedBomb=null;
+    p.readyAt=room.elapsed+BOMB.cooldown/dt;
+    bombs.set(id,{ id,x,y,z,owner:p.slot,expires:room.elapsed+BOMB.fuse/dt });
   }
   function detonateBombs(players, hits) {
     const damage = new Map(), blasts = [];
@@ -483,6 +493,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           return;
         }
       }
+      armQueuedBomb(p);
     }
   }
   function confirmSeat(socket, slot, lanAddress) {
@@ -575,15 +586,12 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         return;
       }
       if (msg.type === "act" && room.phase === "playing") {
-        if (classAt(p.cls).ability.id === "bomb" && room.elapsed >= p.readyAt) {
-          const spot = bombDropPosition(room.map,blockers,p,p.trail,p.length);
-          if (!spot) {
+        if (classAt(p.cls).ability.id === "bomb" && !p.queuedBomb && room.elapsed >= p.readyAt) {
+          p.queuedBomb = queueBombAtHead(room.map,blockers,{x:p.x,y:p.y,z:p.z},p.trail);
+          if (!p.queuedBomb) {
             publish(room,"bomb-blocked",{},socket);
             return;
           }
-          const id = nextBombId++;
-          p.readyAt = room.elapsed + BOMB.cooldown/dt;
-          bombs.set(id,{ id, ...spot, owner:p.slot, expires:room.elapsed+BOMB.fuse/dt });
           snapshot(room);
         }
         return;

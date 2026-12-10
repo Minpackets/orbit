@@ -1,16 +1,13 @@
 import { outsideArena } from "./arena-shape.js";
 import { terrainHit } from "./arena-layout.js";
 import { BOMB } from "./race-rules.js";
-import { tailPosition } from "./snake-contact.js";
 
-export function bombDropPosition(map, blockers, head, trail, length) {
-  // A tip can graze rock when turning. Check the next two tail segments for a
-  // visible place to drop it before asking the player to steer clear.
-  for (let trim = 0; trim <= 2; trim++) {
-    const spot = tailPosition(head,trail,length-trim);
-    if (!outsideArena(map,spot,.55) && !terrainHit(map,blockers,spot,.55)) return spot;
-  }
-  return null;
+export function queueBombAtHead(map, blockers, anchor, trail) {
+  if (outsideArena(map,anchor,.55) || terrainHit(map,blockers,anchor,.55)) return null;
+  // Keep this exact spot on the trail so it survives bends and even loops.
+  trail.pop();
+  trail.unshift(anchor);
+  return { anchor, x:anchor.x, y:anchor.y, z:anchor.z };
 }
 
 export function bombDamage(length, score, hits = 1) {

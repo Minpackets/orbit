@@ -44,18 +44,16 @@ function segmentsTouch(a, b, c, d, lo, hi, radius) {
   return (wx+s*ux-t*vx)**2 + (wy+s*uy-t*vy)**2 + (wz+s*uz-t*vz)**2 <= radius*radius;
 }
 
-export function tailPosition(head, trail, length) {
-  let remaining = bodyEnd(length), from = head;
+export function tailHasPassed(head, trail, length, anchor) {
+  const end = bodyEnd(length);
+  let arc = 0, from = head;
   for (const to of trail) {
-    const span = Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z);
-    if (span >= remaining) {
-      const t = remaining/span;
-      return { x:from.x+(to.x-from.x)*t, y:from.y+(to.y-from.y)*t, z:from.z+(to.z-from.z)*t };
-    }
-    remaining -= span;
+    arc += Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z);
+    if (arc >= end) return true;
+    if (to === anchor) return false;
     from = to;
   }
-  return point(from);
+  return false;
 }
 
 export function blastHitsSnake(center, radius, head, trail, length) {

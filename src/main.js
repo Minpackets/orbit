@@ -14,8 +14,8 @@ import { createSound } from './sound.js';
 import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
 import { createBeam, createBeamLighting } from './beam.js';
 import { createBombEffects } from './bomb-effects.js';
-import { bombDamage, bombDropPosition } from './bomb-rules.js';
-import { blastHitsSnake } from './snake-contact.js';
+import { bombDamage, queueBombAtHead } from './bomb-rules.js';
+import { blastHitsSnake, tailHasPassed } from './snake-contact.js';
 import { createEnemyDefeats } from './enemy-defeat.js';
 import { createAmbience, createBubbleVents, createBreath } from './particles.js';
 import { createSchools } from './schools.js';
@@ -234,6 +234,7 @@ function clearMap() {
   enemyDefeats.clear();
   bombEffects.clear();
   soloBomb=null;
+  queuedSoloBomb=null;
   soloBombCooldown=0;
   if(soloBoost)world.remove(soloBoost);
   soloBoost=null; soloEffect=null; effectTime=0;nextBoost='magnet';effectHud(null,0);
@@ -709,6 +710,7 @@ function endRun(reason) {
   gameOver = true;
   paused = true;
   soloBomb=null;
+  queuedSoloBomb=null;
   bombEffects.charges([],state.position);
   releaseAbility();
   boostOn = beamOn = false; soloBeam.reset(); // a frozen run must not leave the pill lit or the line burning
@@ -890,18 +892,25 @@ function makeBeam() {
 }
 const soloBeam = makeBeam();
 const bombEffects = createBombEffects(world,(digit,armed)=>sound.cue(armed?'bomb-arm':'bomb-tick',digit),reducedMotion.matches);
-let soloBomb = null, soloBombCooldown = 0, raceBombCooldown = 0, raceBlastRespawn = false;
+let soloBomb = null, queuedSoloBomb = null, soloBombCooldown = 0;
+let raceBombCooldown = 0, raceBombQueued = false, raceBlastRespawn = false;
 const blastCenter = new THREE.Vector3(), blastPush = new THREE.Vector3();
 
 function dropBomb() {
   if (race?.joined) {
-    if (!raceBombCooldown) race.activate();
+    if (!raceBombCooldown && !raceBombQueued) race.activate();
     return;
   }
-  if (soloBombCooldown > 0) return;
-  const spot = bombDropPosition(currentMap,obstacleMeshes,state.position,state.trail,state.length);
-  if (!spot) { showToast('Clear your tail from the terrain'); return; }
-  soloBomb={ id:0, ...spot, remaining:BOMB.fuse };
+  if (soloBombCooldown > 0 || queuedSoloBomb) return;
+  queuedSoloBomb=queueBombAtHead(currentMap,obstacleMeshes,state.position.clone(),state.trail);
+  if (!queuedSoloBomb) showToast('Move away from the terrain to queue a bomb');
+}
+
+function armSoloBomb() {
+  if (!queuedSoloBomb || !tailHasPassed(state.position,state.trail,state.length,queuedSoloBomb.anchor)) return;
+  const {x,y,z} = queuedSoloBomb;
+  queuedSoloBomb=null;
+  soloBomb={ id:0,x,y,z,remaining:BOMB.fuse };
   soloBombCooldown=BOMB.cooldown;
   bombEffects.charges([soloBomb],state.position);
 }
@@ -1114,6 +1123,7 @@ function updateSnake(dt, elapsed) {
   else if (obstacle) endRun('Terrain collision');
   else if (updatePatrols(dt)) endRun(MAPS[currentMap].enemy.hit);
   else if (hitsSelf()) endRun('Self collision');
+  if (!gameOver && !race?.joined) armSoloBomb();
 }
 
 // The head must not clip the body just behind it: tighter turns plus a longer
@@ -1530,9 +1540,10 @@ function updateAbilityHud(){
   const ab=classAt(soloClass).ability, beaming=ab.id==='beam';
   if (!ab.hold) {
     const cooldown=Math.ceil(race?.joined ? raceBombCooldown : soloBombCooldown);
-    abilityPill.dataset.state=cooldown?'cool':'ready';
+    const queued=race?.joined ? raceBombQueued : !!queuedSoloBomb;
+    abilityPill.dataset.state=cooldown||queued?'cool':'ready';
     abilityPill.querySelector('.ab-name').textContent='BOMB';
-    abilityPill.querySelector('.ab-time').textContent=cooldown ? cooldown+'s' : '';
+    abilityPill.querySelector('.ab-time').textContent=queued ? 'Queued' : cooldown ? cooldown+'s' : '';
     return;
   }
   const active=race?.joined?(beaming?!!raceBeam:!!raceBoost):(beaming?beamOn:boostOn);
@@ -1573,6 +1584,7 @@ function clearRace() {
   sparks.clear();
   bombEffects.clear();
   raceBombCooldown=0;
+  raceBombQueued=false;
   raceBlastRespawn=false;
   for(const peer of peers.values())removePeer(peer);
   peers.clear();
@@ -1721,7 +1733,7 @@ race=setupRooms({
       raceBlastRespawn ||= impact.fatal;
     }
   },
-  bombBlocked(){ showToast('Clear your tail from the terrain'); },
+  bombBlocked(){ showToast('Move away from the terrain to queue a bomb'); },
   items(items){items.forEach(raceItem);},
   // Cinders: a burn pulls the golden fruit along the line to wherever the rival
   // stood. The mesh is already on the board from the round's first frame, so this
@@ -1786,6 +1798,7 @@ race=setupRooms({
         effectHud(p.effect,p.remaining);
         raceBoost=p.boost||0;raceBeam=p.beam||0;
         raceBombCooldown=p.cd||0;
+        raceBombQueued=!!p.bombQueued;
       }
     }
     if (QA_RECORD) {

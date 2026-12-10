@@ -43,7 +43,7 @@ export const CLASSES = [
   { name: "Beam", blurb: "Hold Shift to burn a line — it costs double Boost, and whatever it starves dies.", speed: 1, turn: 1, catch: 1, penalty: 1,
     ability: { id: "beam", name: "Beam", hold: true, key: "shift", range: 14, width: .62, turn: .25, drain: 4.4, points: 5, min: 6, floor: 6, prey: 5 / 3, keep: .5, finish: 1, text: "hold Shift · double Boost's cost · 5/3 drained, half kept, six to death" },
     passive: { id: "cinders", name: "Cinders", star: 8, text: "what you burn leaves a starfruit · 8 segments off a rival, or one critter" } },
-  { name: "Bomber", blurb: "Drop a bomb from your tail and clear the blast radius.", speed: 1, turn: 1, catch: 1, penalty: 1,
+  { name: "Bomber", blurb: "Mark a spot as you fly. The bomb arms when your tail passes it.", speed: 1, turn: 1, catch: 1, penalty: 1,
     ability: { id: "bomb", name: "Bomb", hold: false, key: "shift", text: `${BOMB.fuse}s fuse · ${BOMB.cooldown}s cooldown · ${BOMB.segments} segments + ${BOMB.points} points` } },
 ];
 export const classAt = i => CLASSES[Number.isInteger(i) && i >= 0 && i < CLASSES.length ? i : 0];
