@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ACHIEVEMENTS, ARENA_RATINGS, PROGRESS_KEY, createProgression } from "../src/progression.js";
+import { createRace } from "../src/race-engine.js";
+
+function memoryStorage(initial) {
+  const saved=new Map(initial);
+  return { getItem:key=>saved.get(key) ?? null, setItem:(key,value)=>saved.set(key,value) };
+}
+
+test("a personal best earns each habitat's stars and unlocks only its own three-star gear",()=>{
+  const storage=memoryStorage();
+  const progress=createProgression(storage);
+  const { scores,reward }=ARENA_RATINGS.reef;
+  assert.equal(progress.equip(reward),false);
+  assert.equal(progress.recordScore("reef",scores[0]-1),null);
+  assert.deepEqual(progress.recordScore("reef",scores[0]),{ stars:1,reward:null });
+  assert.deepEqual(progress.recordScore("reef",scores[1]),{ stars:2,reward:null });
+  assert.equal(progress.isUnlocked(reward),false);
+  assert.deepEqual(progress.recordScore("reef",scores[2]),{ stars:3,reward });
+  assert.equal(progress.recordScore("reef",scores[0]),null);
+  assert.equal(progress.equip(reward),true);
+  const reloaded=createProgression(storage);
+  assert.equal(reloaded.best("reef"),scores[2]);
+  assert.equal(reloaded.stars("reef"),3);
+  assert.equal(reloaded.stars("ice"),0);
+  assert.equal(reloaded.equipped,reward);
+  assert.equal(reloaded.equip(ARENA_RATINGS.ice.reward),false);
+  assert.equal(reloaded.equip(null),true);
+});
+
+test("Beam and Bomb defeats persist independently and award a crossed milestone once",()=>{
+  const storage=memoryStorage();
+  const progress=createProgression(storage);
+  assert.deepEqual(progress.recordDefeats("beam").map(item=>item.id),["first-burn"]);
+  assert.deepEqual(progress.recordDefeats("bomb",9).map(item=>item.id),["first-blast"]);
+  assert.equal(progress.isUnlocked("blast-goggles"),false);
+  const reloaded=createProgression(storage);
+  assert.deepEqual(reloaded.recordDefeats("bomb",2).map(item=>item.id),["blast-specialist"]);
+  assert.equal(reloaded.isUnlocked("blast-goggles"),true);
+  assert.equal(reloaded.defeats("beam"),1);
+  assert.equal(reloaded.defeats("bomb"),11);
+  assert.deepEqual(reloaded.recordDefeats("bomb"),[]);
+  assert.deepEqual(reloaded.recordDefeats("beam",9),ACHIEVEMENTS.filter(item=>item.id==="plasma-hunter"));
+  assert.equal(reloaded.isUnlocked("plasma-visor"),true);
+});
+
+test("older or malformed progress cannot equip locked gear",()=>{
+  const storage=memoryStorage([[PROGRESS_KEY,JSON.stringify({
+    best:{reef:"500",ice:-100},defeats:{beam:4.7,bomb:2},equipped:"arctic-hood",
+  })]]);
+  const progress=createProgression(storage);
+  assert.equal(progress.defeats("bomb"),2);
+  assert.equal(progress.defeats("beam"),0);
+  assert.equal(progress.stars("reef"),0);
+  assert.equal(progress.equipped,null);
+  assert.equal(progress.recordScore("unknown",999),null);
+  assert.equal(progress.equip("unknown"),false);
+});
+
+test("multiplayer relays known gear IDs and ignores unknown cosmetics",()=>{
+  const messages=[];
+  const room=createRace("BEEF42","reef",(_,message)=>messages.push(message));
+  room.add(0,undefined,3,undefined,{ cosmetic:"dive-kit" });
+  room.add(1,undefined,3,undefined,{ cosmetic:"unknown" });
+  const profiles=messages.findLast(message=>message.type==="lobby").profiles;
+  assert.deepEqual(profiles.map(player=>player.cosmetic),["dive-kit",null]);
+  room.input(1,{ type:"profile",cosmetic:"arctic-hood" });
+  assert.equal(messages.findLast(message=>message.type==="lobby").profiles[1].cosmetic,"arctic-hood");
+});

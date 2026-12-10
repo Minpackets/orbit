@@ -160,6 +160,12 @@ button:disabled { cursor:default; opacity:.48 }
 .primary-button:hover { background:color-mix(in srgb,var(--accent),#fff 18%); border-color:transparent }
 .primary-button, .menu-race, .menu-actions .room-button { transition:transform .16s ease, background .16s ease, border-color .16s ease }
 .audio-link { display:inline-block; padding:6px 0; margin-top:9px; border:0; background:none; color:#bdcfc7; font-size:12px; text-decoration:underline; text-underline-offset:3px }
+.menu-links { display:flex; flex-wrap:wrap; gap:0 16px }
+#open-progress { color:#f1d39a }
+.rating-stars { display:inline-flex; gap:2px; color:#697773; line-height:1; white-space:nowrap; letter-spacing:.04em }
+.rating-stars .earned { color:#ffd78a; text-shadow:0 0 12px rgb(255 188 93 / 27%) }
+.map-rating { display:block; margin-top:4px; font-size:10px }
+.run-rating { display:flex; gap:10px; align-items:center; color:#ded9bd; font-size:13px; margin:-7px 0 15px }
 #app[data-screen="title"] .center-message { display:flex; align-items:flex-end; background:none; padding:var(--top) var(--edge) clamp(70px,11vh,120px) }
 #app[data-screen="title"] .message-card { width:min(54vw,660px); padding:0 0 4px; border:0; border-radius:0; background:none; box-shadow:none; overflow:visible; color:#fffdf0 }
 #app[data-screen="title"] .message-card h1 { font-size:clamp(60px,7.8vw,122px); font-weight:800; line-height:.98; margin:12px 0 14px; letter-spacing:-.075em }
@@ -245,6 +251,54 @@ dialog h2 { font-size:30px }
 #audio-mixer label { display:flex; justify-content:space-between; font-size:14px }
 #audio-mixer output { font:12px var(--mono); color:#b8e4c8 }
 #audio-mixer input { width:100%; height:35px; accent-color:#a4efc8; margin:2px 0 12px }
+
+#progress-dialog { width:min(690px,calc(100vw - 24px)); padding:clamp(14px,3vw,24px); user-select:none; -webkit-user-select:none }
+.progress-header { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:13px }
+.progress-header h2 { margin:0; font-size:clamp(22px,5vw,31px); color:#fff4dd }
+.progress-done, .progress-tabs button { min-height:38px; padding:6px 12px; border:1px solid var(--line); border-radius:8px; background:#192e32; color:#e9f2ec; font-size:13px; font-weight:700 }
+.progress-tabs { display:grid; grid-template-columns:1fr 1.2fr .8fr; gap:6px; margin-bottom:13px }
+.progress-tabs button[aria-pressed="true"], #gear-equip:not(:disabled) { color:#2d2315; background:#ebc681; border-color:transparent }
+.progress-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px }
+.progress-card { --theme:#9bdbd1; padding:10px; min-width:0; border:1px solid var(--line); border-radius:11px; background:linear-gradient(145deg,color-mix(in srgb,var(--theme),#07171b 91%),#0c1b1e 75%) }
+.progress-card[data-theme="crystal"] { --theme:#c8b0fa }
+.progress-card[data-theme="garden"] { --theme:#bae894 }
+.progress-card[data-theme="ice"] { --theme:#b7eaff }
+.progress-card-top { display:grid; align-items:center; grid-template-columns:auto 1fr auto; gap:8px; min-height:36px }
+.progress-card-top strong { display:block; color:#f2f1eb; font-size:13px; line-height:1.24 }
+.progress-secondary, .progress-reward { display:block; color:#aebeb9; font-size:11px; line-height:1.35 }
+.progress-secondary { margin-top:3px }
+.progress-reward { margin-top:7px }
+.progress-reward strong { color:#ffe1ac }
+.progress-card .rating-stars { font-size:14px }
+.star-goals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; margin:10px 0 2px }
+.star-goals > span { display:flex; gap:3px; align-items:center; justify-content:center; min-height:24px; border:1px solid #2d403f; border-radius:6px; background:#102126; color:#c1cdc7; font:600 10px var(--mono) }
+.star-goals b { font-size:8px; color:#9aada6; letter-spacing:-.07em }
+.star-goals .reached { border-color:rgb(232 185 109 / 55%); color:#ffe0ab }
+.star-goals .reached b { color:#ffd28a }
+.progress-medal { display:grid; place-items:center; width:34px; height:34px; color:#aac5bf; border:1px solid var(--line); border-radius:9px; background:#172b30; font-size:19px }
+.progress-card[data-complete="true"] .progress-medal { color:#ffe1a3; border-color:#917244 }
+.achievement-count { color:#ffe1a3; font:600 10px var(--mono); white-space:nowrap }
+.achievement-meter { display:block; appearance:none; height:4px; width:100%; margin-top:11px; border:0; border-radius:8px; background:#283b3b; accent-color:#f3cd88 }
+.achievement-meter::-webkit-progress-bar { background:#283b3b; border-radius:8px }
+.achievement-meter::-webkit-progress-value { background:#f3cd88; border-radius:8px }
+.achievement-meter::-moz-progress-bar { background:#f3cd88; border-radius:8px }
+.gear-preview { overflow:hidden; border:1px solid var(--line); border-radius:11px; background:#0c1b1e }
+#gear-preview { display:block; width:100%; height:clamp(120px,30dvh,224px); object-fit:contain }
+.gear-preview-label { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 12px }
+.gear-preview-label small, .gear-option small { display:block; margin-top:4px; color:#aebeb9; font-size:11px }
+.gear-preview-label small:empty { display:none }
+.gear-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-top:9px }
+.gear-option { background:#102226; border:1px solid var(--line); border-radius:8px; min-height:47px; padding:7px 8px; text-align:left; font-size:12px }
+.gear-option[aria-pressed="true"] { border-color:#d6ac65; background:#292923 }
+.progress-notice { position:absolute; z-index:26; pointer-events:none; top:calc(var(--top) + 13px + env(safe-area-inset-top)); right:max(var(--edge),env(safe-area-inset-right)); max-width:calc(100vw - 30px); padding:9px 14px; color:#fff2db; border:1px solid #a7834c; border-left:3px solid #f5d293; border-radius:8px; background:#262217; box-shadow:0 6px 16px #0e140e90 }
+.progress-notice strong { display:block; font-size:13px }
+.progress-notice small { display:block; margin-top:3px; font-size:11px; color:#e2cda5 }
+
+@media (max-width:540px) {
+  .progress-grid { grid-template-columns:1fr }
+  .gear-options { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .gear-option { min-height:44px }
+}
 
 @media (hover:hover) {
   button:hover:not(:disabled) { filter:brightness(1.13) }

@@ -18,6 +18,10 @@ solo runs advance.
 
 In solo play, catch another fruit within six seconds to extend your chain. Consecutive catches earn an extra 5, 10, then 15 points. Gold arcs around available fruit show how much time you have left. In Crystal Cavern, fruit only shows its arc in your flashlight beam. Advancing a stage brings a golden starfruit into play. Collect it for 25 extra points. Double also multiplies the bonus.
 
+## Progress and gear
+
+Open **Progress & gear** from the main menu or a paused solo run. Each habitat awards up to three stars for the highest score reached in a solo run. Three stars unlock that habitat’s gear. Defeating patrols with the Beam and Bomber also earns achievements and gear. Your browser saves progress and the gear you equip. Equipped gear appears in solo and multiplayer.
+
 ## Controls
 
 | Key | Action |

@@ -63,12 +63,16 @@
           <div class="message-eyebrow">Neon Reef</div>
           <h1 id="menu-heading">Orbit Snake</h1>
           <p>Collect fruit to grow your snake.</p>
+          <div id="run-rating" class="run-rating" hidden></div>
           <div class="menu-actions">
             <button id="resume-button" class="primary-button">Start run →</button>
             <button id="menu-button" class="room-button" hidden><span>←</span> Main menu</button>
             <button class="room-button menu-race" data-open-race>Multiplayer</button>
           </div>
-          <button class="audio-link" data-open-audio>Audio settings</button>
+          <div class="menu-links">
+            <button class="audio-link" id="open-progress">Progress &amp; gear</button>
+            <button class="audio-link" data-open-audio>Audio settings</button>
+          </div>
         </section>
       </div>
 
@@ -79,6 +83,29 @@
         <label for="volume-effects">Sound effects <output id="value-effects" for="volume-effects"></output></label>
         <input type="range" id="volume-effects" min="0" max="100" step="1">
         <form method="dialog"><button class="primary-button" autofocus>Done</button></form>
+      </dialog>
+      <dialog id="progress-dialog" aria-labelledby="progress-heading">
+        <div class="progress-header">
+          <h2 id="progress-heading">Progress &amp; gear</h2>
+          <form method="dialog"><button class="progress-done" autofocus>Done</button></form>
+        </div>
+        <nav class="progress-tabs" aria-label="Progress views">
+          <button type="button" data-progress-tab="habitats" aria-pressed="true">Habitats</button>
+          <button type="button" data-progress-tab="achievements" aria-pressed="false">Achievements</button>
+          <button type="button" data-progress-tab="gear" aria-pressed="false">Gear</button>
+        </nav>
+        <section class="progress-grid" id="progress-habitats" aria-label="Solo habitat ratings"></section>
+        <section class="progress-grid" id="progress-achievements" aria-label="Solo achievements" hidden></section>
+        <section id="progress-gear" aria-label="Cosmetic wardrobe" hidden>
+          <div class="gear-preview">
+            <canvas id="gear-preview" width="512" height="256" aria-label="Preview of selected snake gear"></canvas>
+            <div class="gear-preview-label">
+              <div><strong id="gear-name"></strong><small id="gear-requirement"></small></div>
+              <button class="progress-done" type="button" id="gear-equip">Equip</button>
+            </div>
+          </div>
+          <div id="gear-options" class="gear-options"></div>
+        </section>
       </dialog>
       <div id="standings" hidden aria-label="Live standings"></div>
       <div id="active-power" hidden></div>
@@ -109,6 +136,7 @@
       <div class="arena-hold" id="arena-hold" aria-hidden="true"></div>
       <div class="touch-controls" id="touch-controls"><div class="joystick" id="joystick"><div class="joy-ring"></div><div class="joy-knob" id="joy-knob"></div></div><div class="touch-note">DRAG TO STEER<br><span id="touch-ability-hint">HOLD ELSEWHERE</span></div></div>
       <div class="toast" id="toast"></div>
+      <aside class="progress-notice" id="progress-notice" role="status" hidden><strong></strong><small></small></aside>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>

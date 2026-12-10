@@ -30,6 +30,9 @@ import { outsideArena } from './arena-shape.js';
 import { createArenaLayout, soloOpening, terrainHit } from './arena-layout.js';
 import { touchesGardenTree } from './garden-tree.js';
 import { landform, scatterHabitat, gardenTreeGeometry } from './habitat-flora.js';
+import { COSMETICS, createProgression } from './progression.js';
+import { createProgressMenu } from './progress-menu.js';
+import { createCosmeticPreview, equipHeadCosmetic } from './snake-cosmetics.js';
 import './style.css';
 
 // World state and map definitions are independent of the renderer so a remote
@@ -47,7 +50,10 @@ const GROWTH_PER_FRUIT = 4;
 const MOBILE = matchMedia('(max-width: 760px), (pointer: coarse)').matches;
 // ?qa=1 keeps a rolling record of the authoritative sim on window, for live
 // probes of a hosted room. Off by default so a real game allocates nothing.
-const QA_RECORD = new URLSearchParams(location.search).has('qa');
+const params = new URLSearchParams(location.search);
+const QA_RECORD = params.has('qa');
+const PREVIEW_RUN = ['score','len','beasts','fx'].some(key=>params.has(key));
+const progression = createProgression(localStorage);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const rand = (a, b) => a + Math.random() * (b - a);
 
@@ -171,6 +177,7 @@ let obstacleMeshes = [];
 let mapVisuals = [];
 let fruitMeshes = [];
 let score = 0;
+let runPeak = 0;
 let best = Number(localStorage.getItem('orbitSnakeBest') || 0);
 let paused = false;
 let gameOver = false;
@@ -717,6 +724,7 @@ function endRun(reason) {
   document.querySelector('.message-eyebrow').textContent = 'RUN COMPLETE';
   document.querySelector('.message-card h1').textContent = reason;
   document.querySelector('.message-card p').textContent = `You gathered ${score} points in stage ${stageIndex(fruitEaten) + 1} and grew to ${state.length} segments.` + (bestChain > 1 ? ` Your best chain was ${bestChain} fruit.` : '');
+  if (!PREVIEW_RUN) progressMenu.showRating(currentMap,runPeak);
   document.querySelector('#resume-button').innerHTML = 'PLAY AGAIN <span>→</span>';
   document.querySelector('#menu-button').hidden = false; // the way back to the pickers
   document.querySelector('#message').classList.add('show');
@@ -726,6 +734,8 @@ function endRun(reason) {
 
 function resetGame(seed) {
   delete document.querySelector('#app').dataset.screen;
+  runPeak=0;
+  progressMenu.clearRating();
   chainCount = bestChain = chainExpires = chainGrow = 0;
   gameOver = false; paused = false; fruitEaten = 0; runTime = 0; produceIndex = 0; refreshStage();
   releaseAbility();
@@ -948,6 +958,7 @@ function updateSoloBomb(dt) {
     defeatPatrol(mine,blastPush);
     defeated++;
   }
+  awardDefeats('bomb',defeated);
   if (blastHitsSnake(bomb,BOMB.radius,state.position,state.trail,state.length)) {
     const impact=bombDamage(state.length,score);
     state.length-=impact.segments;
@@ -967,6 +978,25 @@ function defeatPatrol(mine, direction) {
   enemyDefeats.play(mine,direction,reducedMotion.matches);
   mine.userData.rig.releaseMaterials();
   sound.cue('enemy-defeat');
+}
+
+function rateSoloScore() {
+  if (race?.joined || PREVIEW_RUN) return;
+  runPeak=Math.max(runPeak,score);
+  const rating=progression.recordScore(currentMap,score);
+  if (!rating) return;
+  progressMenu.syncRatings();
+  progressMenu.announce(MAPS[currentMap].title+' · '+rating.stars+(rating.stars===1?' star':' stars'),
+    rating.reward ? COSMETICS[rating.reward].name+' unlocked' : 'New habitat rating');
+  sound.cue('unlock');
+}
+
+function awardDefeats(weapon,count) {
+  if (!count || race?.joined || PREVIEW_RUN) return;
+  const achievement=progression.recordDefeats(weapon,count).at(-1);
+  if (!achievement) return;
+  progressMenu.announce(achievement.name,achievement.reward ? COSMETICS[achievement.reward].name+' unlocked' : 'Achievement earned');
+  sound.cue('unlock');
 }
 
 function beamBurnsHazards(dt) {
@@ -1003,6 +1033,7 @@ function beamBurnsHazards(dt) {
     }
     defeatPatrol(mine,dir);
   }
+  awardDefeats('beam',done.length);
   const species = MAPS[currentMap].enemy.name;
   showToast(species.replace(/^./, letter => letter.toUpperCase()) + (dropped ? ' burned away · Starfruit left' : ' burned away'));
 }
@@ -1091,6 +1122,7 @@ function updateSnake(dt, elapsed) {
       // that doesn't trade in those numbers (Cinders) adds nothing here.
       const points = reward(stages[previousStage].points + 5 * chainStep + (u.bonus || 0) + (pas?.score ?? 0) * chainCount, soloEffect);
       setScore(score + points);
+      rateSoloScore();
       if (pas?.length) {
         chainGrow += pas.length * chainCount;
         // The epsilon keeps thirds of a segment from drifting a link behind
@@ -1252,7 +1284,7 @@ function animate(time) {
 // Steering is keyboard (WASD/arrows) and touch joystick only: mouse aiming
 // drifted with incidental pointer moves and fought the keys on hybrids.
 window.addEventListener('keydown', e => {
-  if(mixer.open || document.querySelector('#race-dialog').open || e.target.tagName==='INPUT')return;
+  if(mixer.open || document.querySelector('#race-dialog').open || document.querySelector('#progress-dialog').open || e.target.tagName==='INPUT')return;
   const key = e.key.toLowerCase();
   if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)) e.preventDefault();
   keyboard.add(key);
@@ -1425,6 +1457,18 @@ let profileName=(localStorage.getItem('orbitRacerName')||'').slice(0,16);
 const raceProfiles=new Map();
 const skinOf=slot=>Number.isInteger(raceProfiles.get(slot)?.skin)?raceProfiles.get(slot).skin:slot+1;
 const nameOf=slot=>raceProfiles.get(slot)?.name||RACERS[slot].name;
+const cosmeticOf=slot=>raceProfiles.get(slot)?.cosmetic ?? null;
+function applySoloCosmetic(id) {
+  if (race?.joined) return;
+  equipHeadCosmetic(headRoot,id);
+  abilityWarmupPending=true;
+}
+let wardrobePreview;
+const progressMenu=createProgressMenu(progression,MAPS,applySoloCosmetic,id=>{
+  wardrobePreview??=createCosmeticPreview(renderer,document.querySelector('#gear-preview'),headMaterial);
+  wardrobePreview(id);
+});
+applySoloCosmetic(progression.equipped);
 let soloHeadSkin,soloBodySkin;
 function clearSoloSkin() {
   if(!soloBodySkin) return;
@@ -1595,6 +1639,7 @@ function makePeer(slot) {
   let root=snakeRoot, head=headRoot, geometry=bodyGeometry, snake=state,tint,headTint,collar,lamp,effects,body,beamFx=soloBeam;
   if(slot!==mySlot) {
     root=new THREE.Group();head=headRoot.clone();geometry=bodyGeometry.clone();beamFx=makeBeam();
+    equipHeadCosmetic(head,cosmeticOf(slot));
     const dark=MAPS[currentMap].dark, skin=skinOf(slot);
     beamFx.tint(skinHex(skin)); // a rival's fire is recognisably theirs
     tint=racerSkin(bodyMaterial,skin,false,dark);
@@ -1623,6 +1668,7 @@ function reskinRace() {
   // players' chosen skins. Never called mid-race, so the "lock" holds.
   if(!race?.joined) return;
   const dark=MAPS[currentMap].dark, mine=skinOf(mySlot);
+  equipHeadCosmetic(headRoot,cosmeticOf(mySlot));
   swapHeadSkin(headRoot,raceHeadSkin,headMaterial);
   raceHeadSkin.dispose();raceBodySkin.dispose();
   raceHeadSkin=racerSkin(headMaterial,mine,true,dark);
@@ -1634,6 +1680,7 @@ function reskinRace() {
   document.querySelector('#status-text').textContent=nameOf(mySlot);
   for(const [slot,peer] of peers) {
     if(peer.root===snakeRoot) continue;
+    equipHeadCosmetic(peer.head,cosmeticOf(slot));
     const skin=skinOf(slot);
     const tint=racerSkin(bodyMaterial,skin,false,dark), headTint=racerSkin(headMaterial,skin,true,dark);
     swapHeadSkin(peer.head,peer.headTint,headTint);
@@ -1721,7 +1768,7 @@ race=setupRooms({
       abilityWarmupPending = true;
     }
   },
-  profile(){ return { name: profileName, skin: soloSkin, cls: soloClass }; },
+  profile(){ return { name: profileName, skin: soloSkin, cls: soloClass, cosmetic: progression.equipped }; },
   racerName:slot=>nameOf(slot),
   ability(slot,id){ if(slot!==mySlot)showToast(nameOf(slot)+' · '+id+'!'); },
   bombs(charges){ bombEffects.charges(charges,state.position); },
@@ -1818,6 +1865,7 @@ race=setupRooms({
     document.body.classList.remove('racing');document.querySelector('#mode').textContent='SOLO RUN';
     resetGame(seed);setPaused(true);
     applySoloSkin();
+    applySoloCosmetic(progression.equipped);
   }
 });
 document.querySelector('#length').textContent = String(state.length).padStart(2, '0');
