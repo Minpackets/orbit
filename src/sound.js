@@ -45,6 +45,7 @@ export function createSound() {
     intensity = 0;
   const level = (key) => (mix[key] / 100) ** 1.5;
   let pendingCue = null;
+  let lastDefeat = -Infinity;
   function flushCue() {
     if (!pendingCue || !ctx || ctx.state !== "running" || !mix.effects) return;
     const { kind, chainStep } = pendingCue;
@@ -237,6 +238,13 @@ export function createSound() {
     } else if (kind === "collision") {
       brush(effects, t, 0.21, 0.25, 480);
       play(0, 0, 0.28, 0.34, "triangle", -18);
+    } else if (kind === "enemy-defeat" && t - lastDefeat > .08) {
+      lastDefeat = t;
+      brush(effects, t, .16, .23, map === "reef" ? 820 : 1570);
+      play(0, -4, .19, .29, "sine", -14);
+      play(.027, 12, .10, .13, "triangle", -7);
+      play(.071, 19, .18, .15, "triangle", 2);
+      play(.126, 24, .26, .11, "sine", 2);
     } else {
       const phrase = {
         magnet: [0, 7, 19],

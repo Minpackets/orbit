@@ -9,6 +9,10 @@ const palettes = {
   double: [0xffb126, 0xffefa8],
   sprint: [0xff7a4a, 0xffd2a8],
   collision: [0xff6744, 0xffcc90],
+  fish: [0xff743b, 0xffe286],
+  bat: [0xcb79ff, 0xf7dcff],
+  bird: [0xffa62b, 0xfff1ac],
+  hawk: [0x70caff, 0xeaffff],
 };
 
 // All bursts share one draw call. The vertex shader moves and fades live particles.
@@ -69,7 +73,7 @@ export function createPickupEffects(scene, mobile) {
     end = 0;
   const color = new THREE.Color();
   return {
-    burst(point, kind) {
+    burst(point, kind, spread = 1) {
       const palette = palettes[kind] || palettes.apple;
       const count = motion.matches ? 6 : mobile ? 21 : 32;
       const { position, velocity, tint, life } = geometry.attributes;
@@ -83,7 +87,7 @@ export function createPickupEffects(scene, mobile) {
           : Math.sqrt(Math.max(0.05, 1 - Math.min(1, y * y)));
         const speed =
           (ring ? 3.4 : 1.3 + Math.random() * 2.5) *
-          (motion.matches ? 0.45 : 1);
+          (motion.matches ? 0.45 : 1) * spread;
         position.setXYZ(index, point.x, point.y, point.z);
         velocity.setXYZ(
           index,
@@ -97,7 +101,7 @@ export function createPickupEffects(scene, mobile) {
           index,
           clock,
           0.44 + Math.random() * 0.34,
-          0.065 + Math.random() * 0.095,
+          (0.065 + Math.random() * 0.095) * Math.sqrt(spread),
         );
       }
       for (const attr of Object.values(geometry.attributes))

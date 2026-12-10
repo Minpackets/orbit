@@ -80,5 +80,9 @@ test("cave spill tracks each beam and shares the mobile light budget", () => {
   beams[3].reset();
   lighting.update(true);
   assert.ok(world.children.every(light => !light.visible));
+  const variants = [];
+  lighting.warm(()=>variants.push(world.children.every(light => light.visible)));
+  assert.deepEqual(variants,[false,true]);
+  assert.ok(world.children.every(light => !light.visible));
   beams.forEach(beam => beam.dispose());
 });

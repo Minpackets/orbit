@@ -250,6 +250,16 @@ export function createBeamLighting(world, mobile) {
   return {
     add(beam) { beams.add(beam.spill); },
     remove(beam) { beams.delete(beam.spill); },
+    warm(compile) {
+      const visible = lights[0].visible;
+      try {
+        for (const enabled of [false,true]) {
+          for (const light of lights) light.visible = enabled;
+          compile();
+        }
+      }
+      finally { for (const light of lights) light.visible = visible; }
+    },
     update(dark) {
       let shooters = 0;
       for (const beam of beams) if (beam.strength) shooters++;

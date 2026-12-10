@@ -38,6 +38,7 @@ const throatMaterial = new THREE.MeshBasicMaterial({ color:0x200b18 });
 const warningMaterial = new THREE.MeshBasicMaterial({ color:0xed6744, transparent:true, opacity:.68 });
 const warningGeometry = new THREE.TorusGeometry(.98,.022,6,48).rotateX(Math.PI/2);
 const templates = new Map();
+const burnTint = rgb(0xff5540), burnGlow = rgb(0xff2819);
 
 function colored(geometry, paint) {
   const positions = geometry.attributes.position;
@@ -271,17 +272,41 @@ export function createPatrolModel(species) {
     if (species === 'hawk') raptor(template,true);
     else ({ fish:snapfish, bat:duskBat, bird:raptor })[species](template);
     const warning = new THREE.Mesh(warningGeometry,species==='bat'?darkWarning:warningMaterial);
+    warning.name = 'Patrol warning';
     warning.position.y = -.66;
     template.add(warning);
     templates.set(species,template);
   }
   const root=template.clone();
+  // Patrols share geometry but each needs its own heat and cooldown colour.
+  const materials = new Map();
+  root.traverse(part=>{
+    const original = part.material;
+    if (!original?.isMeshStandardMaterial || part.name==='Patrol warning') return;
+    if (!materials.has(original)) {
+      const copy = original.clone();
+      copy.onBeforeCompile = original.onBeforeCompile;
+      materials.set(original,copy);
+    }
+    part.material = materials.get(original);
+  });
   const wings=species==='fish' ? [] : [-1,1].map(side=>({
     side, wing:root.getObjectByName('shoulder'+side), tip:root.getObjectByName('wrist'+side),
   }));
+  let heat = 0;
   return {
     root,wings,tail:root.getObjectByName('tail'),
     body:root.getObjectByName('body'),
     jawTop:root.getObjectByName('upper'),jawBottom:root.getObjectByName('lower'),
+    setHeat(level) {
+      if (level===heat) return;
+      heat=level;
+      for (const [original,material] of materials) {
+        material.color.copy(original.color).lerp(burnTint,.66*level);
+        material.emissive.copy(original.emissive).lerp(burnGlow,level);
+        material.emissiveIntensity=original.emissiveIntensity*(1-level)+1.25*level;
+      }
+    },
+    releaseMaterials() { for (const material of materials.values()) material.dispose(); },
   };
 }

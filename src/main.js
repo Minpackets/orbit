@@ -13,6 +13,7 @@ import { EFFECTS, RACERS, SKINS, skinHex, CLASSES, classAt, MODE_NAMES, MAX_LENG
 import { createSound } from './sound.js';
 import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
 import { createBeam, createBeamLighting } from './beam.js';
+import { createEnemyDefeats } from './enemy-defeat.js';
 import { createAmbience, createBubbleVents, createBreath } from './particles.js';
 import { createSchools } from './schools.js';
 import { createUnderwaterPass } from './underwater.js';
@@ -80,6 +81,7 @@ const world = new THREE.Group();
 scene.add(world);
 const sound=createSound();
 const sparks=createPickupEffects(world,MOBILE);
+const enemyDefeats=createEnemyDefeats(world);
 const powerFx = createPowerFx(world);
 let fxTime = 0;
 const ambient = new THREE.HemisphereLight(0xb9dbd4, 0x172322, 1.35);
@@ -226,10 +228,14 @@ document.querySelector('#best').textContent = String(best).padStart(3, '0');
 
 function clearMap() {
   sparks.clear();
+  enemyDefeats.clear();
   if(soloBoost)world.remove(soloBoost);
   soloBoost=null; soloEffect=null; effectTime=0;nextBoost='magnet';effectHud(null,0);
   for (const fruit of fruitMeshes) world.remove(fruit);
-  for (const hazard of hazards) world.remove(hazard);
+  for (const hazard of hazards) {
+    world.remove(hazard);
+    hazard.userData.rig.releaseMaterials();
+  }
   hazards.length = 0;
   for (const obj of mapVisuals) {
     disposeObject(obj);
@@ -415,6 +421,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   world.updateMatrixWorld(true);
   cameraGuard.rebuild(mapVisuals.filter(m=>!m.userData.softFoliage));
   if (prepareSolo) chase(0);
+  beamWarmupPending = true;
   showToast(data.title.toUpperCase());
 }
 
@@ -524,6 +531,10 @@ function spawnFruit(starter = false, bonus = false, at = null) {
   }
   fruit.position.copy(p);
   fruit.userData.baseY = p.y;
+  if (onTheSpot) {
+    fruit.userData.reveal=0;
+    fruit.scale.setScalar(.3);
+  }
   world.add(fruit);
   fruitMeshes.push(fruit);
 }
@@ -558,6 +569,7 @@ function addPatrol(target) {
   mine.position.copy(anchor);
   world.add(mine);
   hazards.push(mine);
+  beamWarmupPending = true;
 }
 
 const patrolPull = new THREE.Vector3();
@@ -567,6 +579,11 @@ function updatePatrols(dt) {
   const sweep = stages[stageIndex(fruitEaten)].sweep;
   for (const mine of hazards) {
     const u = mine.userData;
+    if (!beamOn) u.cook = 0;
+    const targetHeat = u.cook ? Math.min(1,.26+u.cook*1.35) : 0;
+    const heat = THREE.MathUtils.lerp(u.heat ?? 0,targetHeat,1-Math.exp(-dt*(u.cook ? 12 : 5)));
+    u.heat = heat < .007 ? 0 : heat;
+    u.rig.setHeat(u.heat);
     u.stun = Math.max(0, (u.stun || 0) - dt); // a beamed critter hangs frozen for a beat
     const age = runTime - u.start;
     const dist = mine.position.distanceTo(state.position);
@@ -833,6 +850,21 @@ function releasePull(fruit) {
 const BEAM = CLASSES.find(c => c.ability.id === 'beam')?.ability ?? {};
 const BEAM_RANGE = BEAM.range ?? 14;
 const beamLighting = createBeamLighting(world,MOBILE);
+let beamWarmupPending = false;
+function warmBeamPrograms() {
+  if (!beamWarmupPending) return;
+  beamWarmupPending = false;
+  const usesBeam = race?.joined
+    ? [...raceProfiles.values()].some(profile=>classAt(profile.cls).ability.id==='beam')
+    : classAt(soloClass).ability.id==='beam';
+  if (!usesBeam) return;
+  // Three keys lit materials by light count. Prepare the arena with the spill
+  // lights in place, and compile the hidden ribbon, sparks and defeat effects.
+  const target = renderer.getRenderTarget();
+  renderer.setRenderTarget(composer?.readBuffer ?? null);
+  try { beamLighting.warm(() => renderer.compile(scene,camera)); }
+  finally { renderer.setRenderTarget(target); }
+}
 function makeBeam() {
   const beam = createBeam(BEAM_RANGE,{ mobile:MOBILE, reducedMotion:reducedMotion.matches });
   world.add(beam.object);
@@ -840,6 +872,17 @@ function makeBeam() {
   return beam;
 }
 const soloBeam = makeBeam();
+
+function defeatPatrol(mine, direction) {
+  const index=hazards.indexOf(mine);
+  if(index<0) return;
+  hazards.splice(index,1);
+  sparks.burst(mine.position,mine.userData.model,1.65);
+  enemyDefeats.play(mine,direction,reducedMotion.matches);
+  mine.userData.rig.releaseMaterials();
+  sound.cue('enemy-defeat');
+}
+
 function beamBurnsHazards(dt) {
   // Solo has no rivals to burn, so the line's targets are the patrols: snapfish,
   // bats, birds, ice hawks - whatever this arena swims or flies. Held on the
@@ -863,7 +906,6 @@ function beamBurnsHazards(dt) {
   }
   if (!done.length) return;
   for (const mine of done) {
-    sparks.burst(mine.position, 'collision');
     // Cinders: what the line finishes leaves its golden fruit right where it was,
     // provided that spot is open air rather than inside rock, and provided the
     // field is not already holding a star - one at a time, same rule the rooms use.
@@ -871,8 +913,7 @@ function beamBurnsHazards(dt) {
     if (!dropped && !fruitMeshes.some(fruit => fruit.userData.bonus)
       && !outsideArena(currentMap, at, 1.6)
       && !terrainHit(currentMap, obstacleMeshes, at, 2)) { spawnFruit(false, true, at); dropped = true; }
-    world.remove(mine);
-    hazards.splice(hazards.indexOf(mine), 1);
+    defeatPatrol(mine,dir);
   }
   const species = MAPS[currentMap].enemy.name;
   showToast(species.replace(/^./, letter => letter.toUpperCase()) + (dropped ? ' burned away · Starfruit left' : ' burned away'));
@@ -936,7 +977,12 @@ function updateSnake(dt, elapsed) {
     } else if (u.pulled) releasePull(fruit);
     if (!u.pulled) fruit.position.y = u.baseY + Math.sin(elapsed * 2.2 + fruit.position.x) * 0.17;
     fruit.rotation.y += dt * (u.pulled ? 3.4 : 0.48);
-    fruit.scale.setScalar(1 + Math.sin(elapsed * 3 + fruit.position.z) * 0.06);
+    let fruitScale = 1 + Math.sin(elapsed * 3 + fruit.position.z)*.06;
+    if (u.reveal < 1) {
+      u.reveal=Math.min(1,u.reveal+dt/.3);
+      fruitScale*=1-.7*(1-u.reveal)**3+.12*Math.sin(u.reveal*Math.PI);
+    }
+    fruit.scale.setScalar(fruitScale);
     if (fruit.position.distanceTo(state.position) < (magnetOn ? 1.35 : FRUIT_CATCH_RADIUS * (cls ? cls.catch : 1))) {
       world.remove(fruit);
       fruitMeshes = fruitMeshes.filter(item => item !== fruit);
@@ -1088,7 +1134,8 @@ function animate(time) {
   // During a finished race nothing sets moving or gameOver, and the collision
   // sprites froze mid-burst - driftless orbs hanging where a snake died.
   const animating=sparks.tick(moving || gameOver || race?.joined ? dt : 0,canvas.height);
-  if (moving || (animating && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
+  const defeating=enemyDefeats.update(moving || gameOver ? dt : 0);
+  if (moving || ((animating || defeating) && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
     const dark = MAPS[currentMap].dark;
     beamLighting.update(dark);
     drawHarvestMarkers(inPlay && !race?.joined ? fruitMeshes : [], dark ? null : markedFruit,
@@ -1105,6 +1152,7 @@ function animate(time) {
     if (composer) composer.render();
     else renderer.render(scene,camera);
     animate.lastDraw=time;
+    warmBeamPrograms();
   }
 }
 
@@ -1283,6 +1331,7 @@ function clearSoloSkin() {
 }
 function applySoloSkin() {
   clearSoloSkin();
+  beamWarmupPending = true;
   // The line of fire wears the snake's own scales, in solo and in a room alike.
   soloBeam.tint(skinHex(soloSkin));
   if(!soloSkin||race?.joined) return;
@@ -1341,6 +1390,7 @@ function syncClasses(){
 }
 function setSoloClass(i){
   soloClass=i;localStorage.setItem('orbitSnakeClass',String(i));syncClasses();
+  beamWarmupPending = true;
   if(race?.joined) race.shareProfile();
 }
 const classRow=document.querySelector('#snake-classes');
@@ -1362,8 +1412,12 @@ for(const [i,c] of CLASSES.entries()) {
 }
 const abilityPill=document.querySelector('#ability-pill');
 // The pill is the touch control: press and hold it exactly like Shift.
-abilityPill.addEventListener('pointerdown',e=>{e.preventDefault();abilityPill.setPointerCapture?.(e.pointerId);abilityHeld=true;});
-for(const ev of ['pointerup','pointercancel'])abilityPill.addEventListener(ev,()=>abilityHeld=false);
+abilityPill.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  abilityHeld=true;
+  try { abilityPill.setPointerCapture(e.pointerId); } catch {} // Keep the first press if capture is unavailable.
+});
+for(const ev of ['pointerup','pointercancel','lostpointercapture'])abilityPill.addEventListener(ev,()=>abilityHeld=false);
 function updateAbilityHud(){
   const hidden=!!document.querySelector('#app').dataset.screen||(race?.joined&&!race.playing);
   abilityPill.hidden=hidden;
@@ -1429,6 +1483,7 @@ function makePeer(slot) {
       ambience.setRivalLamps(rivalLamps);
     }
     root.add(head,body);world.add(root);
+    beamWarmupPending = true;
     snake={position:new THREE.Vector3(),direction:new THREE.Vector3(),length:5,trail:[]};
   }
   return {root,head,geometry,body,snake,tint,target:new THREE.Vector3(),facing:new THREE.Vector3(),life:-1,headTint,collar,lamp,effects,effect:null,beam:0,beamFx};
@@ -1530,7 +1585,10 @@ race=setupRooms({
   members(slots){ for(const [slot,peer] of peers)if(!slots.includes(slot)){removePeer(peer);peers.delete(slot);}},
   profiles(entries,apply){
     for(const entry of entries)if(Number.isInteger(entry?.slot))raceProfiles.set(entry.slot,entry);
-    if(apply)reskinRace(); // between matches only; rooms.js withholds this mid-race
+    if(apply) {
+      reskinRace(); // between matches only; rooms.js withholds this mid-race
+      beamWarmupPending = true;
+    }
   },
   profile(){ return { name: profileName, skin: soloSkin, cls: soloClass }; },
   racerName:slot=>nameOf(slot),
