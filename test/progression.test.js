@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ACHIEVEMENTS, ARENA_RATINGS, MULTIPLAYER_ACHIEVEMENT, PROGRESS_KEY, SOLO_SCORE_ACHIEVEMENT, createProgression, starsForScore } from "../src/progression.js";
+import { ACHIEVEMENTS, ALL_STAR_ACHIEVEMENT, ARENA_RATINGS, MULTIPLAYER_ACHIEVEMENT, PROGRESS_KEY,
+  SOLO_SCORE_ACHIEVEMENT, createProgression, starsForScore } from "../src/progression.js";
 import { createRace } from "../src/race-engine.js";
 
 function memoryStorage(initial) {
@@ -63,6 +64,40 @@ test("any habitat can award High Society alongside its own stars and saved solo 
     assert.equal(existing.equip(SOLO_SCORE_ACHIEVEMENT.reward),true);
     assert.equal(existing.recordScore(map,11100),null);
   }
+});
+
+test("Grand Tour unlocks Pip once all solo habitats reach three stars",()=>{
+  const storage=memoryStorage();
+  const progress=createProgression(storage);
+  const {pet,target}=ALL_STAR_ACHIEVEMENT;
+  const maps=Object.keys(ARENA_RATINGS);
+  const last=maps.pop(), {scores,reward}=ARENA_RATINGS[last];
+  for (const map of maps) progress.recordScore(map,ARENA_RATINGS[map].scores[2]);
+  assert.equal(progress.threeStarHabitats,target-1);
+  progress.recordScore(last,scores[2]-1);
+  progress.recordKnockouts("0123456789abcdef",12);
+  assert.equal(progress.equipPet(pet),false);
+  assert.deepEqual(progress.recordScore(last,10000),{stars:3,reward,pet,achievement:SOLO_SCORE_ACHIEVEMENT});
+  assert.equal(progress.threeStarHabitats,target);
+  assert.equal(progress.recordScore(last,10200),null);
+  assert.equal(progress.equipPet(pet),true);
+  assert.equal(progress.equip("dive-kit"),true);
+  const saved=createProgression(storage);
+  assert.equal(saved.equippedPet,pet);
+  assert.equal(saved.equipped,"dive-kit");
+});
+
+test("Grand Tour credits saved three-star scores and checks scores behind legacy gear",()=>{
+  const {pet}=ALL_STAR_ACHIEVEMENT;
+  const best=Object.fromEntries(Object.entries(ARENA_RATINGS).map(([map,{scores}])=>[map,scores[2]]));
+  const load=raw=>createProgression(memoryStorage([[PROGRESS_KEY,JSON.stringify(raw)]]));
+  assert.equal(load({best}).isPetUnlocked(pet),true);
+  assert.equal(load({best,equippedPet:pet}).equippedPet,pet);
+  const legacy=load({best:{...best,reef:240},equippedPet:pet});
+  assert.equal(legacy.isUnlocked("dive-kit"),true);
+  assert.equal(legacy.isPetUnlocked(pet),false);
+  assert.equal(legacy.equippedPet,null);
+  assert.deepEqual(legacy.recordScore("reef",2000),{stars:3,reward:null,pet});
 });
 
 test("old habitat unlocks carry forward while new runs earn gear at 2,000",()=>{
@@ -220,12 +255,12 @@ test("saved hunt completions and equipped pets survive shorter timers",()=>{
 test("multiplayer relays gear and pet slots and preserves the round's equipment on reconnect",()=>{
   const messages=[];
   const room=createRace("BEEF42","reef",(_,message)=>messages.push(message));
-  room.add(0,undefined,3,undefined,{ cosmetic:"top-hat",pet:"octopus" });
+  room.add(0,undefined,3,undefined,{ cosmetic:"top-hat",pet:"penguin" });
   const playerId="a".repeat(32);
   room.add(1,undefined,3,playerId,{ cosmetic:"unknown",pet:"unknown" });
   const profiles=messages.findLast(message=>message.type==="lobby").profiles;
   assert.deepEqual(profiles.map(player=>player.cosmetic),["top-hat",null]);
-  assert.deepEqual(profiles.map(player=>player.pet),["octopus",null]);
+  assert.deepEqual(profiles.map(player=>player.pet),["penguin",null]);
   const latestProfile=()=>messages.findLast(message=>message.type==="lobby").profiles[1];
   room.input(1,{ type:"profile",cosmetic:"arctic-hood",pet:"bat-pup" });
   assert.equal(latestProfile().cosmetic,"arctic-hood");

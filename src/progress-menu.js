@@ -1,8 +1,10 @@
-import { ACHIEVEMENTS, ARENA_RATINGS, COSMETICS, MULTIPLAYER_ACHIEVEMENT, PETS, PROGRESS_KEY, SOLO_SCORE_ACHIEVEMENT, starsForScore } from "./progression.js";
+import { ACHIEVEMENTS, ALL_STAR_ACHIEVEMENT, ARENA_RATINGS, COSMETICS, MULTIPLAYER_ACHIEVEMENT,
+  PETS, PROGRESS_KEY, SOLO_SCORE_ACHIEVEMENT, starsForScore } from "./progression.js";
 import { LETTER_HUNTS, SNAKE_LETTERS } from './letter-hunt.js';
 
 const weaponNames = { beam:"Beam", bomb:"bombs" };
 const highSocietyRequirement = "Score "+SOLO_SCORE_ACHIEVEMENT.target.toLocaleString()+" points in one solo run";
+const grandTourRequirement = "Earn three solo stars in every habitat";
 
 function element(tag,className,text) {
   const node=document.createElement(tag);
@@ -99,10 +101,13 @@ export function createProgressMenu(store,maps,onEquip,drawPreview) {
     });
     const highSociety=cardFor(SOLO_SCORE_ACHIEVEMENT,store.soloBest,
       highSocietyRequirement, "★", COSMETICS[SOLO_SCORE_ACHIEVEMENT.reward].name);
+    const {pet,target}=ALL_STAR_ACHIEVEMENT;
+    const grandTour=cardFor(ALL_STAR_ACHIEVEMENT,store.isPetUnlocked(pet) ? target : store.threeStarHabitats,
+      grandTourRequirement,"★",PETS[pet].name+" · "+PETS[pet].species);
     const pirate=cardFor(MULTIPLAYER_ACHIEVEMENT,store.knockouts,
       "Score "+MULTIPLAYER_ACHIEVEMENT.target+" rival knockouts", "⚓",COSMETICS[MULTIPLAYER_ACHIEVEMENT.reward].name);
     document.querySelector("#progress-achievements").replaceChildren(
-      element("h3","progress-category","Solo scoring"),highSociety,
+      element("h3","progress-category","Solo scoring"),highSociety,grandTour,
       element("h3","progress-category","Solo letter hunts"),...hunts,element("h3","progress-category","Solo combat"),...solo,
       element("h3","progress-category","Multiplayer"),pirate,
     );
@@ -160,8 +165,9 @@ export function createProgressMenu(store,maps,onEquip,drawPreview) {
   }
   const gear=equipmentPanel("gear",COSMETICS,()=>store.equipped,store.isUnlocked,store.equip,gearRequirement);
   const pets=equipmentPanel("pet",PETS,()=>store.equippedPet,store.isPetUnlocked,store.equipPet,
-    id=>"Finish the letter hunt in "+Object.entries(LETTER_HUNTS).filter(([,hunt])=>hunt.pet===id)
-      .map(([map])=>maps[map].title).join(" or "));
+    id=>id===ALL_STAR_ACHIEVEMENT.pet ? grandTourRequirement
+      : "Finish the letter hunt in "+Object.entries(LETTER_HUNTS).filter(([,hunt])=>hunt.pet===id)
+        .map(([map])=>maps[map].title).join(" or "));
 
   function render() {
     for (const tab of tabs) {

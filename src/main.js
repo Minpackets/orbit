@@ -36,7 +36,7 @@ import { outsideArena } from './arena-shape.js';
 import { createArenaLayout, soloOpening, terrainHit } from './arena-layout.js';
 import { touchesGardenTree } from './garden-tree.js';
 import { landform, scatterHabitat, gardenTreeGeometry } from './habitat-flora.js';
-import { COSMETICS, PETS, createProgression } from './progression.js';
+import { ALL_STAR_ACHIEVEMENT, COSMETICS, PETS, createProgression } from './progression.js';
 import { createProgressMenu } from './progress-menu.js';
 import { equipHeadCosmetic } from './snake-cosmetics.js';
 import { createPetRider } from './snake-pets.js';
@@ -1114,10 +1114,12 @@ function rateSoloScore() {
   runPeak=Math.max(runPeak,score);
   const rating=progression.recordScore(currentMap,score);
   if (!rating) return;
-  const {stars,reward,achievement}=rating;
+  const {stars,reward,achievement,pet}=rating;
   if (stars) progressMenu.syncRatings();
   const rewards=[reward,achievement?.reward].filter(Boolean).map(id=>COSMETICS[id].name);
-  progressMenu.announce(achievement?.name ?? MAPS[currentMap].title+' · '+stars+(stars===1?' star':' stars'),
+  if (pet) rewards.unshift(PETS[pet].name);
+  const title=pet ? ALL_STAR_ACHIEVEMENT.name : achievement?.name ?? MAPS[currentMap].title+' · '+stars+(stars===1?' star':' stars');
+  progressMenu.announce(title,
     rewards.length ? rewards.join(' · ')+' unlocked' : 'New habitat rating');
   sound.cue('unlock');
 }

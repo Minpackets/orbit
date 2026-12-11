@@ -49,8 +49,13 @@ export function createWardrobePreview(renderer,width,height,headMaterial) {
     rider.equip(pets ? selected : null);
     if (pets) {
       rider.pose(.008,.397,1.49,right,up,forward,1.17,Infinity,false);
-      camera.position.set(2.65,1.72,-1.64);
-      camera.lookAt(0,.48,1.17);
+      if (selected==='penguin') {
+        camera.position.set(1.27,1.12,.10);
+        camera.lookAt(0,.69,1.46);
+      } else {
+        camera.position.set(2.65,1.72,-1.64);
+        camera.lookAt(0,.48,1.17);
+      }
     } else if (selected==='top-hat') {
       camera.position.set(1.92,1.29,-2.68);
       camera.lookAt(0,.34,-.02);

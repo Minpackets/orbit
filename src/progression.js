@@ -10,6 +10,7 @@ export const ARENA_RATINGS = {
   ice: { scores:starScores, reward:"arctic-hood" },
   city: { scores:starScores, reward:"business-suit" },
 };
+const maps = Object.keys(ARENA_RATINGS);
 const previousThreeStarScores = { reef:240, crystal:180, garden:270, ice:220 };
 // Runs cleared under the original limits still unlock their pets.
 const previousLetterLimits = { reef:38, crystal:48, garden:42, ice:40 };
@@ -33,6 +34,7 @@ export const ACHIEVEMENTS = [
   { id:"blast-specialist", name:"Blast Specialist", weapon:"bomb", target:10, reward:"blast-goggles" },
 ];
 export const SOLO_SCORE_ACHIEVEMENT = { id:"high-society", name:"High Society", target:10000, reward:"top-hat" };
+export const ALL_STAR_ACHIEVEMENT = { id:"grand-tour", name:"Grand Tour", target:maps.length, pet:"penguin" };
 export const MULTIPLAYER_ACHIEVEMENT = { id:"pirate-captain", name:"Pirate Captain", target:10, reward:"pirate-hat" };
 
 export const PETS = {
@@ -41,12 +43,13 @@ export const PETS = {
   kitten: { name:"Marmalade", species:"Ginger kitten", theme:"city" },
   "seal-pup": { name:"Snowdrop", species:"Baby seal", theme:"ice" },
   owl: { name:"Hazel", species:"Baby owl", theme:"garden" },
+  penguin: { name:"Pip", species:"Little penguin", theme:"ice" },
 };
 const previousHuntPets = { reef:"seal-pup", crystal:"kitten" };
 
 const weapons = [...new Set(ACHIEVEMENTS.map(entry=>entry.weapon))];
-const maps = Object.keys(ARENA_RATINGS);
 const bestSoloScore = data=>Math.max(...maps.map(map=>data.best[map]));
+const threeStarCount = best=>maps.filter(map=>starsForScore(map,best[map])===3).length;
 const count = value => Number.isSafeInteger(value) && value > 0 ? value : 0;
 const validSeries = value => typeof value==="string" && /^[a-f0-9]{16}$/.test(value);
 export const validCosmetic = value => typeof value==="string" && Object.hasOwn(COSMETICS,value) ? value : null;
@@ -66,6 +69,7 @@ function unlocked(data, id) {
 }
 
 function petUnlocked(data, id) {
+  if (id===ALL_STAR_ACHIEVEMENT.pet) return data.grandTourEarned;
   return id===null || data.legacyHuntPets.includes(id) || maps.some(map=>LETTER_HUNTS[map].pet===id && data.letterTimes[map]>0);
 }
 
@@ -98,6 +102,7 @@ function normalize(raw) {
     letterTimes,
     legacyHuntPets,
     gardenKitten,
+    grandTourEarned:raw?.grandTourEarned===true || threeStarCount(best)===ALL_STAR_ACHIEVEMENT.target,
     equipped:validCosmetic(raw?.equipped),
     equippedPet:validPet(raw?.equippedPet),
   };
@@ -128,6 +133,7 @@ export function createProgression(storage) {
     isPetUnlocked:id=>petUnlocked(data,id),
     best:map=>Object.hasOwn(data.best,map) ? data.best[map] : 0,
     get soloBest() { return bestSoloScore(data); },
+    get threeStarHabitats() { return threeStarCount(data.best); },
     defeats:weapon=>Object.hasOwn(data.defeats,weapon) ? data.defeats[weapon] : 0,
     get knockouts() { return data.knockouts; },
     stars:map=>starsForScore(map,data.best[map]),
@@ -163,13 +169,17 @@ export function createProgression(storage) {
       if (score<=before) return null;
       const achievement=score>=SOLO_SCORE_ACHIEVEMENT.target && bestSoloScore(data)<SOLO_SCORE_ACHIEVEMENT.target
         ? SOLO_SCORE_ACHIEVEMENT : null;
+      const stars=starsForScore(map,score), previousStars=starsForScore(map,before);
       data.best[map]=score;
+      const pet=!data.grandTourEarned && stars===3 && previousStars<3
+        && threeStarCount(data.best)===ALL_STAR_ACHIEVEMENT.target ? ALL_STAR_ACHIEVEMENT.pet : null;
+      if (pet) data.grandTourEarned=true;
       save();
-      const stars=starsForScore(map,score);
-      const rating=stars!==starsForScore(map,before)
+      const rating=stars!==previousStars
         ? { stars, reward:stars===3 && !data.legacyHabitatRewards.includes(map) ? ARENA_RATINGS[map].reward : null }
         : null;
-      return achievement ? {...rating,achievement} : rating;
+      if (!achievement && !pet) return rating;
+      return {...rating,...(achievement && {achievement}),...(pet && {pet})};
     },
     recordDefeats(weapon, amount=1) {
       if (!weapons.includes(weapon) || !count(amount)) return [];

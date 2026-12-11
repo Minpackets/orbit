@@ -5,6 +5,7 @@ import { validPet } from './progression.js';
 
 const templates=new Map();
 const furMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.71});
+const monocleGlass=new THREE.MeshBasicMaterial({color:0xc8eaff,transparent:true,opacity:.14,depthWrite:false});
 
 function paint(geometry,tint) {
   const p=geometry.attributes.position;
@@ -344,12 +345,114 @@ function owlRig(root,mesh) {
   };
 }
 
+function penguinGeometry() {
+  const {smoothstep}=THREE.MathUtils;
+  const navy=new THREE.Color(0x182639), blue=new THREE.Color(0x3d5878);
+  const pearl=new THREE.Color(0xfff1da), shade=new THREE.Color(0xc8d7e3);
+  const tint=new THREE.Color(), down=new THREE.Color();
+  const plumage=(x,y,z,white)=>{
+    const edge=smoothstep(y+z*.6,.14,.81)*.76;
+    return tint.copy(navy).lerp(blue,edge).lerp(down.copy(shade).lerp(pearl,smoothstep(y,.10,.60)),white);
+  };
+  const bib=(x,y,z)=>plumage(x,y,z,smoothstep(-z,.065,.236)*(1-.27*smoothstep(Math.abs(x),.18,.29)));
+  const mask=(x,y,z)=>{
+    const cheeks=Math.hypot((Math.abs(x)-.104)/.156,(y+.059)/.185);
+    return plumage(x,y+.42,z,smoothstep(-z,.05,.18)*(1-smoothstep(cheeks,.77,1.06)));
+  };
+  const amber=new THREE.Color(0xcc642d), sunshine=new THREE.Color(0xffbd61);
+  const beakPaint=(_x,y)=>tint.copy(amber).lerp(sunshine,smoothstep(y,-.14,-.015));
+  const lathe=profile=>new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),24);
+  const body=[oval(0,.337,.028,.311,.319,.275,bib,24),
+    oval(0,.137,.276,.121,.066,.169,solid(0x24364d),12)];
+  const head=[oval(0,.003,-.01,.285,.247,.251,mask,24),
+    paint(lathe([[0,.0],[.064,.0],[.088,.028],[.085,.049],[.064,.095],[.029,.137],[0,.149]])
+      .rotateX(-Math.PI/2).scale(1,.64,1).translate(0,-.074,-.229),beakPaint),
+  ];
+  for (const side of [-1,1]) {
+    const foot=new THREE.SphereGeometry(1,16,10).scale(.109,.051,.149).translate(side*.121,.051,-.164);
+    const p=foot.attributes.position;
+    for (let i=0;i<p.count;i++) {
+      const toe=.5+.5*Math.cos((p.getX(i)-side*.121)*Math.PI*32);
+      p.setZ(i,p.getZ(i)-toe*.022*smoothstep(-p.getZ(i),.19,.29));
+    }
+    foot.computeVertexNormals();
+    body.push(paint(foot,(_x,y)=>tint.copy(amber).lerp(sunshine,smoothstep(y,.023,.089))));
+    head.push(oval(side*.115,.019,-.236,.057,.069,.032,solid(0x524651),12),
+      oval(side*.115,.025,-.259,.040,.057,.024,solid(0x151829),14),
+      oval(side*.102,.050,-.279,.013,.015,.008,solid(0xfff3de),10));
+  }
+  head.push(paint(curve([[-.050,-.093,-.320],[0,-.102,-.368],[.050,-.093,-.320]],.005),solid(0xa3472c)));
+
+  // The curled brim, crown and band share the head mesh.
+  const silk=new THREE.Color(0x25243d), highlight=new THREE.Color(0x535272);
+  const satin=(_x,y,z)=>tint.copy(silk).lerp(highlight,smoothstep(-z+.28*y,-.18,.31)*.73);
+  const gold=solid(0xdca759), brightGold=solid(0xffd995);
+  const hat=[paint(lathe([[0,.193],[.185,.193],[.253,.169],[.331,.171],[.359,.186],[.37,.206],
+    [.361,.226],[.332,.234],[.277,.224],[.208,.225],[.205,.295],[.217,.386],[.233,.449],
+    [.226,.466],[.195,.472],[.10,.473],[0,.470]]),satin),
+    paint(lathe([[.209,.229],[.217,.233],[.213,.274],[.209,.285]]),solid(0x91455e)),
+    paint(new THREE.TorusGeometry(.213,.006,5,24).rotateX(Math.PI/2).translate(0,.241,0),gold),
+    oval(.112,.257,-.184,.033,.029,.012,brightGold,12),
+  ];
+  head.push(...hat.map(part=>part.rotateZ(-.12).translate(-.026,.036,.024)));
+
+  const normal=new THREE.Vector3(.31,.048,-.95).normalize();
+  const angle=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),normal);
+  const eye=new THREE.Vector3(.119,.025,-.285);
+  const mount=part=>part.applyQuaternion(angle).translate(eye.x,eye.y,eye.z);
+  head.push(paint(mount(new THREE.TorusGeometry(.092,.011,7,26)),gold),
+    paint(mount(curve([[-.061,.060,.010],[-.026,.087,.011],[.011,.089,.010]],.005)),brightGold),
+    paint(mount(curve([[-.043,.046,.008],[-.027,.061,.009],[-.007,.074,.008]],.004)),solid(0xe9f3ed)),
+    paint(curve([[.183,-.048,-.268],[.216,-.13,-.237],[.269,-.119,-.113],[.262,-.060,-.061]],.007),gold),
+    oval(.183,-.050,-.267,.016,.018,.013,brightGold,10));
+
+  const flipper=new THREE.SphereGeometry(1,14,12);
+  const p=flipper.attributes.position;
+  for (let i=0;i<p.count;i++) {
+    const t=(1-p.getY(i))/2;
+    p.setXYZ(i,.03+.122*t+p.getX(i)*(.094-.051*t),
+      -.364*t,.218*t+p.getZ(i)*(.149-.052*t));
+  }
+  flipper.computeVertexNormals();
+  paint(flipper,(x,y,z)=>plumage(x,y+.61,z,smoothstep(-z,.062,.12)*.22));
+  return {body:merge(body),head:merge(head),flipper,
+    lens:mount(new THREE.CircleGeometry(.084,22).translate(0,0,.007))};
+}
+
+function penguinRig(root,mesh,body) {
+  root.scale.setScalar(.49);
+  const head=mesh('head');
+  head.position.set(0,.644,-.082);
+  const lens=mesh('lens',monocleGlass);
+  lens.receiveShadow=false;
+  head.add(lens);
+  const flippers=[-1,1].map(side=>{
+    const flipper=mesh('flipper');
+    flipper.position.set(side*.213,.491,.027);
+    flipper.scale.x=side;
+    return {flipper,side};
+  });
+  return (time,cheer,motion)=>{
+    const rock=motion ? Math.sin(time*4.6) : 0;
+    for (const {flipper,side} of flippers) {
+      const wave=motion ? .14*Math.sin(time*5.2+side*.74)+cheer*.76 : 0;
+      flipper.rotation.set(.10-wave*.26,side*.11,side*(.14+wave));
+    }
+    head.rotation.set(motion ? .048*Math.sin(time*3.2)-cheer*.15 : 0,
+      motion ? -.12+.23*Math.sin(time*1.62) : -.20,.059*rock);
+    body.scale.y=1+(motion ? .018*Math.sin(time*4.6+.8) : 0);
+    root.rotation.set(-.11*cheer,0,.072*rock);
+    root.position.y=.009+(motion ? .014*Math.abs(rock)+cheer*.16 : 0);
+  };
+}
+
 const models={
   'seal-pup': {geometry:()=>({body:pupGeometry(),flipper:flipperGeometry()}), rig:sealRig},
   kitten: {geometry:kittenGeometry,rig:kittenRig},
   octopus: {geometry:octopusGeometry,rig:octopusRig},
   'bat-pup': {geometry:batGeometry,rig:batRig},
   owl: {geometry:owlGeometry,rig:owlRig},
+  penguin: {geometry:penguinGeometry,rig:penguinRig},
 };
 
 function makePet(id) {
@@ -359,8 +462,8 @@ function makePet(id) {
   const root=new THREE.Group();
   root.name='Riding pet';
   root.userData.pet=id;
-  const mesh=part=>{
-    const piece=new THREE.Mesh(geometry[part],furMaterial);
+  const mesh=(part,material=furMaterial)=>{
+    const piece=new THREE.Mesh(geometry[part],material);
     piece.name=part;
     piece.receiveShadow=true;
     root.add(piece);
