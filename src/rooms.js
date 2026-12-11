@@ -171,6 +171,7 @@ export function setupRooms(game) {
       if (m.type === "bomb-blast") game.bombBlast(m.bomb,m.victims,slot);
       if (m.type === "bomb-blocked") game.bombBlocked();
       if (m.type === "portal-blocked") game.portalBlocked(m.message);
+      if (m.type === "portal-impact") game.portalImpact(m);
       if (m.type === "portal-transit") game.portalTransit(m);
       if (m.type === "frost-impact") game.frostImpact(m,m.slots.includes(slot));
       if (m.type === "pickup") game.pickup(m, slot);

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import * as THREE from "three";
+import { createPortalCamera, PORTAL_VIEW_EXTENT } from "../src/portal-camera.js";
 import { CLASSES } from "../src/race-rules.js";
 import { createRace } from "../src/race-engine.js";
-import { addPortalSeam, createPortalPair, placePortal, portalCrossing, portalView,
+import { addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView, tracePortalShot,
   PORTAL, PORTAL_ROOM_PROTOCOL } from "../src/portal-rules.js";
 import { blastHitsSnake, portalTrailForReconnect, seedTrail, snakeContacts, tailHasPassed } from "../src/snake-contact.js";
 
@@ -10,30 +12,78 @@ const point=(x,y,z)=>({x,y,z});
 const north=point(0,0,-1), east=point(1,0,0);
 const riftwalker=CLASSES.findIndex(({ability})=>ability.id==="portal");
 
-test("portals alternate, stop at solids, and need separately placed ends",()=>{
+test("portal shots travel beyond the old cap and attach to their first surface on impact",()=>{
   const pair=createPortalPair(2);
-  const wall={center:point(0,-5,-7),halfX:4,halfZ:.5,verticalRadius:5};
-  assert.equal(placePortal(pair,"city",[wall],point(0,-5,0),north,0),"placed");
+  const wall={center:point(0,-5,-23),halfX:6,halfZ:.5,verticalRadius:5};
+  const farWall={center:point(25,-5,3),halfX:.5,halfZ:6,verticalRadius:5};
+  const blockers=[wall,farWall], start=point(0,-5,0);
+  assert.equal(firePortal(pair,"city",blockers,start,north,0),true);
+  assert.ok(portalView(pair,.15).shot.progress>0);
+  assert.equal(advancePortalShot(pair,.30),null);
+  assert.deepEqual(pair.gates,[null,null]);
+  assert.equal(firePortal(pair,"city",blockers,start,north,.31),false);
+  assert.equal(advancePortalShot(pair,.42).placed,true);
   const first=pair.gates[0];
   assert.equal(first.owner,2);
-  assert.ok(first.z>-7+PORTAL.radius+.5);
-  assert.equal(placePortal(pair,"city",[wall],point(0,-5,0),north,.5),"cooldown");
-  assert.equal(placePortal(pair,"city",[wall],point(0,-5,0),north,1),"blocked");
-  assert.equal(placePortal(pair,"city",[wall],point(4,-5,3),east,1.1),"placed");
+  assert.ok(Math.abs(first.z-(-22.5+.66))<.007);
+  assert.deepEqual(first.normal,point(0,0,1));
+  assert.equal(firePortal(pair,"city",blockers,start,north,1),true);
+  assert.equal(advancePortalShot(pair,1.42).placed,false);
+  assert.equal(pair.gates[1],null);
+  assert.equal(firePortal(pair,"city",blockers,point(3,-5,3),east,2),true);
+  assert.equal(advancePortalShot(pair,2.42).linked,true);
   assert.deepEqual(pair.gates.map(p=>p.side),[0,1]);
   assert.equal(pair.next,0);
   const old=pair.gates[1];
-  assert.equal(placePortal(pair,"city",[],point(-10,0,0),north,2),"placed");
+  assert.equal(firePortal(pair,"city",[],point(-10,0,0),point(0,-1,0),3),true);
+  assert.equal(advancePortalShot(pair,3.3).placed,true);
   assert.equal(pair.gates[1],old);
-  assert.equal(portalView(pair,PORTAL.lifetime+2),null);
-  assert.equal(placePortal(pair,"city",[],point(0,0,0),north,PORTAL.lifetime+2),"placed");
-  assert.equal(pair.gates[1],null);
+  assert.equal(portalView(pair,PORTAL.lifetime+3.3),null);
+  assert.equal(firePortal(pair,"city",[],point(0,0,0),north,PORTAL.lifetime+3.3),true);
+  assert.equal(advancePortalShot(pair,PORTAL.lifetime+4.1).placed,false);
+  assert.deepEqual(pair.gates,[null,null]); // an open street end is not a wall
+});
+
+test("a shot stops at small or moving scenery without opening a floating gate",()=>{
+  const pair=createPortalPair();
+  const bin={center:point(0,-11.9,-8),radius:.55,verticalRadius:1.1};
+  const start=point(0,-11.9,0);
+  assert.ok(Math.abs(tracePortalShot("city",[bin],start,north).hit.z+7.45)<.006);
+  assert.equal(firePortal(pair,"city",[bin],start,north,0),true);
+  const hit=advancePortalShot(pair,.2);
+  assert.equal(hit.placed,false);
+  assert.ok(Math.abs(hit.point.z+7.45)<.006);
+  const wall={center:point(0,-6,-28),halfX:6,halfZ:.5,verticalRadius:6};
+  firePortal(pair,"city",[wall],start,north,1);
+  const traffic=advancePortalShot(pair,1.3,p=>p.z < -7 && p.z > -9);
+  assert.ok(traffic.point.z < -7 && traffic.point.z > -7.25);
+  assert.equal(traffic.placed,false);
+  assert.equal(pair.shot,null);
+});
+
+test("the view projects real exit geometry in parallax and clips the wall behind it",()=>{
+  const {camera,frame}=createPortalCamera();
+  const entry={...point(0,0,-4),normal:point(0,0,1)};
+  const exit={...point(14,0,3),normal:point(-1,0,0)};
+  assert.equal(frame(new THREE.Vector3(1,2,4),entry,exit),true);
+  const sample=new THREE.Vector3(exit.x,exit.y+PORTAL_VIEW_EXTENT,exit.z-PORTAL_VIEW_EXTENT).project(camera);
+  // This world-space corner is the same corner of the entrance after turning through the pair.
+  assert.ok(Math.abs(sample.x-1)<1e-8);
+  assert.ok(Math.abs(sample.y-1)<1e-8);
+  assert.ok(sample.z < -1); // the near plane lies just beyond the exit
+  const behind=new THREE.Vector3(exit.x+.25,0,3).project(camera);
+  const ahead=new THREE.Vector3(exit.x-1,0,3).project(camera);
+  assert.ok(behind.z < -1 && ahead.z > -1);
+  const close=ahead.x;
+  assert.equal(frame(new THREE.Vector3(-2,2,4),entry,exit),true);
+  assert.notEqual(new THREE.Vector3(exit.x-1,0,3).project(camera).x,close);
+  assert.equal(frame(new THREE.Vector3(1,0,-5),entry,exit),false);
 });
 
 test("a front crossing preserves momentum, skips the gap, and checks the whole exit",()=>{
   const pair=createPortalPair();
-  placePortal(pair,"city",[],point(0,0,8),north,0);
-  placePortal(pair,"city",[],point(0,0,-4),east,1);
+  pair.gates=[{...point(0,0,-5),normal:point(0,0,1)},{...point(16,0,-4),normal:point(-1,0,0)}];
+  pair.endAt=PORTAL.lifetime;
   const [a,b]=pair.gates;
   const from=point(a.x+.27,a.y+.23,a.z+.27);
   const to=point(a.x+.27,a.y+.23,a.z-.44);
@@ -87,23 +137,29 @@ test("multiplayer sends linked portals, lets another class traverse, and restore
     seedTrail(p);
   };
   const latest=(slot,type)=>messages[slot].findLast(message=>message.type===type);
-  pose(host,0,4,8,0);
+  pose(host,0,-4,0,-Math.PI/2);
   pose(guest,-23,14,18,0);
   room.input(1,{type:"act"});
   assert.equal(guest.portals,null);
   room.input(0,{type:"act"});
-  assert.equal(latest(0,"frame").portals[0].gates[1],null);
+  assert.ok(latest(0,"frame").portals[0].shot);
+  assert.deepEqual(latest(0,"frame").portals[0].gates,[null,null]);
   while (room.state.elapsed<25) {
     now+=1000/30;
     room.tick();
   }
-  pose(host,-.3,4,8,Math.PI/2);
+  assert.equal(latest(1,"portal-impact").placed,true);
+  pose(host,0,-4,0,Math.PI/2);
   room.input(0,{type:"act"});
+  while (room.state.elapsed<37) {
+    now+=1000/30;
+    room.tick();
+  }
   const [pair]=latest(1,"frame").portals;
   assert.ok(pair.gates.every(Boolean));
   assert.deepEqual(pair,latest(0,"frame").portals[0]);
   const [entrance,exit]=pair.gates;
-  pose(guest,entrance.x,entrance.y,entrance.z+.1,0);
+  pose(guest,entrance.x+.1,entrance.y,entrance.z,-Math.PI/2);
   now+=1000/30;room.tick();
   const transit=latest(1,"portal-transit");
   assert.equal(transit.slot,1);

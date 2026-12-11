@@ -248,6 +248,9 @@ export function createSound() {
       play(0,10,.13,.19,"triangle",7);
       play(.05,22,.25,.14,"sine",4);
       if (kind==="portal-link") play(.12,29,.28,.13,"sine",-4);
+    } else if (kind === "portal-impact") {
+      brush(effects,t,.12,.12,1700);
+      play(0,17,.19,.16,"sine",-9);
     } else if (kind === "portal-pass") {
       brush(effects,t,.16,.13,1450);
       play(0,6,.21,.23,"sine",-11);

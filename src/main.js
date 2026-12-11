@@ -15,7 +15,7 @@ import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
 import { createBeam, createBeamLighting } from './beam.js';
 import { createBombEffects } from './bomb-effects.js';
 import { createPortalEffects } from './portal-effects.js';
-import { PORTAL_TRAIL_SAMPLES, addPortalSeam, createPortalPair, placePortal, portalCrossing, portalView } from './portal-rules.js';
+import { PORTAL_TRAIL_SAMPLES, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView } from './portal-rules.js';
 import { bombDamage, queueBombAtHead } from './bomb-rules.js';
 import { blastHitsSnake, tailHasPassed } from './snake-contact.js';
 import { createEnemyDefeats } from './enemy-defeat.js';
@@ -1076,7 +1076,7 @@ function makeBeam() {
 }
 const soloBeam = makeBeam();
 const bombEffects = createBombEffects(world,(digit,armed)=>sound.cue(armed?'bomb-arm':'bomb-tick',digit),reducedMotion.matches);
-const portalEffects=createPortalEffects(world,reducedMotion);
+const portalEffects=createPortalEffects(world,reducedMotion,MOBILE);
 let soloPortals=createPortalPair(), racePortals=[], racePortalCooldown=0;
 const visiblePortalSeams=[];
 let soloBomb = null, queuedSoloBomb = null, soloBombCooldown = 0;
@@ -1100,12 +1100,17 @@ function useAbility(ability) {
     if (!racePortalCooldown) race.activate();
     return;
   }
-  const result=placePortal(soloPortals,currentMap,obstacleMeshes,state.position,state.direction,runTime);
-  if (result==='blocked') portalBlocked();
-  if (result==='placed') sound.cue(soloPortals.gates.every(Boolean) ? 'portal-link' : 'portal-cast');
+  if (firePortal(soloPortals,currentMap,obstacleMeshes,state.position,state.direction,runTime)) sound.cue('portal-cast');
 }
 
-function portalBlocked(message='Aim into open space to place a portal') {showToast(message);}
+function portalBlocked(message='Aim at a clear wall, roof, or floor') {showToast(message);}
+
+function portalImpact({point,placed,linked},local) {
+  sparks.burst(point,'portal',placed ? 1.18 : .66);
+  if (local || state.position.distanceToSquared(point)<24**2)
+    sound.cue(linked ? 'portal-link' : 'portal-impact');
+  if (local && !placed) portalBlocked();
+}
 
 const portalPoint=({x,y,z})=>new THREE.Vector3(x,y,z);
 function rememberTransit(snake,transit) {
@@ -1284,13 +1289,15 @@ function updateSnake(dt, elapsed) {
   updateSteering(dt, beamOn ? (ab.turn ?? .25) : 1);
   const ice = !!frostEffects && !race?.joined;
   if (ice) frostPlayer.previous.copy(state.position);
-  const linked=soloPortals.endAt>runTime && soloPortals.gates.every(Boolean);
+  const time=runTime+dt;
+  const impact=advancePortalShot(soloPortals,time,cityScenery ? portalTraffic : undefined);
+  if (impact) portalImpact(impact,true);
+  const linked=soloPortals.endAt>time && soloPortals.gates.every(Boolean);
   if (linked) prePortalStep.copy(state.position);
   const velocity = 7.4 * speed * (cls ? cls.speed : 1) * (boostOn ? (ab.mult ?? 1.5) : 1)
     * (ice && frostPlayer.frostUntil>soloFrostTime ? FROST_SLOW.speed : 1);
   state.position.addScaledVector(state.direction, velocity * dt);
   if (linked) {
-    const time=runTime+dt;
     const transit=portalCrossing([soloPortals],prePortalStep,state.position,state.direction,time,currentMap,obstacleMeshes,
       cityScenery ? point=>cityTrafficHit(point,time) : undefined);
     if (transit) {
@@ -1436,6 +1443,7 @@ function cityTime() {
   return raceCityClock.time+(race.playing ? Math.min(.07,(performance.now()-raceCityClock.arrived)/1000) : 0);
 }
 const trafficClipsCamera=(point,clearance)=>cityTrafficHit(point,cityCameraTime,clearance);
+const portalTraffic=(point,time)=>cityTrafficHit(point,time,.12);
 function chase(dt) {
   cameraOffset.copy(state.direction).multiplyScalar(-7.5);
   cameraOffset.y += 2.9;
@@ -1556,6 +1564,7 @@ function animate(time) {
       for (const {snake} of peers.values()) visiblePortalSeams.push(...(snake.portalSeams ?? []));
     } else visiblePortalSeams.push(...(state.portalSeams ?? []));
     portalEffects.draw(fxTime,visiblePortalSeams);
+    portalEffects.updateViews(renderer,scene,camera,time/1000);
 
     if (waterPass) waterPass.update(time / 1000);
     if (composer) composer.render();
@@ -1883,9 +1892,10 @@ function updateAbilityHud(){
     const pair=race?.joined ? racePortals.find(portals=>portals.owner===mySlot) : portalView(soloPortals,runTime);
     const cooldown=race?.joined ? racePortalCooldown : runTime<soloPortals.readyAt;
     const linked=pair?.gates.every(Boolean);
-    abilityPill.dataset.state=cooldown?'cool':linked?'on':'ready';
-    abilityPill.querySelector('.ab-name').textContent=linked?'PORTALS LINKED':pair?'LINK SECOND':'FIRE PORTAL';
-    abilityPill.querySelector('.ab-time').textContent=pair ? pair.remaining+'s' : '';
+    abilityPill.dataset.state=cooldown||pair?.shot?'cool':linked?'on':'ready';
+    abilityPill.querySelector('.ab-name').textContent=pair?.shot?'SHOT IN FLIGHT':linked?'PORTALS LINKED'
+      : pair?.gates.some(Boolean)?'LINK SECOND':'FIRE PORTAL';
+    abilityPill.querySelector('.ab-time').textContent=pair?.remaining ? pair.remaining+'s' : '';
     return;
   }
   if (!ab.hold) {
@@ -2095,11 +2105,11 @@ race=setupRooms({
   portals(views){
     const previous=racePortals.find(pair=>pair.owner===mySlot);
     const current=views.find(pair=>pair.owner===mySlot);
-    if (current && current.gates.some((gate,i)=>gate && previous?.gates[i]?.id!==gate.id))
-      sound.cue(current.gates.every(Boolean) ? 'portal-link' : 'portal-cast');
+    if (current?.shot && current.shot.id!==previous?.shot?.id) sound.cue('portal-cast');
     racePortals=views;
   },
   portalBlocked,
+  portalImpact(impact){portalImpact(impact,impact.slot===mySlot);},
   portalTransit({slot,life,transit}){
     const peer=peers.get(slot);
     if (!peer || peer.life!==life) return;

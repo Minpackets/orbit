@@ -33,8 +33,8 @@ export function soloOpening(key, blockers) {
   }
   return { position, direction };
 }
-function clearTerrain(blockers,point,margin) {
-  return !blockers.some(({center,radius,verticalRadius,halfX,halfZ,taper})=>{
+export function blockerAt(blockers,point,margin) {
+  return blockers.find(({center,radius,verticalRadius,halfX,halfZ,taper})=>{
     const height=point.y-center.y;
     if (Math.abs(height)>=verticalRadius+margin) return false;
     const x=point.x-center.x, z=point.z-center.z;
@@ -46,7 +46,7 @@ function clearTerrain(blockers,point,margin) {
 
 export function terrainHit(map,blockers,point,margin) {
   if (map==='garden' && touchesGardenTree(point,margin)) return 'tree';
-  return clearTerrain(blockers,point,margin) ? null : 'terrain';
+  return blockerAt(blockers,point,margin) ? 'terrain' : null;
 }
 
 export function createArenaLayout(key,seed) {
@@ -161,7 +161,7 @@ export function createArenaLayout(key,seed) {
         do {
           const a = random() * Math.PI * 2, r = rand(11, 33);
           p = new THREE.Vector3(Math.cos(a) * r, -WORLD_HALF_HEIGHT, Math.sin(a) * r);
-        } while (++guard < 24 && !clearTerrain(blockers,p,2));
+        } while (++guard < 24 && blockerAt(blockers,p,2));
         vents.push({ x: p.x, z: p.z, r: rand(.5, 1.1) });
       }
     }

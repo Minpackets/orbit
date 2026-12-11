@@ -21,11 +21,12 @@ import { bombDamage, queueBombAtHead } from "./bomb-rules.js";
 import { validCosmetic, validPet } from "./progression.js";
 import { createFrostVolley, FROST_ROOM_PROTOCOL, FROST_SLOW, frostFruit } from "./frost-arena.js";
 import { CITY_ROOM_PROTOCOL, cityFruit, cityTrafficHit } from "./city-rules.js";
-import { PORTAL_ROOM_PROTOCOL, addPortalSeam, createPortalPair, placePortal, portalCrossing, portalView } from "./portal-rules.js";
+import { PORTAL_ROOM_PROTOCOL, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView } from "./portal-rules.js";
 
 const dt = 1 / 30;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+const portalTraffic=(point,time)=>cityTrafficHit(point,time,.12);
 function clearPull(map, blockers, item, player, length) {
   if (length <= .65) return true;
   const samples = Math.ceil(length / .65);
@@ -396,6 +397,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     const players = [...room.players.values()];
     room.elapsed++;
     const time=room.elapsed*dt;
+    for (const p of players) {
+      const impact=advancePortalShot(p.portals,time,city ? portalTraffic : undefined);
+      if (impact) publish(room,"portal-impact",{slot:p.slot,...impact});
+    }
     const portals=players.filter(p=>p.portals?.endAt>time && p.portals.gates.every(Boolean)).map(p=>p.portals);
     for (const p of players) {
       const c = classAt(p.cls);
@@ -674,9 +679,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           }
           p.portals ??= createPortalPair(p.slot);
           const facing={x:Math.sin(p.yaw)*Math.cos(p.pitch),y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
-          const result=placePortal(p.portals,room.map,blockers,p,facing,room.elapsed*dt);
-          if (result==="blocked") publish(room,"portal-blocked",{},socket);
-          if (result==="placed") snapshot(room);
+          if (firePortal(p.portals,room.map,blockers,p,facing,room.elapsed*dt)) snapshot(room);
         } else if (ability === "bomb" && !p.queuedBomb && room.elapsed >= p.readyAt) {
           p.queuedBomb = queueBombAtHead(room.map,blockers,{x:p.x,y:p.y,z:p.z},p.trail);
           if (!p.queuedBomb) {

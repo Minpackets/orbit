@@ -1,10 +1,13 @@
-import { outsideArena } from './arena-shape.js';
-import { terrainHit } from './arena-layout.js';
+import { floorY, outsideArena, RADIUS, roofY, wallClearance } from './arena-shape.js';
+import { blockerAt, terrainHit } from './arena-layout.js';
+import { touchesGardenTree } from './garden-tree.js';
 
-export const PORTAL_ROOM_PROTOCOL=6;
-export const PORTAL={radius:1.56,reach:14,lifetime:20,recharge:.75,exitOffset:.22};
+export const PORTAL_ROOM_PROTOCOL=7;
+export const PORTAL={radius:1.56,speed:58,lifetime:20,recharge:.75,exitOffset:.22};
 export const PORTAL_TRAIL_SAMPLES=24;
 const entryRadius=PORTAL.radius-.32;
+const surfaceOffset=.66;
+const axes=[{x:1,y:0,z:0},{x:0,y:1,z:0},{x:0,y:0,z:1}];
 const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
 const offset=(a,b,t=1)=>({x:a.x+b.x*t,y:a.y+b.y*t,z:a.z+b.z*t});
 const delta=(a,b)=>({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z});
@@ -23,40 +26,137 @@ function rotateThrough(vector,entry,exit) {
 }
 
 export function createPortalPair(owner=0) {
-  return {owner,gates:[null,null],next:0,serial:0,readyAt:0,endAt:0};
+  return {owner,gates:[null,null],next:0,serial:0,readyAt:0,endAt:0,shot:null};
 }
 
 function clearSpace(map,blockers,point,margin) {
   return !outsideArena(map,point,margin) && !terrainHit(map,blockers,point,margin);
 }
 
-export function placePortal(pair,map,blockers,head,direction,time) {
-  if (time<pair.readyAt) return 'cooldown';
+function shellFaces(map) {
+  const floor=p=>p.y-floorY(p.x,p.z,map);
+  // The city's sky and open street ends are outside the playable space but
+  // have no surface to hold a gate.
+  return [floor,p=>roofY(map,p.x,p.z)-p.y,p=>wallClearance(map,p.x,p.y,p.z)];
+}
+
+function gradient(at,field,fallback) {
+  const [x,y,z]=axes.map(axis=>field(offset(at,axis,.09))-field(offset(at,axis,-.09)));
+  return Math.hypot(x,y,z)>1e-6 ? unit({x,y,z}) : fallback;
+}
+
+function terrainNormal(blocker,hit) {
+  const {center,halfX,halfZ,radius,verticalRadius,taper}=blocker;
+  const {x,y,z}=delta(hit,center);
+  const vertical=verticalRadius-Math.abs(y);
+  const cap={x:0,y:Math.sign(y),z:0};
+  if (halfX!==undefined) {
+    const across=halfX-Math.abs(x), along=halfZ-Math.abs(z);
+    if (vertical<=Math.min(across,along)) return cap;
+    return across<=along ? {x:Math.sign(x),y:0,z:0} : {x:0,y:0,z:Math.sign(z)};
+  }
+  const height=(y/verticalRadius+.52)/1.52;
+  const r=taper ? radius*(1-.88*Math.max(0,Math.min(1,height))) : radius;
+  const radial=Math.hypot(x,z);
+  if (vertical<=r-radial || radial<.001) return cap;
+  return unit({x:x/radial,y:taper && height>0 && height<1 ? .88*radius/(1.52*verticalRadius) : 0,z:z/radial});
+}
+
+export function tracePortalShot(map,blockers,from,direction) {
+  const faces=shellFaces(map);
+  const collision=point=>outsideArena(map,point,0) || terrainHit(map,blockers,point,0);
+  for (let distance=.16;distance<=RADIUS*3;distance+=.16) {
+    if (!collision(offset(from,direction,distance))) continue;
+    let a=distance-.16,b=distance;
+    for (let i=0;i<9;i++) {
+      const t=(a+b)/2;
+      if (collision(offset(from,direction,t))) b=t;
+      else a=t;
+    }
+    const hit=offset(from,direction,a), inside=offset(from,direction,b+.002);
+    const blocker=blockerAt(blockers,inside,0);
+    let normal=null;
+    if (blocker) normal=terrainNormal(blocker,inside);
+    else if (map==='garden' && touchesGardenTree(inside,0)) {
+      normal=gradient(inside,p=>touchesGardenTree(p,0)?0:1,negate(direction));
+    } else {
+      const surface=faces.reduce((nearest,face)=>face(inside)<nearest(inside) ? face : nearest);
+      if (map!=='city' || surface===faces[0]) normal=gradient(hit,surface,negate(direction));
+    }
+    return {hit,normal,distance:a};
+  }
+  return null;
+}
+
+function mountPortal(map,blockers,impact,other,direction) {
+  const {hit,normal}=impact;
+  if (!normal || dot(direction,normal)>-.12) return null;
+  const gate=offset(hit,normal,surfaceOffset);
+  if (other && Math.hypot(gate.x-other.x,gate.y-other.y,gate.z-other.z)<PORTAL.radius*2+.85) return null;
+  const {right,up}=portalBasis(normal);
+  let backed=0;
+  for (let i=0;i<8;i++) {
+    const azimuth=i*Math.PI/4;
+    const edge=offset(offset(gate,right,PORTAL.radius*.94*Math.cos(azimuth)),up,PORTAL.radius*.94*Math.sin(azimuth));
+    if (!clearSpace(map,blockers,edge,.45)) return null;
+    const support=offset(edge,normal,-1.18);
+    if (!clearSpace(map,blockers,support,0)) backed++;
+  }
+  if (backed<5 || !clearSpace(map,blockers,gate,.50)) return null;
+  return {...gate,normal};
+}
+
+export function firePortal(pair,map,blockers,head,direction,time) {
+  if (pair.shot || time<pair.readyAt) return false;
   if (time>=pair.endAt) {
     pair.gates=[null,null];
     pair.next=0;
   }
-  const other=pair.gates[1-pair.next];
-  let destination=null;
-  for (let distance=.55;distance<=PORTAL.reach;distance+=.30) {
-    const point=offset(head,direction,distance);
-    // A shot stops at solid terrain. The opening also needs room all around it.
-    if (!clearSpace(map,blockers,point,.42)) break;
-    if (distance<2.8 || !clearSpace(map,blockers,point,PORTAL.radius+.26)) continue;
-    if (other && Math.hypot(point.x-other.x,point.y-other.y,point.z-other.z)<PORTAL.radius*2+.85) continue;
-    destination=point;
-  }
-  if (!destination) return 'blocked';
-  pair.gates[pair.next]={...destination,normal:negate(direction),owner:pair.owner,side:pair.next,id:++pair.serial};
-  pair.next=1-pair.next;
+  const from={x:head.x,y:head.y,z:head.z};
+  const impact=tracePortalShot(map,blockers,from,direction);
+  if (!impact) return false;
+  const side=pair.next,id=++pair.serial;
+  const mount=mountPortal(map,blockers,impact,pair.gates[1-side],direction);
+  pair.shot={from,to:impact.hit,mount:mount ? {...mount,owner:pair.owner,side,id} : null,
+    start:time,checked:time,arrives:time+impact.distance/PORTAL.speed,side,id};
   pair.readyAt=time+PORTAL.recharge;
-  pair.endAt=time+PORTAL.lifetime;
-  return 'placed';
+  return true;
+}
+
+export function advancePortalShot(pair,time,occupied) {
+  const shot=pair?.shot;
+  if (!shot) return null;
+  if (occupied) {
+    const end=Math.min(time,shot.arrives);
+    const steps=Math.ceil((end-shot.checked)*PORTAL.speed/.22);
+    for (let i=1;i<=steps;i++) {
+      const at=shot.checked+(end-shot.checked)*i/steps;
+      const point=offset(shot.from,delta(shot.to,shot.from),(at-shot.start)/Math.max(.001,shot.arrives-shot.start));
+      if (occupied(point,at)) {
+        pair.shot=null;
+        return {point,placed:false,linked:false};
+      }
+    }
+    shot.checked=end;
+  }
+  if (time<shot.arrives) return null;
+  pair.shot=null;
+  if (shot.mount) {
+    if (time>=pair.endAt) pair.gates=[null,null];
+    pair.gates[shot.side]=shot.mount;
+    pair.next=1-shot.side;
+    pair.endAt=time+PORTAL.lifetime;
+  }
+  return {point:shot.to,placed:!!shot.mount,linked:!!shot.mount && pair.gates.every(Boolean)};
 }
 
 export function portalView(pair,time) {
-  if (!pair || time>=pair.endAt) return null;
-  return {owner:pair.owner,gates:pair.gates,remaining:Math.ceil(pair.endAt-time),next:pair.next};
+  if (!pair || (!pair.shot && time>=pair.endAt)) return null;
+  const remaining=Math.max(0,Math.ceil(pair.endAt-time));
+  const shot=pair.shot;
+  return {owner:pair.owner,gates:remaining ? pair.gates : [null,null],remaining,next:pair.next,
+    ...(shot ? {shot:{from:shot.from,to:shot.to,id:shot.id,side:shot.side,
+      progress:Math.min(1,(time-shot.start)/Math.max(.001,shot.arrives-shot.start))}} : {})};
 }
 
 export function portalCrossing(pairs,from,to,direction,time,map,blockers,occupied) {
