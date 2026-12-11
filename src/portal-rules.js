@@ -5,7 +5,7 @@ import { touchesGardenTree } from './garden-tree.js';
 import { CLASSIC_COLOR } from './race-rules.js';
 
 export const PORTAL_ROOM_PROTOCOL=7;
-export const PORTAL={radius:1.56,speed:58,lifetime:20,recharge:.75,exitOffset:.22};
+export const PORTAL={radius:1.82,speed:58,lifetime:20,recharge:.75,exitOffset:.22};
 export const PORTAL_TRAIL_SAMPLES=24;
 const entryRadius=PORTAL.radius-.32;
 const surfaceOffset=.66;

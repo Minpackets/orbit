@@ -143,6 +143,9 @@ test("a front crossing preserves momentum, skips the gap, and checks the whole e
   assert.ok(Math.abs(warp.destination.y-(b.y+.23))<1e-10);
   assert.ok(Math.abs(warp.destination.z-(b.z-.27))<1e-10);
   assert.deepEqual(warp.direction,point(-1,0,0));
+  const edge=portalCrossing([pair],point(a.x+1.42,a.y,a.z+.4),point(a.x+1.42,a.y,a.z-.4),north,2,"city",[]);
+  assert.ok(edge);
+  assert.ok(Math.abs(edge.destination.z-(b.z-1.42))<1e-10);
   assert.equal(portalCrossing([pair],from,to,north,2,"city",[],()=>true),null);
   assert.equal(portalCrossing([pair],to,from,point(0,0,1),2,"city",[]),null);
   assert.equal(portalCrossing([pair],point(a.x+2,a.y,a.z+.4),point(a.x+2,a.y,a.z-.4),north,2,"city",[]),null);
@@ -211,12 +214,13 @@ test("multiplayer sends linked portals, lets another class traverse, and restore
   assert.deepEqual(pair.gates.map(gate=>gate.color),[skinHex(4),portalColor(skinHex(4),1)]);
   assert.deepEqual(pair,latest(0,"frame").portals[0]);
   const [entrance,exit]=pair.gates;
-  pose(guest,entrance.x+.1,entrance.y,entrance.z,-Math.PI/2);
+  pose(guest,entrance.x+.1,entrance.y,entrance.z+1.42,-Math.PI/2);
   now+=1000/30;room.tick();
   const transit=latest(1,"portal-transit");
   assert.equal(transit.slot,1);
   assert.deepEqual(transit,latest(0,"portal-transit"));
   assert.ok(guest.x<exit.x && guest.x>exit.x-1 && Math.abs(guest.yaw+Math.PI/2)<1e-8);
+  assert.ok(Math.abs(guest.z-(exit.z+1.42))<1e-8);
   assert.equal(guest.life,transit.life);
   assert.ok(guest.trail.some(sample=>sample.portalBreak));
   assert.ok(room.add(2,undefined,PORTAL_ROOM_PROTOCOL,guestId,{cls:0}));
