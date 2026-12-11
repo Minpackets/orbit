@@ -964,7 +964,7 @@ function updateLetterHunt() {
       clearLetterHunt();
       return;
     } else {
-      if (letterHunt.index===1) showToast('Spell SNAKE · '+LETTER_HUNTS[currentMap].time+'s');
+      if (letterHunt.index===1) showToast((currentMap==='city' ? 'Time your crossings' : 'Spell SNAKE')+' · '+LETTER_HUNTS[currentMap].time+'s');
       sound.cue('letter',letterHunt.index-1);
     }
   }

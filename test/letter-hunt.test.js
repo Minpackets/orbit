@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createArenaLayout, soloOpening, terrainHit } from '../src/arena-layout.js';
 import { outsideArena } from '../src/arena-shape.js';
+import { CITY_BOUNDS, CITY_CARS, CITY_ROAD, CAR_HEIGHT, CAR_HALF_WIDTH,
+  cityTrafficHit, trafficApproaches } from '../src/city-rules.js';
 import { createLetterHunt, createLetterRoute, LETTER_HUNTS, SNAKE_LETTERS } from '../src/letter-hunt.js';
 
 test('each habitat fits the five-letter route to its seeded terrain',()=>{
@@ -13,7 +15,7 @@ test('each habitat fits the five-letter route to its seeded terrain',()=>{
       assert.equal(route?.length,SNAKE_LETTERS.length,map+' seed '+seed);
       let previous=opening.position;
       for (const point of route) {
-        assert.equal(outsideArena(map,point,2.25),false);
+        assert.equal(outsideArena(map,point,point.lane===undefined ? 2.25 : .55),false);
         assert.equal(terrainHit(map,blockers,point,1.8),null);
         for (let i=1;i<36;i++) {
           const t=i/36;
@@ -26,6 +28,31 @@ test('each habitat fits the five-letter route to its seeded terrain',()=>{
       }
     }
   }
+});
+
+test('the two street letters require entering the lanes and leave gaps to cross',()=>{
+  const {blockers}=createArenaLayout('city',0);
+  const route=createLetterRoute('city',blockers,soloOpening('city',blockers));
+  assert.deepEqual(route.filter(point=>point.lane!==undefined),[route[1],route[3]]);
+  for (const point of [route[1],route[3]]) {
+    assert.equal(point.x,CITY_ROAD.lanes[point.lane]);
+    const shortest=Math.min(...CITY_CARS.filter(car=>car.lane===point.lane).map(car=>car.height));
+    assert.ok(point.y+point.radius<CITY_BOUNDS.floor+CAR_HEIGHT*shortest+.42);
+    assert.ok(point.radius<CAR_HALF_WIDTH+.42);
+    let blocked=false, gap=0, longestGap=0;
+    for (let frame=0;frame<240;frame++) {
+      const time=frame/60;
+      blocked ||= cityTrafficHit(point,time);
+      gap=trafficApproaches(point.z,time,point.lane) ? 0 : gap+1;
+      longestGap=Math.max(longestGap,gap);
+    }
+    assert.ok(blocked);
+    assert.ok(longestGap>=60);
+  }
+  const hunt=createLetterHunt('city',route);
+  hunt.step(1,route[0]);
+  assert.equal(hunt.step(3,{...route[1],y:route[1].y+1.25}),null);
+  assert.equal(hunt.step(4,route[1]).letter,'N');
 });
 
 test('a timeout clears collected letters and each retry has to spell the full word',()=>{

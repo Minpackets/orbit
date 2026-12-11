@@ -88,8 +88,9 @@ export function cityTrafficHit(point,time,margin=.42) {
     && Math.abs(point.z-cityCarZ(index,time))<CAR_HALF_LENGTH*length+margin);
 }
 
-export function trafficApproaches(crossing,time) {
+export function trafficApproaches(crossing,time,crossingLane) {
   return CITY_CARS.some(({lane},i)=>{
+    if (crossingLane!==undefined && lane!==crossingLane) return false;
     const gap=(cityCarZ(i,time)-crossing)*(lane ? -1 : 1);
     return gap>-5 && gap<11;
   });

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SNAKE_LETTERS } from './letter-hunt.js';
+import { trafficApproaches } from './city-rules.js';
 
 let glyphs;
 function letterTexture(letter) {
@@ -53,9 +54,12 @@ export function createLetterPickups(route) {
       if (!sprite.visible) continue;
       const active=index===next;
       const bob=reducedMotion ? 0 : Math.sin(time*2.6+index);
-      sprite.position.y=route[index].y+bob*.17;
-      sprite.scale.setScalar(active ? 2.36+bob*.13 : 1.78);
+      const {y,z,lane}=route[index];
+      const road=lane!==undefined;
+      sprite.position.y=y+bob*(road ? .08 : .17);
+      sprite.scale.setScalar(active ? (road ? 1.92 : 2.36)+bob*.13 : 1.78);
       sprite.material.opacity=active ? .98 : .42;
+      if (road) sprite.material.color.setHex(active && trafficApproaches(z,time,lane) ? 0xff885f : 0xffffff);
     }
   }
   update(0,0,true);

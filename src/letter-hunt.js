@@ -1,5 +1,6 @@
 import { outsideArena } from './arena-shape.js';
 import { terrainHit } from './arena-layout.js';
+import { CITY_BOUNDS, CITY_ROAD } from './city-rules.js';
 
 export const SNAKE_LETTERS = 'SNAKE';
 export const LETTER_HUNTS = {
@@ -17,11 +18,23 @@ const waypoints = {
   crystal: [[13,-1,-15],[23,1,-1],[13,0,21],[-8,1,21]],
   garden: [[-22,0,-5],[-16,2,-21],[4,6,-25],[20,4,-14]],
   ice: [[11,-7,-18],[17,1,-8],[13,-1,9],[8,-5,22]],
-  city: [[-7.8,-8.7,-2],[-10,-8.6,-18],[5.8,-8,-23],[10,2,-12]],
 };
 const cavernChamber = [[8,1,-8],[11,5,-1],[6,3,9],[-5,2,10]];
 
+function roadLetter(lane,z) {
+  return {x:CITY_ROAD.lanes[lane],y:CITY_BOUNDS.floor+.94,z,lane,radius:1};
+}
+
 export function createLetterRoute(map,blockers,opening) {
+  // After Hours has a fixed layout. Keep N and K low enough that picking them
+  // up means entering traffic, including when approaching from above.
+  if (map==='city') return [
+    {x:-.27,y:-8,z:11.5},
+    roadLetter(0,CITY_ROAD.crossings[0]),
+    {x:-10.25,y:-8.8,z:-21.8},
+    roadLetter(1,-20),
+    {x:9.75,y:2,z:-20},
+  ];
   const route=fitRoute(map,blockers,opening,waypoints[map],true) ?? fitRoute(map,blockers,opening,waypoints[map],false);
   return route ?? (map==='crystal' ? fitRoute(map,blockers,opening,cavernChamber,false) : null);
 }
@@ -89,7 +102,7 @@ export function createLetterHunt(map,route) {
         return {type:'timeout'};
       }
       const position=route[collected.length];
-      if (Math.hypot(head.x-position.x,head.y-position.y,head.z-position.z)>1.5) return null;
+      if (Math.hypot(head.x-position.x,head.y-position.y,head.z-position.z)>(position.radius ?? 1.5)) return null;
       startedAt??=time;
       const letter=SNAKE_LETTERS[collected.length];
       collected+=letter;
