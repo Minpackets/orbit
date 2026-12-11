@@ -96,6 +96,13 @@ button:disabled { cursor:default; opacity:.48 }
 .stage-display small { font-size:11px }
 .speed-label { font-size:8px }
 .speed-label strong { margin-left:2px }
+#letter-hunt { position:absolute; z-index:19; pointer-events:none; top:calc(var(--top) + 104px + env(safe-area-inset-top)); left:max(var(--edge),env(safe-area-inset-left)); padding:6px 8px; border-radius:8px; font:600 10px var(--mono) }
+#letter-word { display:flex; gap:3px }
+#letter-word span { display:grid; place-items:center; width:20px; height:20px; color:#a8bcb3; border:1px solid #405452; border-radius:4px }
+#letter-word span[data-state="next"] { color:#ffe6a1; border-color:#e8bf73; background:#433822 }
+#letter-word span[data-state="caught"] { color:#f9edc9; background:#735d36; border-color:#9c7c47 }
+#letter-clock { display:block; color:#dce9df; margin-top:5px; font-size:inherit; white-space:nowrap }
+#letter-hunt[data-urgent="true"] #letter-clock { color:#ffd47e }
 
 .map-picker, .skin-picker, .class-picker {
   display:none; position:fixed; right:max(var(--edge),env(safe-area-inset-right)); top:calc(var(--top) + 5px + env(safe-area-inset-top));
@@ -256,8 +263,9 @@ dialog h2 { font-size:30px }
 .progress-header { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:13px }
 .progress-header h2 { margin:0; font-size:clamp(22px,5vw,31px); color:#fff4dd }
 .progress-done, .progress-tabs button { min-height:38px; padding:6px 12px; border:1px solid var(--line); border-radius:8px; background:#192e32; color:#e9f2ec; font-size:13px; font-weight:700 }
-.progress-tabs { display:grid; grid-template-columns:1fr 1.2fr .8fr; gap:6px; margin-bottom:13px }
-.progress-tabs button[aria-pressed="true"], #gear-equip:not(:disabled) { color:#2d2315; background:#ebc681; border-color:transparent }
+.progress-tabs { display:grid; grid-template-columns:1fr 1.35fr .7fr .7fr; gap:6px; margin-bottom:13px }
+.progress-tabs button { padding-inline:clamp(5px,2vw,12px) }
+.progress-tabs button[aria-pressed="true"], :is(#gear-equip,#pet-equip):not(:disabled) { color:#2d2315; background:#ebc681; border-color:transparent }
 .progress-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px }
 .progress-category { grid-column:1 / -1; margin:3px 0 0; color:#e7d3aa; font-size:13px }
 .progress-card { --theme:#9bdbd1; padding:10px; min-width:0; border:1px solid var(--line); border-radius:11px; background:linear-gradient(145deg,color-mix(in srgb,var(--theme),#07171b 91%),#0c1b1e 75%) }
@@ -284,7 +292,7 @@ dialog h2 { font-size:30px }
 .achievement-meter::-webkit-progress-value { background:#f3cd88; border-radius:8px }
 .achievement-meter::-moz-progress-bar { background:#f3cd88; border-radius:8px }
 .gear-preview { overflow:hidden; border:1px solid var(--line); border-radius:11px; background:#0c1b1e }
-#gear-preview { display:block; width:100%; height:clamp(120px,30dvh,224px); object-fit:contain }
+:is(#gear-preview,#pet-preview) { display:block; width:100%; height:clamp(120px,30dvh,224px); object-fit:contain }
 .gear-preview-label { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 12px }
 .gear-preview-label small, .gear-option small { display:block; margin-top:4px; color:#aebeb9; font-size:11px }
 .gear-preview-label small:empty { display:none }
@@ -318,6 +326,7 @@ dialog h2 { font-size:30px }
   #app[data-screen="title"][data-habitat="reef"] .title-art { background-position:70% 40% }
   .score-line, .speed-label { display:none }
   .score-card, .length-card { min-width:59px; padding:7px 10px }
+  #letter-hunt { top:calc(var(--top) + 65px + env(safe-area-inset-top)) }
   .score-caption { font-size:8px }
   .stage-display strong { font-size:15px }
   #standings { top:auto; bottom:max(10px,env(safe-area-inset-bottom)); font-size:10px }

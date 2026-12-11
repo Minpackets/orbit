@@ -18,7 +18,7 @@ import { outsideArena } from "./arena-shape.js";
 import { createArenaLayout, racingOpening, terrainHit } from "./arena-layout.js";
 import { seedTrail, recordTrail, snakeContacts, blastHitsSnake, tailHasPassed } from "./snake-contact.js";
 import { bombDamage, queueBombAtHead } from "./bomb-rules.js";
-import { validCosmetic } from "./progression.js";
+import { validCosmetic, validPet } from "./progression.js";
 import { createFrostVolley, FROST_ROOM_PROTOCOL, FROST_SLOW, frostFruit } from "./frost-arena.js";
 
 const dt = 1 / 30;
@@ -51,6 +51,7 @@ function cleanProfile(value) {
     skin: Number.isInteger(value?.skin) && value.skin >= 0 && value.skin <= RACERS.length ? value.skin : null,
     cls: Number.isInteger(value?.cls) && value.cls >= 0 && value.cls < CLASSES.length ? value.cls : 0,
     cosmetic: validCosmetic(value?.cosmetic),
+    pet: validPet(value?.pet),
   };
 }
 
@@ -79,6 +80,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     const clean = cleanProfile(profile);
     if (room.phase === "playing") {
       clean.cosmetic = player.cosmetic;
+      clean.pet = player.pet;
       if (keepClass) clean.cls = player.cls;
     }
     Object.assign(player,clean);
@@ -92,7 +94,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       phase: room.phase,
       host: room.host,
       members: [...room.players.values()].map((p) => p.slot),
-      profiles: [...room.players.values()].map((p) => ({ slot: p.slot, name: p.name ?? null, skin: p.skin ?? null, cls: p.cls, cosmetic: p.cosmetic })),
+      profiles: [...room.players.values()].map((p) => ({ slot: p.slot, name: p.name ?? null, skin: p.skin ?? null, cls: p.cls, cosmetic: p.cosmetic, pet: p.pet })),
       winner: room.winner,
       result: room.result,
     }, recipient);

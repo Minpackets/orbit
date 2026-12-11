@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createArenaLayout, soloOpening, terrainHit } from '../src/arena-layout.js';
+import { outsideArena } from '../src/arena-shape.js';
+import { createLetterHunt, createLetterRoute, LETTER_HUNTS, SNAKE_LETTERS } from '../src/letter-hunt.js';
+
+test('each habitat fits the five-letter route to its seeded terrain',()=>{
+  for (const map of Object.keys(LETTER_HUNTS)) {
+    for (const seed of [0,1,42,69478961,2424692365,3879507784,0xffffffff]) {
+      const {blockers}=createArenaLayout(map,seed);
+      const opening=soloOpening(map,blockers);
+      const route=createLetterRoute(map,blockers,opening);
+      assert.equal(route?.length,SNAKE_LETTERS.length,map+' seed '+seed);
+      let previous=opening.position;
+      for (const point of route) {
+        assert.equal(outsideArena(map,point,2.25),false);
+        assert.equal(terrainHit(map,blockers,point,1.8),null);
+        for (let i=1;i<36;i++) {
+          const t=i/36;
+          const between={x:previous.x+(point.x-previous.x)*t,
+            y:previous.y+(point.y-previous.y)*t,z:previous.z+(point.z-previous.z)*t};
+          assert.equal(outsideArena(map,between,.55),false);
+          assert.equal(terrainHit(map,blockers,between,.48),null);
+        }
+        previous=point;
+      }
+    }
+  }
+});
+
+test('S starts the timer, out-of-order letters wait, and expiry respawns the full word',()=>{
+  const route=Array.from(SNAKE_LETTERS,(_letter,index)=>({x:index*9,y:0,z:0}));
+  const hunt=createLetterHunt('ice',route);
+  const limit=LETTER_HUNTS.ice.time;
+  assert.equal(hunt.step(10,route[1]),null);
+  assert.equal(hunt.remaining(100),limit);
+  assert.equal(hunt.step(102,route[0]).letter,'S');
+  assert.equal(hunt.step(104,route[2]),null);
+  assert.equal(hunt.remaining(104),limit-2);
+  assert.equal(hunt.step(105,route[1]).letter,'N');
+  assert.equal(hunt.step(102+limit,route[2]).type,'timeout');
+  assert.equal(hunt.index,0);
+  assert.equal(hunt.finishedIn,0);
+  assert.deepEqual(hunt.route,route);
+  const result=route.map((position,index)=>hunt.step(200+index*4.125,position));
+  assert.equal(result.map(event=>event.letter).join(''),SNAKE_LETTERS);
+  assert.equal(result.at(-1).type,'finish');
+  assert.equal(hunt.finishedIn,16500);
+  assert.equal(hunt.step(300,route[0]),null);
+});

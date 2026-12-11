@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildSnakeHead } from "./snake-head.js";
-import { COSMETICS, validCosmetic } from "./progression.js";
+import { validCosmetic } from "./progression.js";
 
 const templates = new Map();
 const axis = new THREE.Vector3(0,0,1);
@@ -193,48 +192,4 @@ export function equipHeadCosmetic(head, requested) {
   if (!id) return;
   if (!templates.has(id)) templates.set(id,makeCosmetic(id));
   head.add(templates.get(id).clone());
-}
-
-// The wardrobe uses the game's renderer to capture a still, so a second
-// WebGL context is never needed on phones.
-export function createCosmeticPreview(renderer, canvas, headMaterial) {
-  const width=canvas.width, height=canvas.height;
-  const ctx=canvas.getContext("2d");
-  const target=new THREE.WebGLRenderTarget(width,height);
-  const pixels=new Uint8Array(width*height*4);
-  const image=ctx.createImageData(width,height);
-  const srgb=Uint8Array.from({length:256},(_,i)=>{
-    const x=i/255;
-    return Math.round(255*(x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055));
-  });
-  const backdrop={ reef:0x063337, crystal:0x231b3a, garden:0x24371e, ice:0x193549 };
-  const scene=new THREE.Scene();
-  const camera=new THREE.PerspectiveCamera(31,width/height,.1,10);
-  camera.position.set(1.84,1.13,-2.52);
-  camera.lookAt(0,.23,-.02);
-  const head=new THREE.Group();
-  buildSnakeHead(head,headMaterial);
-  const lamp=new THREE.DirectionalLight(0xffebd2,2.1);
-  lamp.position.set(3,5,-3);
-  const rim=new THREE.DirectionalLight(0x9bddff,1.65);
-  rim.position.set(-2,2,3);
-  scene.add(head,new THREE.HemisphereLight(0xc6eff2,0x584457,1.8),lamp,rim);
-  return id=>{
-    equipHeadCosmetic(head,id);
-    scene.background=new THREE.Color(backdrop[COSMETICS[id]?.theme] ?? 0x183238);
-    const previous=renderer.getRenderTarget();
-    try {
-      renderer.setRenderTarget(target);
-      renderer.render(scene,camera);
-      renderer.readRenderTargetPixels(target,0,0,width,height,pixels);
-    } finally { renderer.setRenderTarget(previous); }
-    for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
-      const src=((height-y-1)*width+x)*4, dest=(y*width+x)*4;
-      image.data[dest]=srgb[pixels[src]];
-      image.data[dest+1]=srgb[pixels[src+1]];
-      image.data[dest+2]=srgb[pixels[src+2]];
-      image.data[dest+3]=255;
-    }
-    ctx.putImageData(image,0,0);
-  };
 }

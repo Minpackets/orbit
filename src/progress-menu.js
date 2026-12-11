@@ -1,4 +1,5 @@
-import { ACHIEVEMENTS, ARENA_RATINGS, COSMETICS, MULTIPLAYER_ACHIEVEMENT, PROGRESS_KEY, starsForScore } from "./progression.js";
+import { ACHIEVEMENTS, ARENA_RATINGS, COSMETICS, MULTIPLAYER_ACHIEVEMENT, PETS, PROGRESS_KEY, starsForScore } from "./progression.js";
+import { LETTER_HUNTS, SNAKE_LETTERS } from './letter-hunt.js';
 
 const weaponNames = { beam:"Beam", bomb:"bombs" };
 
@@ -21,19 +22,17 @@ function stars(amount) {
   return node;
 }
 
-export function createProgressMenu(store,maps,onEquip,drawGear) {
+export function createProgressMenu(store,maps,onEquip,drawPreview) {
   const dialog=document.querySelector("#progress-dialog");
   const tabs=[...dialog.querySelectorAll("[data-progress-tab]")];
   const notice=document.querySelector("#progress-notice");
   const rating=document.querySelector("#run-rating");
-  const gearList=document.querySelector("#gear-options");
-  const equipButton=document.querySelector("#gear-equip");
   const mapRatings=[...document.querySelectorAll(".map-option[data-map]")].map(button=>{
     const label=element("span","map-rating");
     button.querySelector("strong").parentElement.append(label);
     return { map:button.dataset.map, label };
   });
-  let active="habitats", selected=null, noticeTimer;
+  let active="habitats", noticeTimer;
 
   function syncRatings() {
     for (const {map,label} of mapRatings) label.replaceChildren(stars(store.stars(map)));
@@ -67,8 +66,8 @@ export function createProgressMenu(store,maps,onEquip,drawGear) {
   }
 
   function achievementsPanel() {
-    function cardFor(achievement,score,description,symbol) {
-      const {target,reward}=achievement;
+    function cardFor(achievement,score,description,symbol,reward) {
+      const {target}=achievement;
       const current=Math.min(target,score);
       const complete=current>=target;
       const card=element("article","progress-card");
@@ -84,20 +83,28 @@ export function createProgressMenu(store,maps,onEquip,drawGear) {
       meter.value=current;
       meter.setAttribute("aria-label",achievement.name);
       card.append(top,meter);
-      if(reward) card.append(element("small","progress-reward","Reward · "+COSMETICS[reward].name));
+      if(reward) card.append(element("small","progress-reward","Reward · "+reward));
       return card;
     }
     const solo=ACHIEVEMENTS.map(achievement=>cardFor(achievement,store.defeats(achievement.weapon),
       "Defeat "+achievement.target+(achievement.target===1?" patrol":" patrols")+" with "+weaponNames[achievement.weapon],
-      achievement.weapon==="beam"?"✦":"✹"));
+      achievement.weapon==="beam"?"✦":"✹",COSMETICS[achievement.reward]?.name));
+    const hunts=Object.entries(LETTER_HUNTS).map(([map,{name,time,pet}])=>{
+      const best=store.letterTime(map);
+      const target=SNAKE_LETTERS.length;
+      return cardFor({name,target},best ? target : 0,best
+        ? "Best time · "+(best/1000).toFixed(1)+"s"
+        : "Spell SNAKE in order in "+time+"s", "S",PETS[pet].name+" · "+PETS[pet].species);
+    });
     const pirate=cardFor(MULTIPLAYER_ACHIEVEMENT,store.knockouts,
-      "Score "+MULTIPLAYER_ACHIEVEMENT.target+" rival knockouts", "⚓");
+      "Score "+MULTIPLAYER_ACHIEVEMENT.target+" rival knockouts", "⚓",COSMETICS[MULTIPLAYER_ACHIEVEMENT.reward].name);
     document.querySelector("#progress-achievements").replaceChildren(
-      element("h3","progress-category","Solo"),...solo,element("h3","progress-category","Multiplayer"),pirate,
+      element("h3","progress-category","Solo letter hunts"),...hunts,element("h3","progress-category","Solo combat"),...solo,
+      element("h3","progress-category","Multiplayer"),pirate,
     );
   }
 
-  function requirement(id) {
+  function gearRequirement(id) {
     if (!id) return "";
     for (const [map,{scores,reward}] of Object.entries(ARENA_RATINGS)) {
       if (reward===id) return "Earn "+scores[2].toLocaleString()+" points in "+maps[map].title;
@@ -107,35 +114,49 @@ export function createProgressMenu(store,maps,onEquip,drawGear) {
     return achievement ? "Earn "+achievement.name : "";
   }
 
-  function updateGear() {
-    const item=COSMETICS[selected];
-    const equipped=store.equipped===selected;
-    const unlocked=store.isUnlocked(selected);
-    drawGear(selected);
-    document.querySelector("#gear-name").textContent=item?.name ?? "No gear";
-    document.querySelector("#gear-requirement").textContent=unlocked ? "" : requirement(selected);
-    equipButton.textContent=equipped?"Equipped":unlocked?"Equip":"Locked";
-    equipButton.disabled=equipped || !unlocked;
-    for (const button of gearList.children) {
-      const id=button.dataset.gear || null;
-      button.setAttribute("aria-pressed",String(id===selected));
-      button.querySelector("small").textContent=id===store.equipped?"Equipped":store.isUnlocked(id)?"Unlocked":"Locked";
-    }
-  }
+  function equipmentPanel(kind,items,equippedId,isUnlocked,equip,requirement) {
+    const list=document.querySelector("#"+kind+"-options");
+    const canvas=document.querySelector("#"+kind+"-preview");
+    const equipButton=document.querySelector("#"+kind+"-equip");
+    const name=document.querySelector("#"+kind+"-name");
+    const hint=document.querySelector("#"+kind+"-requirement");
+    const empty=kind==="pet" ? "No pet" : "No gear";
+    let selected=equippedId();
 
-  for(const id of [null,...Object.keys(COSMETICS)]) {
-    const button=element("button","gear-option");
-    button.type="button";
-    button.dataset.gear=id ?? "";
-    button.append(element("strong","",COSMETICS[id]?.name ?? "No gear"),element("small",""));
-    button.addEventListener("click",()=>{ selected=id; updateGear(); });
-    gearList.append(button);
+    function update() {
+      const item=items[selected];
+      const equipped=equippedId()===selected;
+      const unlocked=isUnlocked(selected);
+      drawPreview(canvas,kind,selected);
+      name.textContent=item?.species ? item.name+" · "+item.species : item?.name ?? empty;
+      hint.textContent=unlocked ? "" : requirement(selected);
+      equipButton.textContent=equipped?"Equipped":unlocked?"Equip":"Locked";
+      equipButton.disabled=equipped || !unlocked;
+      for (const button of list.children) {
+        const id=button.dataset[kind] || null;
+        button.setAttribute("aria-pressed",String(id===selected));
+        button.querySelector("small").textContent=id===equippedId()?"Equipped":isUnlocked(id)?"Unlocked":"Locked";
+      }
+    }
+    for (const id of [null,...Object.keys(items)]) {
+      const button=element("button","gear-option");
+      button.type="button";
+      button.dataset[kind]=id ?? "";
+      button.append(element("strong","",items[id]?.name ?? empty),element("small",""));
+      button.addEventListener("click",()=>{ selected=id; update(); });
+      list.append(button);
+    }
+    equipButton.addEventListener("click",()=>{
+      if (!equip(selected)) return;
+      onEquip(kind,equippedId());
+      update();
+    });
+    return {selectEquipped(){selected=equippedId();}, update};
   }
-  equipButton.addEventListener("click",()=>{
-    if (!store.equip(selected)) return;
-    onEquip(store.equipped);
-    updateGear();
-  });
+  const gear=equipmentPanel("gear",COSMETICS,()=>store.equipped,store.isUnlocked,store.equip,gearRequirement);
+  const pets=equipmentPanel("pet",PETS,()=>store.equippedPet,store.isPetUnlocked,store.equipPet,
+    id=>"Finish the letter hunt in "+Object.entries(LETTER_HUNTS).filter(([,hunt])=>hunt.pet===id)
+      .map(([map])=>maps[map].title).join(" or "));
 
   function render() {
     for (const tab of tabs) {
@@ -145,7 +166,8 @@ export function createProgressMenu(store,maps,onEquip,drawGear) {
     }
     if (active==="habitats") habitatsPanel();
     else if (active==="achievements") achievementsPanel();
-    else updateGear();
+    else if (active==="gear") gear.update();
+    else pets.update();
   }
 
   for (const tab of tabs) tab.addEventListener("click",()=>{
@@ -154,7 +176,8 @@ export function createProgressMenu(store,maps,onEquip,drawGear) {
   });
 
   document.querySelector("#open-progress").addEventListener("click",()=>{
-    selected=store.equipped;
+    gear.selectEquipped();
+    pets.selectEquipped();
     dialog.showModal();
     render();
   });
@@ -162,7 +185,8 @@ export function createProgressMenu(store,maps,onEquip,drawGear) {
     if(event.key!==PROGRESS_KEY) return;
     store.reload();
     syncRatings();
-    onEquip(store.equipped);
+    onEquip("gear",store.equipped);
+    onEquip("pet",store.equippedPet);
     if(dialog.open) render();
   });
   syncRatings();

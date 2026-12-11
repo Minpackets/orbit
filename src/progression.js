@@ -1,3 +1,5 @@
+import { LETTER_HUNTS } from './letter-hunt.js';
+
 export const PROGRESS_KEY = "orbitSnakeProgress";
 
 const starScores = [500,1000,2000];
@@ -27,11 +29,17 @@ export const ACHIEVEMENTS = [
 ];
 export const MULTIPLAYER_ACHIEVEMENT = { id:"pirate-captain", name:"Pirate Captain", target:10, reward:"pirate-hat" };
 
+export const PETS = {
+  "seal-pup": { name:"Snowdrop", species:"Baby seal", theme:"ice" },
+  kitten: { name:"Marmalade", species:"Ginger kitten", theme:"garden" },
+};
+
 const weapons = [...new Set(ACHIEVEMENTS.map(entry=>entry.weapon))];
 const maps = Object.keys(ARENA_RATINGS);
 const count = value => Number.isSafeInteger(value) && value > 0 ? value : 0;
 const validSeries = value => typeof value==="string" && /^[a-f0-9]{16}$/.test(value);
 export const validCosmetic = value => typeof value==="string" && Object.hasOwn(COSMETICS,value) ? value : null;
+export const validPet = value => typeof value==="string" && Object.hasOwn(PETS,value) ? value : null;
 
 export function starsForScore(map, score) {
   return Object.hasOwn(ARENA_RATINGS,map) ? ARENA_RATINGS[map].scores.filter(target=>score>=target).length : 0;
@@ -43,6 +51,10 @@ function unlocked(data, id) {
     && (data.legacyHabitatRewards.includes(map) || starsForScore(map,data.best[map])===3))
     || ACHIEVEMENTS.some(achievement=>achievement.reward===id && data.defeats[achievement.weapon]>=achievement.target)
     || (id===MULTIPLAYER_ACHIEVEMENT.reward && data.knockouts>=MULTIPLAYER_ACHIEVEMENT.target);
+}
+
+function petUnlocked(data, id) {
+  return id===null || maps.some(map=>LETTER_HUNTS[map].pet===id && data.letterTimes[map]>0);
 }
 
 function normalize(raw) {
@@ -58,9 +70,15 @@ function normalize(raw) {
     knockouts:count(raw?.knockouts),
     knockoutClaims:Object.fromEntries(Object.entries(raw?.knockoutClaims ?? {})
       .filter(([series,total])=>validSeries(series) && count(total)).slice(-64)),
+    letterTimes:Object.fromEntries(maps.map(map=>{
+      const time=count(raw?.letterTimes?.[map]);
+      return [map,time<=LETTER_HUNTS[map].time*1000 ? time : 0];
+    })),
     equipped:validCosmetic(raw?.equipped),
+    equippedPet:validPet(raw?.equippedPet),
   };
   if (!unlocked(data,data.equipped)) data.equipped=null;
+  if (!petUnlocked(data,data.equippedPet)) data.equippedPet=null;
   return data;
 }
 
@@ -81,6 +99,9 @@ export function createProgression(storage) {
   return {
     reload,
     get equipped() { return data.equipped; },
+    get equippedPet() { return data.equippedPet; },
+    letterTime:map=>Object.hasOwn(data.letterTimes,map) ? data.letterTimes[map] : 0,
+    isPetUnlocked:id=>petUnlocked(data,id),
     best:map=>Object.hasOwn(data.best,map) ? data.best[map] : 0,
     defeats:weapon=>Object.hasOwn(data.defeats,weapon) ? data.defeats[weapon] : 0,
     get knockouts() { return data.knockouts; },
@@ -92,6 +113,23 @@ export function createProgression(storage) {
       data.equipped=id;
       save();
       return true;
+    },
+    equipPet(id) {
+      reload();
+      if (!petUnlocked(data,id)) return false;
+      data.equippedPet=id;
+      save();
+      return true;
+    },
+    recordLetterHunt(map,time) {
+      if (!Object.hasOwn(LETTER_HUNTS,map) || !count(time) || time>LETTER_HUNTS[map].time*1000) return null;
+      reload();
+      if (data.letterTimes[map] && data.letterTimes[map]<=time) return null;
+      const {pet}=LETTER_HUNTS[map];
+      const unlocked=petUnlocked(data,pet);
+      data.letterTimes[map]=time;
+      save();
+      return {pet:unlocked ? null : pet};
     },
     recordScore(map, score) {
       if (!Object.hasOwn(ARENA_RATINGS,map) || !count(score)) return null;

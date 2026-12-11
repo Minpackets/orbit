@@ -50,6 +50,10 @@
         </div>
       </aside>
 
+      <aside id="letter-hunt" class="glass" aria-label="Solo letter hunt" hidden>
+        <div id="letter-word"></div>
+        <small id="letter-clock"></small>
+      </aside>
       <div id="bearing" aria-label="Nearest fruit"></div>
       <div class="right-status">
         <div class="status-pill glass"><span class="status-ring"></span><span id="status-text">IN MOTION</span></div>
@@ -93,6 +97,7 @@
           <button type="button" data-progress-tab="habitats" aria-pressed="true">Habitats</button>
           <button type="button" data-progress-tab="achievements" aria-pressed="false">Achievements</button>
           <button type="button" data-progress-tab="gear" aria-pressed="false">Gear</button>
+          <button type="button" data-progress-tab="pets" aria-pressed="false">Pets</button>
         </nav>
         <section class="progress-grid" id="progress-habitats" aria-label="Solo habitat ratings"></section>
         <section class="progress-grid" id="progress-achievements" aria-label="Achievements" hidden></section>
@@ -105,6 +110,16 @@
             </div>
           </div>
           <div id="gear-options" class="gear-options"></div>
+        </section>
+        <section id="progress-pets" aria-label="Riding pets" hidden>
+          <div class="gear-preview">
+            <canvas id="pet-preview" width="512" height="256" aria-label="Preview of selected pet riding the snake"></canvas>
+            <div class="gear-preview-label">
+              <div><strong id="pet-name"></strong><small id="pet-requirement"></small></div>
+              <button class="progress-done" type="button" id="pet-equip">Equip</button>
+            </div>
+          </div>
+          <div id="pet-options" class="gear-options"></div>
         </section>
       </dialog>
       <div id="standings" hidden aria-label="Live standings"></div>

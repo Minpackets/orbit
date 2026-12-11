@@ -33,9 +33,13 @@ import { outsideArena } from './arena-shape.js';
 import { createArenaLayout, soloOpening, terrainHit } from './arena-layout.js';
 import { touchesGardenTree } from './garden-tree.js';
 import { landform, scatterHabitat, gardenTreeGeometry } from './habitat-flora.js';
-import { COSMETICS, createProgression } from './progression.js';
+import { COSMETICS, PETS, createProgression } from './progression.js';
 import { createProgressMenu } from './progress-menu.js';
-import { createCosmeticPreview, equipHeadCosmetic } from './snake-cosmetics.js';
+import { equipHeadCosmetic } from './snake-cosmetics.js';
+import { createPetRider } from './snake-pets.js';
+import { createWardrobePreview } from './wardrobe-preview.js';
+import { createLetterHunt, createLetterRoute, LETTER_HUNTS, SNAKE_LETTERS } from './letter-hunt.js';
+import { createLetterPickups } from './letter-pickups.js';
 import './style.css';
 
 // World state and map definitions are independent of the renderer so a remote
@@ -194,8 +198,17 @@ const state = {
   direction: new THREE.Vector3(0.35, 0.08, -1).normalize(),
   trail: [],
   length: START_LENGTH,
+  rider: createPetRider(snakeRoot),
 };
 let frostEffects, soloFrostTime=0, raceFrostClock;
+let letterHunt, letterPickups, letterHudAt=0, letterShownIndex=-1;
+const letterHud=document.querySelector('#letter-hunt'), letterClock=document.querySelector('#letter-clock');
+const letterChips=Array.from(SNAKE_LETTERS,letter=>{
+  const chip=document.createElement('span');
+  chip.textContent=letter;
+  document.querySelector('#letter-word').append(chip);
+  return chip;
+});
 const frostPlayer={previous:new THREE.Vector3(),frostUntil:0};
 const frostPlayers=[frostPlayer];
 const soloFrost=createFrostVolley((impact,victims)=>frostImpact(impact,victims.length>0));
@@ -253,6 +266,9 @@ function clearMap() {
   enemyDefeats.clear();
   bombEffects.clear();
   frostEffects=null;
+  letterHunt=letterPickups=null;
+  letterHud.hidden=true;
+  letterHudAt=0;letterShownIndex=-1;
   soloFrostTime=frostPlayer.frostUntil=0;
   raceFrostClock=null;
   soloFrost.reset();
@@ -280,7 +296,7 @@ function disposeObject(obj) {
   world.remove(obj);
   obj.traverse(child => {
     if (child.isInstancedMesh) child.dispose();
-    child.geometry?.dispose();
+    if (!child.isSprite) child.geometry?.dispose(); // Sprites share Three's billboard geometry.
     if (child.material?.userData.ownsMap) child.material.map.dispose();
     if (Array.isArray(child.material)) child.material.forEach(m => m.dispose()); else child.material?.dispose();
   });
@@ -320,9 +336,9 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   const data = MAPS[key];
   const {blockers,beds,placements,rim,ridges,stalEntries,vents,props,stems,crowns,rocks,frost} =
     createArenaLayout(key,layoutSeed);
-  const prepareSolo = !race?.joined && !runTime;
+  const opening=race?.joined ? null : soloOpening(key,blockers);
+  const prepareSolo=opening && !runTime;
   if (prepareSolo) {
-    const opening=soloOpening(key,blockers);
     state.position.copy(opening.position);
     state.direction.copy(opening.direction);
     resetTrail();
@@ -453,6 +469,13 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   if (!race?.joined) {
     for (let i = 0; i < SOLO_FRUIT_COUNT; i++) spawnFruit(i === 0);
     placeSoloBoost();
+    const route=!PREVIEW_RUN && createLetterRoute(key,blockers,opening);
+    if (route) {
+      letterHunt=createLetterHunt(key,route);
+      letterPickups=createLetterPickups(route);
+      world.add(letterPickups.root);
+      mapVisuals.push(letterPickups.root);
+    }
   }
   world.updateMatrixWorld(true);
   cameraGuard.rebuild([...mapVisuals.filter(m=>!m.userData.softFoliage),...frostSolids]);
@@ -807,6 +830,7 @@ const bodyUp = new THREE.Vector3();
 const bodyNormal = new THREE.Vector3();
 const bodyCenterline = Array.from({ length: BODY_RINGS }, () => new THREE.Vector3());
 const circle = Array.from({length:BODY_STRIDE},(_,i)=>[Math.cos(i*2*Math.PI/BODY_RADIALS),Math.sin(i*2*Math.PI/BODY_RADIALS)]);
+const PET_SEAT_RING = 3;
 function updateSnakeBody(snake=state, geometry=bodyGeometry) {
   const positions=geometry.attributes.position.array;
   const normals=geometry.attributes.normal.array;
@@ -843,6 +867,11 @@ function updateSnakeBody(snake=state, geometry=bodyGeometry) {
     const radius=(0.045 + (0.43 - 0.04 * u) * taper)*(1+swell);
     const sway = .17 * Math.min(1, ring/4) * Math.sin(ring*.52-runTime*5);
     const centerX = center.x + bodyRight.x * sway, centerZ = center.z + bodyRight.z * sway;
+    if (ring===PET_SEAT_RING && snake.rider?.equipped) {
+      snake.rider.pose(centerX-snake.position.x+bodyUp.x*radius,
+        center.y-snake.position.y+bodyUp.y*radius,centerZ-snake.position.z+bodyUp.z*radius,
+        bodyRight,bodyUp,bodyTangent,runTime,runTime-(snake.growthAt ?? -Infinity),reducedMotion.matches);
+    }
     for (let side = 0; side <= BODY_RADIALS; side++) {
       const [cos,sin]=circle[side];
       bodyNormal.copy(bodyUp).multiplyScalar(cos).addScaledVector(bodyRight, sin);
@@ -877,15 +906,54 @@ function updateBearing(dt) {
   }
   markedFruit = nearest;
   if (!nearest.userData.bonus && soloBoost && soloBoost.position.distanceToSquared(state.position) < nearest.position.distanceToSquared(state.position)) nearest=soloBoost;
+  const label = bearingArrow(nearest.position) + '  ' + nearest.userData.name + ' · ' + Math.round(nearest.position.distanceTo(state.position)) + ' m';
+  if (bearing.textContent !== label) bearing.textContent = label;
+}
+
+function bearingArrow(position) {
   camera.updateMatrixWorld();
-  projected.copy(nearest.position).applyMatrix4(camera.matrixWorldInverse);
+  projected.copy(position).applyMatrix4(camera.matrixWorldInverse);
   const facingAway = projected.z >= 0;
   projected.applyMatrix4(camera.projectionMatrix);
   let x = projected.x, y = projected.y;
   if (facingAway) { x = x <= 0 ? 1 : -1; y = 0; }
-  const direction = Math.abs(x) > .6 ? (x < 0 ? '←' : '→') : Math.abs(y) > .6 ? (y < 0 ? '↓' : '↑') : '◇';
-  const label = direction + '  ' + nearest.userData.name + ' · ' + Math.round(nearest.position.distanceTo(state.position)) + ' m';
-  if (bearing.textContent !== label) bearing.textContent = label;
+  return Math.abs(x) > .6 ? (x < 0 ? '←' : '→') : Math.abs(y) > .6 ? (y < 0 ? '↓' : '↑') : '◇';
+}
+
+function updateLetterHunt() {
+  const result=letterHunt.step(runTime,state.position);
+  if (result?.type==='timeout') {
+    showToast('Time’s up · Letters respawned');
+    sound.cue('letter-retry');
+  } else if (result) {
+    sparks.burst(result.position,'starfruit',.7);
+    if (result.type==='finish') {
+      const reward=progression.recordLetterHunt(currentMap,letterHunt.finishedIn);
+      const time=(letterHunt.finishedIn/1000).toFixed(1)+'s';
+      progressMenu.announce(LETTER_HUNTS[currentMap].name,reward?.pet ? PETS[reward.pet].name+' unlocked' : 'Finished in '+time);
+      sound.cue('unlock');
+    } else {
+      if (letterHunt.index===1) showToast('Spell SNAKE · '+LETTER_HUNTS[currentMap].time+'s');
+      sound.cue('letter',letterHunt.index-1);
+    }
+  }
+  if (!result && runTime<letterHudAt) return;
+  letterHudAt=runTime+.12;
+  const {index,finishedIn}=letterHunt;
+  if (letterShownIndex!==index) {
+    for (const [i,chip] of letterChips.entries()) chip.dataset.state=i<index ? 'caught' : i===index ? 'next' : 'waiting';
+    letterShownIndex=index;
+  }
+  const remaining=Math.ceil(letterHunt.remaining(runTime));
+  letterHud.dataset.urgent=String(index>0 && !finishedIn && remaining<=7);
+  let text;
+  if (finishedIn) text='Complete · '+(finishedIn/1000).toFixed(1)+'s';
+  else {
+    const target=letterHunt.route[index];
+    const distance=Math.round(state.position.distanceTo(target));
+    text=bearingArrow(target)+' '+distance+' m · '+(index ? remaining+'s left' : 'Find S');
+  }
+  if (letterClock.textContent!==text) letterClock.textContent=text;
 }
 
 const magnetTo = new THREE.Vector3();
@@ -1198,6 +1266,7 @@ function updateSnake(dt, elapsed) {
   else if (obstacle) endRun('Terrain collision');
   else if (updatePatrols(dt)) endRun(MAPS[currentMap].enemy.hit);
   else if (hitsSelf()) endRun('Self collision');
+  if (letterHunt && !gameOver) updateLetterHunt();
   if (!gameOver && !race?.joined) armSoloBomb();
 }
 
@@ -1256,6 +1325,8 @@ function chase(dt) {
 
 const flashlightReveals = fruit => flashlight.strength(fruit.position) > .26
   && !cameraGuard.blocksSight(flashlight.origin,fruit.position);
+const letterRevealed = point => (state.position.distanceToSquared(point)<5.5**2 || flashlight.strength(point)>.23)
+  && !cameraGuard.blocksSight(flashlight.origin,point);
 
 function animate(time) {
   requestAnimationFrame(animate);
@@ -1289,6 +1360,8 @@ function animate(time) {
   // Menus still refresh when textures finish loading, without continuously drawing a static arena.
   const inPlay = race?.joined ? race.playing : !paused && !gameOver;
   const moving=inPlay && (race?.joined || !mixer.open);
+  const hideLetters=!letterHunt || !inPlay;
+  if (letterHud.hidden!==hideLetters) letterHud.hidden=hideLetters;
   if (!race?.joined) soloBeam.aim(time/1000,state.position,state.direction,moving && beamOn,dt);
   sound.scene(inPlay || mixer.open,currentMap,race?.playing ? 2 : Math.min(2,stageIndex(fruitEaten)));
   const audioLive = sound.ready();
@@ -1314,6 +1387,10 @@ function animate(time) {
     beamLighting.update(dark,bombEffects.flash);
     drawHarvestMarkers(inPlay && !race?.joined ? fruitMeshes : [], dark ? null : markedFruit,
       clamp((chainExpires-runTime)/chainWindow, 0, 1), dark ? flashlightReveals : undefined);
+    if (letterPickups) {
+      letterPickups.root.visible=inPlay;
+      if (inPlay) letterPickups.update(letterHunt.index,runTime,reducedMotion.matches,dark ? letterRevealed : undefined);
+    }
     habitat.update(time/1000,camera.position);
     ambience.update(dt,dark ? flashlight.origin : state.position,state.direction,flashlight.glowOrigin);
     schools.update(dt,state.position);
@@ -1507,17 +1584,27 @@ const raceProfiles=new Map();
 const skinOf=slot=>Number.isInteger(raceProfiles.get(slot)?.skin)?raceProfiles.get(slot).skin:slot+1;
 const nameOf=slot=>raceProfiles.get(slot)?.name||RACERS[slot].name;
 const cosmeticOf=slot=>raceProfiles.get(slot)?.cosmetic ?? null;
+const petOf=slot=>raceProfiles.get(slot)?.pet ?? null;
 function applySoloCosmetic(id) {
   if (race?.joined) return;
   equipHeadCosmetic(headRoot,id);
   abilityWarmupPending=true;
 }
+function applySoloPet(id) {
+  if (race?.joined || state.rider.equipped===id) return;
+  state.rider.equip(id);
+  updateSnakeBody();
+}
 let wardrobePreview;
-const progressMenu=createProgressMenu(progression,MAPS,applySoloCosmetic,id=>{
-  wardrobePreview??=createCosmeticPreview(renderer,document.querySelector('#gear-preview'),headMaterial);
-  wardrobePreview(id);
+const progressMenu=createProgressMenu(progression,MAPS,(kind,id)=>{
+  if (kind==='pet') applySoloPet(id);
+  else applySoloCosmetic(id);
+},(canvas,kind,id)=>{
+  wardrobePreview??=createWardrobePreview(renderer,canvas.width,canvas.height,headMaterial);
+  wardrobePreview(canvas,kind,id,progression.equipped);
 });
 applySoloCosmetic(progression.equipped);
+applySoloPet(progression.equippedPet);
 let soloHeadSkin,soloBodySkin;
 function clearSoloSkin() {
   if(!soloBodySkin) return;
@@ -1710,7 +1797,8 @@ function makePeer(slot) {
     }
     root.add(head,body);world.add(root);
     abilityWarmupPending = true;
-    snake={position:new THREE.Vector3(),direction:new THREE.Vector3(),length:5,trail:[]};
+    snake={position:new THREE.Vector3(),direction:new THREE.Vector3(),length:5,trail:[],rider:createPetRider(root)};
+    snake.rider.equip(petOf(slot));
   }
   return {root,head,geometry,body,snake,tint,target:new THREE.Vector3(),facing:new THREE.Vector3(),life:-1,headTint,collar,lamp,effects,effect:null,beam:0,beamFx};
 }
@@ -1720,6 +1808,7 @@ function reskinRace() {
   if(!race?.joined) return;
   const dark=MAPS[currentMap].dark, mine=skinOf(mySlot);
   equipHeadCosmetic(headRoot,cosmeticOf(mySlot));
+  state.rider.equip(petOf(mySlot));
   swapHeadSkin(headRoot,raceHeadSkin,headMaterial);
   raceHeadSkin.dispose();raceBodySkin.dispose();
   raceHeadSkin=racerSkin(headMaterial,mine,true,dark);
@@ -1732,6 +1821,7 @@ function reskinRace() {
   for(const [slot,peer] of peers) {
     if(peer.root===snakeRoot) continue;
     equipHeadCosmetic(peer.head,cosmeticOf(slot));
+    peer.snake.rider.equip(petOf(slot));
     const skin=skinOf(slot);
     const tint=racerSkin(bodyMaterial,skin,false,dark), headTint=racerSkin(headMaterial,skin,true,dark);
     swapHeadSkin(peer.head,peer.headTint,headTint);
@@ -1818,9 +1908,13 @@ race=setupRooms({
     if(apply) {
       reskinRace(); // between matches only; rooms.js withholds this mid-race
       abilityWarmupPending = true;
-    } else equipHeadCosmetic(headRoot,cosmeticOf(mySlot)); // A reconnect uses the outfit locked in for that round.
+    } else {
+      // A reconnect uses the gear and pet locked in for that round.
+      equipHeadCosmetic(headRoot,cosmeticOf(mySlot));
+      state.rider.equip(petOf(mySlot));
+    }
   },
-  profile(){ return { name: profileName, skin: soloSkin, cls: soloClass, cosmetic: progression.equipped }; },
+  profile(){ return { name:profileName, skin:soloSkin, cls:soloClass, cosmetic:progression.equipped, pet:progression.equippedPet }; },
   racerName:slot=>nameOf(slot),
   ability(slot,id){ if(slot!==mySlot)showToast(nameOf(slot)+' · '+id+'!'); },
   bombs(charges){ bombEffects.charges(charges,state.position); },
@@ -1926,6 +2020,7 @@ race=setupRooms({
     resetGame(seed);setPaused(true);
     applySoloSkin();
     applySoloCosmetic(progression.equipped);
+    applySoloPet(progression.equippedPet);
   }
 });
 document.querySelector('#length').textContent = String(state.length).padStart(2, '0');

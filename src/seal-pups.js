@@ -26,7 +26,7 @@ function solid(hex) {
   return () => pigment;
 }
 
-function pupGeometry() {
+export function pupGeometry() {
   const coat=(x,y,z)=>color.copy(shade).lerp(cream,THREE.MathUtils.smoothstep(y,-.04,.64))
     .lerp(pale,.24*Math.sin(x*12-z*7)**2*Math.sin(y*11+z*9)**2);
   const parts = [
@@ -60,7 +60,7 @@ function pupGeometry() {
   return geometry;
 }
 
-function flipperGeometry() {
+export function flipperGeometry() {
   const flipper = new THREE.SphereGeometry(1,16,8);
   const p=flipper.attributes.position;
   for(let i=0;i<p.count;i++) {

@@ -257,6 +257,13 @@ export function createSound() {
       brush(effects,t,.16,.22,1050);
       brush(effects,t+.025,.19,.13,2600);
       play(0,3,.12,.21,"sine",-10);
+    } else if (kind === "letter") {
+      const pitch=[17,19,24,26][chainStep] ?? 17;
+      play(0,pitch,.19,.23,"triangle");
+      play(.072,pitch+12,.22,.097);
+    } else if (kind === "letter-retry") {
+      play(0,15,.14,.12,"triangle",-2);
+      play(.11,8,.22,.12);
     } else if (kind === "enemy-defeat" && t - lastDefeat > .08) {
       lastDefeat = t;
       brush(effects, t, .16, .23, map === "reef" ? 820 : 1570);

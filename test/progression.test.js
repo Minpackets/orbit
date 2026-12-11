@@ -105,19 +105,57 @@ test("multiplayer knockouts unlock pirate gear separately and only credit new re
   assert.ok(Object.keys(ARENA_RATINGS).every(map=>reloaded.stars(map)===0));
 });
 
-test("multiplayer relays known gear IDs and ignores unknown cosmetics",()=>{
+test("timed letter hunts unlock the map's pet and save best times independently of headgear",()=>{
+  const storage=memoryStorage([[PROGRESS_KEY,JSON.stringify({
+    best:{reef:2000},equipped:"dive-kit",equippedPet:"kitten",
+  })]]);
+  const progress=createProgression(storage);
+  assert.equal(progress.equipped,"dive-kit");
+  assert.equal(progress.equippedPet,null);
+  assert.equal(progress.equipPet("kitten"),false);
+  assert.equal(progress.equipPet("invalid-pet"),false);
+  assert.equal(progress.recordLetterHunt("ice",40001),null);
+  assert.equal(progress.recordLetterHunt("unknown",38001),null);
+  assert.equal(progress.letterTime("ice"),0);
+  assert.deepEqual(progress.recordLetterHunt("ice",18200),{pet:"seal-pup"});
+  assert.equal(progress.equipPet("kitten"),false);
+  assert.equal(progress.recordLetterHunt("ice",18300),null);
+
+  const reloaded=createProgression(storage);
+  assert.equal(reloaded.letterTime("ice"),18200);
+  assert.deepEqual(reloaded.recordLetterHunt("ice",17000),{pet:null});
+  assert.deepEqual(reloaded.recordLetterHunt("reef",21000),{pet:null});
+  assert.deepEqual(reloaded.recordLetterHunt("garden",31000),{pet:"kitten"});
+  assert.equal(reloaded.equipPet("seal-pup"),true);
+  assert.equal(reloaded.equip(null),true);
+  assert.equal(reloaded.equippedPet,"seal-pup");
+  assert.equal(reloaded.equip("dive-kit"),true);
+  assert.equal(reloaded.equipPet("kitten"),true);
+  const saved=createProgression(storage);
+  assert.equal(saved.equipped,"dive-kit");
+  assert.equal(saved.equippedPet,"kitten");
+  assert.equal(saved.equipPet(null),true);
+  assert.equal(saved.equipped,"dive-kit");
+});
+
+test("multiplayer relays gear and pet slots and preserves the round's equipment on reconnect",()=>{
   const messages=[];
   const room=createRace("BEEF42","reef",(_,message)=>messages.push(message));
-  room.add(0,undefined,3,undefined,{ cosmetic:"dive-kit" });
+  room.add(0,undefined,3,undefined,{ cosmetic:"dive-kit",pet:"kitten" });
   const playerId="a".repeat(32);
-  room.add(1,undefined,3,playerId,{ cosmetic:"unknown" });
+  room.add(1,undefined,3,playerId,{ cosmetic:"unknown",pet:"unknown" });
   const profiles=messages.findLast(message=>message.type==="lobby").profiles;
   assert.deepEqual(profiles.map(player=>player.cosmetic),["dive-kit",null]);
-  room.input(1,{ type:"profile",cosmetic:"arctic-hood" });
-  assert.equal(messages.findLast(message=>message.type==="lobby").profiles[1].cosmetic,"arctic-hood");
+  assert.deepEqual(profiles.map(player=>player.pet),["kitten",null]);
+  const latestProfile=()=>messages.findLast(message=>message.type==="lobby").profiles[1];
+  room.input(1,{ type:"profile",cosmetic:"arctic-hood",pet:"seal-pup" });
+  assert.equal(latestProfile().cosmetic,"arctic-hood");
+  assert.equal(latestProfile().pet,"seal-pup");
   room.input(0,{ type:"start" });
-  room.input(1,{ type:"profile",cosmetic:"pirate-hat" });
-  assert.equal(messages.findLast(message=>message.type==="lobby").profiles[1].cosmetic,"arctic-hood");
-  room.add(2,undefined,3,playerId,{ cosmetic:"pirate-hat" });
-  assert.equal(messages.findLast(message=>message.type==="lobby").profiles[1].cosmetic,"arctic-hood");
+  room.input(1,{ type:"profile",cosmetic:"pirate-hat",pet:"kitten" });
+  assert.equal(latestProfile().cosmetic,"arctic-hood");
+  assert.equal(latestProfile().pet,"seal-pup");
+  room.add(2,undefined,3,playerId,{ cosmetic:"pirate-hat",pet:"kitten" });
+  assert.equal(latestProfile().cosmetic,"arctic-hood");
+  assert.equal(latestProfile().pet,"seal-pup");
 });
