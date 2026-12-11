@@ -249,6 +249,14 @@ export function createSound() {
       play(0,-4,.39,.39,"sine",-21);
       play(.014,7,.19,.2,"triangle",-16);
       play(.16,17,.34,.082,"sine",-7);
+    } else if (kind === "snow-bell") {
+      play(0,24,.33,.16);
+      play(.11,19,.31,.16,"triangle");
+      play(.24,24,.31,.11);
+    } else if (kind === "snow-impact") {
+      brush(effects,t,.16,.22,1050);
+      brush(effects,t+.025,.19,.13,2600);
+      play(0,3,.12,.21,"sine",-10);
     } else if (kind === "enemy-defeat" && t - lastDefeat > .08) {
       lastDefeat = t;
       brush(effects, t, .16, .23, map === "reef" ? 820 : 1570);

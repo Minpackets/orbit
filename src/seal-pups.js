@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SHOALS } from './race-rules.js';
+import { FROST_TREES } from './frost-arena.js';
 import { softSprite } from './particles.js';
 
 const cream = new THREE.Color(0xf4f3ec);
@@ -87,12 +88,14 @@ export function createSealPups(heightAt, mobile) {
   }
   const homes = [];
   for(let i=0;i<count;i++) {
-    const angle = i*2.39996 + .8;
-    const radius = i<3 ? 9.8+i*1.55 : 15+(i*7.31)%18;
-    let x = Math.cos(angle)*radius, z = Math.sin(angle)*radius;
-    // Keep the slides clear of the big ice pillars.
-    if (SHOALS.some(p=>Math.hypot(x-p.x,z-p.z)<4.4)) {
-      x*=.55;z*=.55;
+    const radius=29+(i*7.31)%5.5;
+    let angle=i*2.39996+.8, x, z;
+    // Give each pup room to slide along the edge without entering the trees or ice.
+    for (let attempt=0;attempt<12;attempt++,angle+=.34) {
+      x=Math.cos(angle)*radius;
+      z=Math.sin(angle)*radius;
+      if (!SHOALS.some(p=>Math.hypot(x-p.x,z-p.z)<p.radius+3.3)
+        && !FROST_TREES.some(p=>Math.hypot(x-p.x,z-p.z)<4.0)) break;
     }
     homes.push({x,z,phase:i*1.731,scale:.80+.22*Math.cos(i*2.73)**2});
   }

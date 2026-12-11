@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { floorY, roofY, outsideArena, RADIUS as WORLD_RADIUS, HEIGHT as WORLD_HALF_HEIGHT } from './arena-shape.js';
 import { touchesGardenTree } from './garden-tree.js';
 import { SHOALS, spawnYaw } from './race-rules.js';
+import { createFrostLayout } from './frost-arena.js';
 
 export function soloOpening(key, blockers) {
-  const garden = key === 'garden';
-  const position = new THREE.Vector3(garden ? -8 : 0,-6,garden ? 12 : 0);
-  const direction = new THREE.Vector3(garden ? .15 : .35,.08,-1).normalize();
+  const [x,z,lateral]=key==='garden' ? [-8,12,.15] : key==='ice' ? [2,2,.56] : [0,0,.35];
+  const position = new THREE.Vector3(x,-6,z);
+  const direction = new THREE.Vector3(lateral,.08,-1).normalize();
   if (!blockers) return { position, direction };
 
   // Keep the usual start where possible. A low cave ridge can block the
@@ -31,9 +32,14 @@ export function soloOpening(key, blockers) {
   return { position, direction };
 }
 function clearTerrain(blockers,point,margin) {
-  return !blockers.some(({center,radius,verticalRadius})=>
-    Math.abs(point.y-center.y)<verticalRadius+margin &&
-    Math.hypot(point.x-center.x,point.z-center.z)<radius+margin);
+  return !blockers.some(({center,radius,verticalRadius,halfX,halfZ,taper})=>{
+    const height=point.y-center.y;
+    if (Math.abs(height)>=verticalRadius+margin) return false;
+    const x=point.x-center.x, z=point.z-center.z;
+    if (halfX!==undefined) return Math.abs(x)<halfX+margin && Math.abs(z)<halfZ+margin;
+    const canopy=taper ? 1-.88*Math.max(0,Math.min(1,(height/verticalRadius+.52)/1.52)) : 1;
+    return x*x+z*z<(radius*canopy+margin)**2;
+  });
 }
 
 export function terrainHit(map,blockers,point,margin) {
@@ -169,12 +175,14 @@ export function createArenaLayout(key,seed) {
       if (r > WORLD_RADIUS - 5) { const k = (WORLD_RADIUS - 5) / r; pl.position.x *= k; pl.position.z *= k; }
     }
   }
-  if (key==='ice') {
-    SHOALS.forEach((shoal,i)=>{
+  const frost = key==='ice' ? createFrostLayout() : null;
+  if (frost) {
+    SHOALS.filter(shoal=>Math.abs(shoal.z)>6).forEach((shoal,i)=>{
       const position = new THREE.Vector3(shoal.x,-WORLD_HALF_HEIGHT+shoal.height*.5,shoal.z);
       blockers.push({center:position,radius:shoal.radius,verticalRadius:shoal.height*.5});
       props.push({position,rotation:i*2.4,scale:new THREE.Vector3(shoal.radius,shoal.height*.5,shoal.radius)});
     });
+    blockers.push(...frost.blockers);
   } else if (key==='reef') {
     placements.forEach((p,i)=>{
       const center=p.position.clone().add(new THREE.Vector3(0,1.85*p.scale,0));
@@ -211,7 +219,7 @@ export function createArenaLayout(key,seed) {
       blockers.push({ center: center.clone(), radius: s * 1.15, verticalRadius: s * .6 });
     }
   }
-  return {blockers,beds,placements,rim,ridges,stalEntries,vents,props,stems,crowns,rocks};
+  return {blockers,beds,placements,rim,ridges,stalEntries,vents,props,stems,crowns,rocks,frost};
 }
 
 // Start with a clear route through the same terrain used in solo. Each

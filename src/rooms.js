@@ -1,4 +1,5 @@
 import { GOAL, MODE_NAMES } from "./race-rules.js";
+import { FROST_ROOM_PROTOCOL } from "./frost-arena.js";
 
 import { newPlayerId, roomPlayerId } from "./room-identity.js";
 
@@ -85,7 +86,7 @@ export function setupRooms(game) {
       document.querySelector("#racer-name").focus();
       return;
     }
-    const request = { type, protocol: 3, code: roomCode, playerId, profile, map: game.map(), seed:game.layoutSeed(), mode: selectedMode() };
+    const request = { type, protocol:FROST_ROOM_PROTOCOL, code:roomCode, playerId, profile, map:game.map(), seed:game.layoutSeed(), mode:selectedMode() };
     info.textContent = "Connecting…";
     function receive(m) {
       if (attempt !== id) return;
@@ -95,6 +96,8 @@ export function setupRooms(game) {
       }
       if (m.type === "joined") {
         if (joined) return;
+        if (m.map === "ice" && !(m.protocol >= FROST_ROOM_PROTOCOL))
+          return disconnected("The room host needs to reload Orbit Snake for the updated Frost Igloo.");
         if (!Number.isInteger(m.seed)) {
           info.textContent = "The room host needs the latest Orbit Snake build.";
           return;
@@ -159,9 +162,10 @@ export function setupRooms(game) {
       if (m.type === "ability") game.ability(m.slot, m.id);
       if (m.type === "bomb-blast") game.bombBlast(m.bomb,m.victims,slot);
       if (m.type === "bomb-blocked") game.bombBlocked();
+      if (m.type === "frost-impact") game.frostImpact(m,m.slots.includes(slot));
       if (m.type === "pickup") game.pickup(m, slot);
       if (m.type === "frame") {
-        game.frame(m.players, slot, m.fruitMoves);
+        game.frame(m.players, slot, m.fruitMoves, m.frost);
         game.bombs(m.bombs ?? []);
         for (const p of m.players) scores.set(p.slot, p.score);
         const byLength = mode === "deathsnake";

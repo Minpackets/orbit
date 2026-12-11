@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
 import { BOMB, CLASSES } from "../src/race-rules.js";
+import { FROST_ROOM_PROTOCOL } from "../src/frost-arena.js";
 import { blastHitsSnake, seedTrail, tailHasPassed } from "../src/snake-contact.js";
 
 const bomber = CLASSES.findIndex(c=>c.ability.id==="bomb");
@@ -12,8 +13,8 @@ function raceFixture(t, mode) {
   t.mock.method(performance,"now",()=>time);
   const messages = [[],[]];
   const race = createRace("B04B33","ice",(seat,message)=>messages[seat].push(structuredClone(message)),mode);
-  race.add(0,undefined,3,undefined,{ cls:bomber });
-  race.add(1,undefined,3,undefined,{ cls:0 });
+  race.add(0,undefined,FROST_ROOM_PROTOCOL,undefined,{ cls:bomber });
+  race.add(1,undefined,FROST_ROOM_PROTOCOL,undefined,{ cls:0 });
   race.input(0,{ type:"start" });
   for (const item of race.state.items) Object.assign(item,{ x:9999,z:9999 });
   const [caster,victim] = race.state.players.values();

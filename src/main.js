@@ -26,6 +26,9 @@ import { createCameraGuard } from './chase-camera.js';
 import { createCaveFlashlight, createRivalCaveLamp } from './cave-flashlight.js';
 import { gardenOak } from './garden-oak.js';
 import { icePillarGeometry } from './igloo.js';
+import { createFrostVolley, FROST_SLOW, frostFruit } from './frost-arena.js';
+import { createFrostScenery } from './frost-scenery.js';
+import { createFrostEffects } from './frost-effects.js';
 import { outsideArena } from './arena-shape.js';
 import { createArenaLayout, soloOpening, terrainHit } from './arena-layout.js';
 import { touchesGardenTree } from './garden-tree.js';
@@ -192,6 +195,15 @@ const state = {
   trail: [],
   length: START_LENGTH,
 };
+let frostEffects, soloFrostTime=0, raceFrostClock;
+const frostPlayer={previous:new THREE.Vector3(),frostUntil:0};
+const frostPlayers=[frostPlayer];
+const soloFrost=createFrostVolley((impact,victims)=>frostImpact(impact,victims.length>0));
+function frostImpact(impact,local) {
+  frostEffects?.burst(impact);
+  if (local || state.position.distanceToSquared(impact)<24**2) sound.cue('snow-impact');
+  if (local) showToast('Snowball hit · Slowed');
+}
 let steering = { x: 0, y: 0 };
 let keyboard = new Set();
 
@@ -240,6 +252,10 @@ function clearMap() {
   sparks.clear();
   enemyDefeats.clear();
   bombEffects.clear();
+  frostEffects=null;
+  soloFrostTime=frostPlayer.frostUntil=0;
+  raceFrostClock=null;
+  soloFrost.reset();
   soloBomb=null;
   queuedSoloBomb=null;
   soloBombCooldown=0;
@@ -302,7 +318,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   currentMap = key;
   document.querySelector('#app').dataset.habitat=key;
   const data = MAPS[key];
-  const {blockers,beds,placements,rim,ridges,stalEntries,vents,props,stems,crowns,rocks} =
+  const {blockers,beds,placements,rim,ridges,stalEntries,vents,props,stems,crowns,rocks,frost} =
     createArenaLayout(key,layoutSeed);
   const prepareSolo = !race?.joined && !runTime;
   if (prepareSolo) {
@@ -348,6 +364,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   obstacleMeshes = blockers;
   bubbleVents.setVents(vents);
   const dummy = new THREE.Object3D();
+  let frostSolids=[];
   const addInstances = (geometry, material, entries, getTransform) => {
     if (!entries.length) { geometry.dispose(); material.dispose(); return; }
     if (geometry.attributes.color && material.vertexColors)
@@ -393,6 +410,11 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
     addInstances(icePillarGeometry(),new THREE.MeshStandardMaterial({
       ...rockStyle,roughness:.38,metalness:.14,emissive:0x4f8ebb,emissiveIntensity:.14,
     }),props,e=>e);
+    const scenery=createFrostScenery(frost,rockStyle.map,MOBILE);
+    frostEffects=createFrostEffects(rockStyle.map,MOBILE,reducedMotion);
+    world.add(scenery.root,frostEffects.root);
+    mapVisuals.push(scenery.root,frostEffects.root);
+    frostSolids=scenery.solids;
   } else if (key==='reef') {
     addInstances(new THREE.IcosahedronGeometry(1,1),new THREE.MeshStandardMaterial({
       map:rockStyle.map,roughness:.95,flatShading:true,
@@ -433,7 +455,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
     placeSoloBoost();
   }
   world.updateMatrixWorld(true);
-  cameraGuard.rebuild(mapVisuals.filter(m=>!m.userData.softFoliage));
+  cameraGuard.rebuild([...mapVisuals.filter(m=>!m.userData.softFoliage),...frostSolids]);
   if (prepareSolo) chase(0);
   abilityWarmupPending = true;
   showToast(data.title.toUpperCase());
@@ -501,9 +523,7 @@ function refreshStage() {
 
 function clearForFruit(p) {
   return !outsideArena(currentMap,p,1.6)
-    && (currentMap !== 'garden' || !touchesGardenTree(p, 2))
-    && obstacleMeshes.every(o => Math.hypot(p.x-o.center.x,p.z-o.center.z) > o.radius+2
-    || Math.abs(p.y-o.center.y) > o.verticalRadius+2)
+    && !terrainHit(currentMap,obstacleMeshes,p,2)
     && fruitMeshes.every(f => f.position.distanceToSquared(p) > 16)
     && hazards.every(h => h.userData.anchor.distanceToSquared(p) > 30);
 }
@@ -531,8 +551,13 @@ function spawnFruit(starter = false, bonus = false, at = null) {
   else if (openingDistance >= 3) {
     p.copy(state.position).addScaledVector(state.direction, openingDistance);
   } else {
-    let chosen = false;
-    for (let i = 0; i < 48; i++) {
+    const route=currentMap==='ice' && (bonus || Math.random()<.72) ? frostFruit(bonus,position=>{
+      const distance=state.position.distanceToSquared(position);
+      return distance>81 && (bonus || distance<25**2) && clearForFruit(position);
+    }) : null;
+    if (route) p.copy(route);
+    let chosen = !!route;
+    for (let i = 0; !chosen && i < 48; i++) {
       p.copy(state.position).addScaledVector(state.direction, rand(9,18));
       p.x += rand(-9,9); p.y += rand(-5,5); p.z += rand(-9,9);
       if (Math.hypot(p.x,p.z) < WORLD_RADIUS-4 && Math.abs(p.y)<WORLD_HALF_HEIGHT-3
@@ -561,6 +586,7 @@ function addPatrol(target) {
   anchor.x += anchor.x > 0 ? -4 : 4;
   // Never seat a chomper inside ridge rock - it would read as an invisible hazard.
   for (const o of obstacleMeshes) {
+    if (o.halfX!==undefined || o.taper) continue;
     const dx = anchor.x - o.center.x, dz = anchor.z - o.center.z;
     const d = Math.hypot(dx, dz), clear = o.radius + 2.2;
     if (d < clear && Math.abs(anchor.y - o.center.y) < o.verticalRadius + 2) {
@@ -569,6 +595,7 @@ function addPatrol(target) {
     }
   }
   if (currentMap === 'garden' && touchesGardenTree(anchor, 1.6)) anchor.copy(target.position);
+  if (currentMap === 'ice' && terrainHit('ice',obstacleMeshes,anchor,1.6)) anchor.copy(target.position);
   mine.userData.anchor = anchor;
   mine.userData.start = runTime;
   mine.userData.t = Math.random() * Math.PI * 2;
@@ -630,6 +657,7 @@ function updatePatrols(dt) {
       const p = mine.position, radius = Math.hypot(p.x,p.z);
       if (radius > 35) { p.x *= 35/radius; p.z *= 35/radius; }
       p.y = clamp(p.y, floorY(p.x,p.z)+1.2, roofY('ice',p.x,p.z)-1.2);
+      if (terrainHit('ice',obstacleMeshes,p,.85)) p.copy(u.prev);
     }
     const vx = mine.position.x - u.prev.x, vz = mine.position.z - u.prev.z;
     if (vx * vx + vz * vz > 1e-5) mine.rotation.y += shortestTurn(Math.atan2(-vx, -vz) - mine.rotation.y) * Math.min(1, dt * 6);
@@ -719,6 +747,7 @@ function endRun(reason) {
   soloBomb=null;
   queuedSoloBomb=null;
   bombEffects.charges([],state.position);
+  frostEffects?.clear();
   releaseAbility();
   boostOn = beamOn = false; soloBeam.reset(); // a frozen run must not leave the pill lit or the line burning
   document.querySelector('.message-eyebrow').textContent = 'RUN COMPLETE';
@@ -1037,6 +1066,7 @@ function beamBurnsHazards(dt) {
   const species = MAPS[currentMap].enemy.name;
   showToast(species.replace(/^./, letter => letter.toUpperCase()) + (dropped ? ' burned away · Starfruit left' : ' burned away'));
 }
+const frostPull = new THREE.Vector3();
 function updateSnake(dt, elapsed) {
   const cls = race?.joined ? null : classAt(soloClass); // race motion is engine-simulated; only solo wears the stats
   const ab = cls?.ability;
@@ -1065,8 +1095,16 @@ function updateSnake(dt, elapsed) {
   // Turning is untouched by classes everywhere else in the game; the Beam's own
   // downside is the single exception, and only while it fires.
   updateSteering(dt, beamOn ? (ab.turn ?? .25) : 1);
-  const velocity = 7.4 * speed * (cls ? cls.speed : 1) * (boostOn ? (ab.mult ?? 1.5) : 1);
+  const ice = !!frostEffects && !race?.joined;
+  if (ice) frostPlayer.previous.copy(state.position);
+  const velocity = 7.4 * speed * (cls ? cls.speed : 1) * (boostOn ? (ab.mult ?? 1.5) : 1)
+    * (ice && frostPlayer.frostUntil>soloFrostTime ? FROST_SLOW.speed : 1);
   state.position.addScaledVector(state.direction, velocity * dt);
+  if (ice && dt>0) {
+    soloFrostTime+=dt;
+    frostPlayer.x=state.position.x; frostPlayer.y=state.position.y; frostPlayer.z=state.position.z;
+    soloFrost.step(soloFrostTime,frostPlayers);
+  }
   const last = state.trail[0];
   if (!last || last.distanceTo(state.position) >= SEGMENT_SPACING * 0.52) state.trail.unshift(state.trail.pop().copy(state.position));
   snakeRoot.position.copy(state.position);
@@ -1093,8 +1131,13 @@ function updateSnake(dt, elapsed) {
         magnetSide.crossVectors(to, bodyWorldUp);
         if (magnetSide.lengthSq() > 0.01) u.vel.addScaledVector(magnetSide.normalize(), Math.sin(elapsed * 6 + fruit.id) * 16 * k * dt);
         u.vel.multiplyScalar(1 - Math.min(0.9, dt * 2.1));
-        fruit.position.addScaledVector(u.vel, dt);
-        u.pulled = true;
+        if (ice && (terrainHit('ice',obstacleMeshes,frostPull.copy(fruit.position).addScaledVector(u.vel,dt*.5),.42)
+          || terrainHit('ice',obstacleMeshes,frostPull.addScaledVector(u.vel,dt*.5),.42)
+          || outsideArena('ice',frostPull,.45))) u.vel.set(0,0,0);
+        else {
+          fruit.position.addScaledVector(u.vel,dt);
+          u.pulled = true;
+        }
       } else if (u.pulled) releasePull(fruit);
     } else if (u.pulled) releasePull(fruit);
     if (!u.pulled) fruit.position.y = u.baseY + Math.sin(elapsed * 2.2 + fruit.position.x) * 0.17;
@@ -1260,6 +1303,12 @@ function animate(time) {
   const animating=sparks.tick(moving || gameOver || race?.joined ? dt : 0,canvas.height);
   const defeating=enemyDefeats.update(moving || gameOver ? dt : 0);
   const blasting=bombEffects.tick(moving || gameOver || race?.joined ? dt : 0,fxTime);
+  if (frostEffects && moving && (!race?.joined || raceFrostClock)) {
+    const t=race?.joined ? raceFrostClock.time+Math.min(.07,(time-raceFrostClock.arrived)/1000) : soloFrostTime;
+    const spent=race?.joined ? raceFrostClock.spent : soloFrost.spent;
+    if (frostEffects.update(t,spent,dt) && Math.abs(state.position.x)<23 && Math.abs(state.position.z)<21)
+      sound.cue('snow-bell');
+  }
   if (moving || blasting || ((animating || defeating) && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
     const dark = MAPS[currentMap].dark;
     beamLighting.update(dark,bombEffects.flash);
@@ -1627,6 +1676,8 @@ function removePeer(peer) {
 function clearRace() {
   sparks.clear();
   bombEffects.clear();
+  frostEffects?.clear();
+  raceFrostClock=null;
   raceBombCooldown=0;
   raceBombQueued=false;
   raceBlastRespawn=false;
@@ -1751,6 +1802,7 @@ race=setupRooms({
   finish(won){
     sound.cue(won?'win':'finish');
     releaseAbility();
+    frostEffects?.clear();
     soloEffect=null;effectHud(null,0);
     for(const peer of peers.values()) {
       peer.effect=null;
@@ -1781,6 +1833,7 @@ race=setupRooms({
     }
   },
   bombBlocked(){ showToast('Move away from the terrain to queue a bomb'); },
+  frostImpact,
   items(items){items.forEach(raceItem);},
   // Cinders: a burn pulls the golden fruit along the line to wherever the rival
   // stood. The mesh is already on the board from the round's first frame, so this
@@ -1798,7 +1851,8 @@ race=setupRooms({
     raceItem(msg.item);
     if(msg.slot===slot)showToast(msg.chain>1?msg.chain+'-fruit chain  +'+msg.points:(EFFECTS[msg.kind]?.name || '+'+msg.points));
   },
-  frame(players,slot,fruitMoves=[]){
+  frame(players,slot,fruitMoves=[],frost){
+    if (frostEffects && frost) raceFrostClock={time:frost[0],spent:frost[1],arrived:performance.now()};
     for(const {id,x,y,z,pulling} of fruitMoves){
       const mesh=raceItems.get(id);
       if(!mesh)continue;

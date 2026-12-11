@@ -13,8 +13,11 @@ bubbles, schooling fish, seagrass and snapfish. In **Crystal Cavern**,
 your flashlight reveals fruit, fireflies, mineral beds and diving bats. In
 **Cloud Garden**, weave between the branches of a roof-high oak while
 butterflies drift over flower beds and birds patrol overhead. **Frost Igloo**
-is a glowing ice-block dome with sliding seal pups. Ice hawks patrol as
-solo runs advance.
+is a glowing ice-block dome with snowy pine groves, two ice forts, and an arch
+with a high fruit route. Weave around the trees or fly through the fort gates.
+A bell and a dotted arc warn you before a fort lobs a snowball. Hits slow you
+briefly. Seal pups slide around the edge, and ice hawks patrol as solo runs
+advance.
 
 In solo play, catch another fruit within six seconds to extend your chain. Consecutive catches earn an extra 5, 10, then 15 points. Gold arcs around available fruit show how much time you have left. In Crystal Cavern, fruit only shows its arc in your flashlight beam. Advancing a stage brings a golden starfruit into play. Collect it for 25 extra points. Double also multiplies the bonus.
 
