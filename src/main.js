@@ -261,14 +261,19 @@ function setScore(value) {
 }
 document.querySelector('#best').textContent = String(best).padStart(3, '0');
 
+function clearLetterHunt() {
+  if (letterPickups) disposeObject(letterPickups.root);
+  letterHunt=letterPickups=null;
+  letterHud.hidden=true;
+  letterHudAt=0;letterShownIndex=-1;
+}
+
 function clearMap() {
   sparks.clear();
   enemyDefeats.clear();
   bombEffects.clear();
   frostEffects=null;
-  letterHunt=letterPickups=null;
-  letterHud.hidden=true;
-  letterHudAt=0;letterShownIndex=-1;
+  clearLetterHunt();
   soloFrostTime=frostPlayer.frostUntil=0;
   raceFrostClock=null;
   soloFrost.reset();
@@ -469,12 +474,11 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   if (!race?.joined) {
     for (let i = 0; i < SOLO_FRUIT_COUNT; i++) spawnFruit(i === 0);
     placeSoloBoost();
-    const route=!PREVIEW_RUN && createLetterRoute(key,blockers,opening);
+    const route=!PREVIEW_RUN && !progression.letterTime(key) && createLetterRoute(key,blockers,opening);
     if (route) {
       letterHunt=createLetterHunt(key,route);
       letterPickups=createLetterPickups(route);
       world.add(letterPickups.root);
-      mapVisuals.push(letterPickups.root);
     }
   }
   world.updateMatrixWorld(true);
@@ -921,6 +925,10 @@ function bearingArrow(position) {
 }
 
 function updateLetterHunt() {
+  if (progression.letterTime(currentMap)) {
+    clearLetterHunt();
+    return;
+  }
   const result=letterHunt.step(runTime,state.position);
   if (result?.type==='timeout') {
     showToast('Time’s up · Letters respawned');
@@ -932,6 +940,8 @@ function updateLetterHunt() {
       const time=(letterHunt.finishedIn/1000).toFixed(1)+'s';
       progressMenu.announce(LETTER_HUNTS[currentMap].name,reward?.pet ? PETS[reward.pet].name+' unlocked' : 'Finished in '+time);
       sound.cue('unlock');
+      clearLetterHunt();
+      return;
     } else {
       if (letterHunt.index===1) showToast('Spell SNAKE · '+LETTER_HUNTS[currentMap].time+'s');
       sound.cue('letter',letterHunt.index-1);
@@ -939,20 +949,16 @@ function updateLetterHunt() {
   }
   if (!result && runTime<letterHudAt) return;
   letterHudAt=runTime+.12;
-  const {index,finishedIn}=letterHunt;
+  const {index}=letterHunt;
   if (letterShownIndex!==index) {
     for (const [i,chip] of letterChips.entries()) chip.dataset.state=i<index ? 'caught' : i===index ? 'next' : 'waiting';
     letterShownIndex=index;
   }
   const remaining=Math.ceil(letterHunt.remaining(runTime));
-  letterHud.dataset.urgent=String(index>0 && !finishedIn && remaining<=7);
-  let text;
-  if (finishedIn) text='Complete · '+(finishedIn/1000).toFixed(1)+'s';
-  else {
-    const target=letterHunt.route[index];
-    const distance=Math.round(state.position.distanceTo(target));
-    text=bearingArrow(target)+' '+distance+' m · '+(index ? remaining+'s left' : 'Find S');
-  }
+  letterHud.dataset.urgent=String(index>0 && remaining<=7);
+  const target=letterHunt.route[index];
+  const distance=Math.round(state.position.distanceTo(target));
+  const text=bearingArrow(target)+' '+distance+' m · '+(index ? remaining+'s left' : 'Find S');
   if (letterClock.textContent!==text) letterClock.textContent=text;
 }
 
