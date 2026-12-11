@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { caveLightShape } from './cave-flashlight.js';
+import { PORTAL_DETAIL_LAYER } from './portal-camera.js';
 
 // Soft round mote sprite for dust/pollen, generated once so the build stays
 // asset-free.
@@ -74,6 +75,7 @@ export function createAmbience(world, mobile) {
   const petalMesh=new THREE.InstancedMesh(new THREE.SphereGeometry(1,6,3),
     new THREE.MeshBasicMaterial({color:0xffc5b2}),mobile?24:48);
   petalMesh.frustumCulled=false;
+  petalMesh.layers.set(PORTAL_DETAIL_LAYER);
   const dummy=new THREE.Object3D();
   world.add(petalMesh);
   let cfg = AMBIENCE.reef;
@@ -130,6 +132,7 @@ export function createAmbience(world, mobile) {
     };
     const points = new THREE.Points(geometry, material);
     points.frustumCulled = false;
+    points.layers.set(PORTAL_DETAIL_LAYER);
     world.add(points);
     return { points, material, attribute, seeds, count: TOTAL };
   });

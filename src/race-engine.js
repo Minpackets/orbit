@@ -5,6 +5,7 @@ import {
   FRUIT_CATCH_RADIUS,
   MAGNET_PULL,
   classAt,
+  skinHex,
   CLASSES,
   MAX_LENGTH,
   STAR,
@@ -679,7 +680,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           }
           p.portals ??= createPortalPair(p.slot);
           const facing={x:Math.sin(p.yaw)*Math.cos(p.pitch),y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
-          if (firePortal(p.portals,room.map,blockers,p,facing,room.elapsed*dt)) snapshot(room);
+          if (firePortal(p.portals,room.map,blockers,p,facing,room.elapsed*dt,skinHex(p.skin ?? p.slot+1))) snapshot(room);
         } else if (ability === "bomb" && !p.queuedBomb && room.elapsed >= p.readyAt) {
           p.queuedBomb = queueBombAtHead(room.map,blockers,{x:p.x,y:p.y,z:p.z},p.trail);
           if (!p.queuedBomb) {

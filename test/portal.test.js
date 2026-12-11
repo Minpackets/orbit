@@ -1,16 +1,28 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as THREE from "three";
-import { createPortalCamera, PORTAL_VIEW_EXTENT } from "../src/portal-camera.js";
-import { CLASSES } from "../src/race-rules.js";
+import { createPortalCamera, PORTAL_DETAIL_LAYER, PORTAL_VIEW_EXTENT } from "../src/portal-camera.js";
+import { createPortalEffects } from "../src/portal-effects.js";
+import { CLASSES, SKINS, skinHex } from "../src/race-rules.js";
 import { createRace } from "../src/race-engine.js";
 import { addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView, tracePortalShot,
-  PORTAL, PORTAL_ROOM_PROTOCOL } from "../src/portal-rules.js";
+  PORTAL, PORTAL_ROOM_PROTOCOL, portalColor } from "../src/portal-rules.js";
 import { blastHitsSnake, portalTrailForReconnect, seedTrail, snakeContacts, tailHasPassed } from "../src/snake-contact.js";
 
 const point=(x,y,z)=>({x,y,z});
 const north=point(0,0,-1), east=point(1,0,0);
 const riftwalker=CLASSES.findIndex(({ability})=>ability.id==="portal");
+
+test("each skin gets its own color and a hue opposite",()=>{
+  for (const [i] of SKINS.entries()) {
+    const hex=skinHex(i);
+    assert.equal(portalColor(hex,0),hex);
+    const a=new THREE.Color(hex).getHSL({},THREE.SRGBColorSpace);
+    const b=new THREE.Color(portalColor(hex,1)).getHSL({},THREE.SRGBColorSpace);
+    assert.ok(Math.abs(Math.abs(a.h-b.h)-.5)<.006);
+    assert.ok(Math.abs(a.s-b.s)<.012 && Math.abs(a.l-b.l)<.006);
+  }
+});
 
 test("portal shots travel beyond the old cap and attach to their first surface on impact",()=>{
   const pair=createPortalPair(2);
@@ -80,6 +92,44 @@ test("the view projects real exit geometry in parallax and clips the wall behind
   assert.equal(frame(new THREE.Vector3(1,0,-5),entry,exit),false);
 });
 
+test("mobile portal renders use smaller views and leave the main scene settings intact",()=>{
+  for (const mobile of [true,false]) {
+    const scene=new THREE.Scene(), main=new THREE.PerspectiveCamera(60,1,.1,120);
+    scene.fog=new THREE.FogExp2(0x839aa9,.018);
+    scene.background=new THREE.Color(0x334052);
+    const originalBackground=scene.background;
+    const world=new THREE.Group();
+    scene.add(world);
+    const effects=createPortalEffects(world,{matches:false},mobile);
+    const a={...point(0,0,-4),normal:point(0,0,1),side:0,id:1,owner:0};
+    const b={...point(14,0,3),normal:point(-1,0,0),side:1,id:2,owner:0};
+    effects.sync([{owner:0,gates:[a,b]}],0);
+    effects.draw(0,[]);
+    const renders=[];
+    const screen={id:"main"};
+    const renderer={
+      current:screen,
+      getRenderTarget(){return this.current;},
+      setRenderTarget(target){this.current=target;},
+      render(scene,camera){
+        assert.equal(world.getObjectByName("Linked portals").visible,false);
+        renders.push({size:this.current.width,distance:Math.round(camera.far-camera.near),
+          detail:camera.layers.isEnabled(PORTAL_DETAIL_LAYER),depth:!!this.current.depthTexture,density:scene.fog.density});
+      }
+    };
+    effects.updateViews(renderer,scene,main,1);
+    effects.updateViews(renderer,scene,main,1.2,2);
+    assert.equal(renders.length,2);
+    assert.deepEqual(renders.map(({size,distance,detail})=>[size,distance,detail]),
+      mobile ? [[128,44,false],[96,30,false]] : [[320,150,true],[320,150,true]]);
+    assert.ok(renders.every(({density,depth})=>density===.018 && depth===mobile));
+    assert.equal(scene.fog.density,.018);
+    assert.equal(scene.background,originalBackground);
+    assert.equal(renderer.getRenderTarget(),screen);
+    assert.equal(world.getObjectByName("Linked portals").visible,true);
+  }
+});
+
 test("a front crossing preserves momentum, skips the gap, and checks the whole exit",()=>{
   const pair=createPortalPair();
   pair.gates=[{...point(0,0,-5),normal:point(0,0,1)},{...point(16,0,-4),normal:point(-1,0,0)}];
@@ -127,7 +177,7 @@ test("multiplayer sends linked portals, lets another class traverse, and restore
   const messages=[[],[],[]];
   const room=createRace("RIFT42","city",(slot,msg)=>messages[slot].push(msg),"harvest",42);
   const guestId="a".repeat(32);
-  room.add(0,undefined,PORTAL_ROOM_PROTOCOL,undefined,{cls:riftwalker});
+  room.add(0,undefined,PORTAL_ROOM_PROTOCOL,undefined,{cls:riftwalker,skin:4});
   room.add(1,undefined,PORTAL_ROOM_PROTOCOL,guestId,{cls:0});
   room.input(0,{type:"start"});
   const [host,guest]=room.state.players.values();
@@ -143,6 +193,7 @@ test("multiplayer sends linked portals, lets another class traverse, and restore
   assert.equal(guest.portals,null);
   room.input(0,{type:"act"});
   assert.ok(latest(0,"frame").portals[0].shot);
+  assert.equal(latest(1,"frame").portals[0].shot.color,skinHex(4));
   assert.deepEqual(latest(0,"frame").portals[0].gates,[null,null]);
   while (room.state.elapsed<25) {
     now+=1000/30;
@@ -157,6 +208,7 @@ test("multiplayer sends linked portals, lets another class traverse, and restore
   }
   const [pair]=latest(1,"frame").portals;
   assert.ok(pair.gates.every(Boolean));
+  assert.deepEqual(pair.gates.map(gate=>gate.color),[skinHex(4),portalColor(skinHex(4),1)]);
   assert.deepEqual(pair,latest(0,"frame").portals[0]);
   const [entrance,exit]=pair.gates;
   pose(guest,entrance.x+.1,entrance.y,entrance.z,-Math.PI/2);

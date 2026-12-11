@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { PORTAL, portalBasis } from './portal-rules.js';
 
 export const PORTAL_VIEW_EXTENT=PORTAL.radius*1.3;
+export const PORTAL_DETAIL_LAYER=1;
 
 export function createPortalCamera() {
   const camera=new THREE.PerspectiveCamera();
   const relative=new THREE.Vector3();
   const right=new THREE.Vector3(), up=new THREE.Vector3(), back=new THREE.Vector3(), matrix=new THREE.Matrix4();
-  function frame(eye,entrance,exit) {
+  function frame(eye,entrance,exit,viewDistance=150) {
     const entry=portalBasis(entrance.normal);
     relative.subVectors(eye,entrance);
     const depth=relative.dot(entry.normal);
@@ -24,7 +25,7 @@ export function createPortalCamera() {
     const near=depth+.035, scale=near/depth;
     const size=PORTAL_VIEW_EXTENT;
     camera.near=near;
-    camera.far=near+150;
+    camera.far=near+viewDistance;
     camera.projectionMatrix.makePerspective((-size-x)*scale,(size-x)*scale,
       (size-y)*scale,(-size-y)*scale,camera.near,camera.far);
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();

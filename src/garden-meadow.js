@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { PORTAL_DETAIL_LAYER } from './portal-camera.js';
 
 const GOLDEN_ANGLE = 2.399963;
 
@@ -112,6 +113,7 @@ export function createMeadowGrass(radius, heightAt, clock, mobile) {
     grassClump(mobile?4:6,true),grassMaterial(clock,blendRange),sites.length,
   );
   detail.name = 'Meadow grass detail';
+  detail.layers.set(PORTAL_DETAIL_LAYER);
   detail.frustumCulled = false;
   detail.count = 0;
   detail.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

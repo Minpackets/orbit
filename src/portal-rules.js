@@ -1,6 +1,8 @@
+import { Color, SRGBColorSpace } from 'three';
 import { floorY, outsideArena, RADIUS, roofY, wallClearance } from './arena-shape.js';
 import { blockerAt, terrainHit } from './arena-layout.js';
 import { touchesGardenTree } from './garden-tree.js';
+import { CLASSIC_COLOR } from './race-rules.js';
 
 export const PORTAL_ROOM_PROTOCOL=7;
 export const PORTAL={radius:1.56,speed:58,lifetime:20,recharge:.75,exitOffset:.22};
@@ -14,6 +16,13 @@ const delta=(a,b)=>({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z});
 const unit=p=>offset({x:0,y:0,z:0},p,1/Math.hypot(p.x,p.y,p.z));
 const negate=p=>({x:-p.x,y:-p.y,z:-p.z});
 const cross=(a,b)=>({x:a.y*b.z-a.z*b.y,y:a.z*b.x-a.x*b.z,z:a.x*b.y-a.y*b.x});
+
+export function portalColor(snakeColor,side) {
+  if (side===0) return snakeColor;
+  const color=new Color(snakeColor);
+  const {h,s,l}=color.getHSL({},SRGBColorSpace);
+  return color.setHSL((h+.5)%1,s,l,SRGBColorSpace).getHex();
+}
 
 export function portalBasis(normal) {
   const right=unit(cross(Math.abs(normal.y)>.975 ? {x:0,y:0,z:1} : {x:0,y:1,z:0},normal));
@@ -106,7 +115,7 @@ function mountPortal(map,blockers,impact,other,direction) {
   return {...gate,normal};
 }
 
-export function firePortal(pair,map,blockers,head,direction,time) {
+export function firePortal(pair,map,blockers,head,direction,time,snakeColor=CLASSIC_COLOR) {
   if (pair.shot || time<pair.readyAt) return false;
   if (time>=pair.endAt) {
     pair.gates=[null,null];
@@ -115,10 +124,10 @@ export function firePortal(pair,map,blockers,head,direction,time) {
   const from={x:head.x,y:head.y,z:head.z};
   const impact=tracePortalShot(map,blockers,from,direction);
   if (!impact) return false;
-  const side=pair.next,id=++pair.serial;
+  const side=pair.next,id=++pair.serial,color=portalColor(snakeColor,side);
   const mount=mountPortal(map,blockers,impact,pair.gates[1-side],direction);
-  pair.shot={from,to:impact.hit,mount:mount ? {...mount,owner:pair.owner,side,id} : null,
-    start:time,checked:time,arrives:time+impact.distance/PORTAL.speed,side,id};
+  pair.shot={from,to:impact.hit,mount:mount ? {...mount,owner:pair.owner,side,id,color} : null,
+    start:time,checked:time,arrives:time+impact.distance/PORTAL.speed,side,id,color};
   pair.readyAt=time+PORTAL.recharge;
   return true;
 }
@@ -134,7 +143,7 @@ export function advancePortalShot(pair,time,occupied) {
       const point=offset(shot.from,delta(shot.to,shot.from),(at-shot.start)/Math.max(.001,shot.arrives-shot.start));
       if (occupied(point,at)) {
         pair.shot=null;
-        return {point,placed:false,linked:false};
+        return {point,color:shot.color,placed:false,linked:false};
       }
     }
     shot.checked=end;
@@ -147,7 +156,7 @@ export function advancePortalShot(pair,time,occupied) {
     pair.next=1-shot.side;
     pair.endAt=time+PORTAL.lifetime;
   }
-  return {point:shot.to,placed:!!shot.mount,linked:!!shot.mount && pair.gates.every(Boolean)};
+  return {point:shot.to,color:shot.color,placed:!!shot.mount,linked:!!shot.mount && pair.gates.every(Boolean)};
 }
 
 export function portalView(pair,time) {
@@ -155,7 +164,7 @@ export function portalView(pair,time) {
   const remaining=Math.max(0,Math.ceil(pair.endAt-time));
   const shot=pair.shot;
   return {owner:pair.owner,gates:remaining ? pair.gates : [null,null],remaining,next:pair.next,
-    ...(shot ? {shot:{from:shot.from,to:shot.to,id:shot.id,side:shot.side,
+    ...(shot ? {shot:{from:shot.from,to:shot.to,id:shot.id,side:shot.side,color:shot.color,
       progress:Math.min(1,(time-shot.start)/Math.max(.001,shot.arrives-shot.start))}} : {})};
 }
 

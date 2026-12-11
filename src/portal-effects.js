@@ -1,8 +1,14 @@
 import * as THREE from 'three';
-import { portalBasis } from './portal-rules.js';
-import { createPortalCamera, PORTAL_VIEW_EXTENT } from './portal-camera.js';
+import { portalBasis, portalColor } from './portal-rules.js';
+import { createPortalCamera, PORTAL_DETAIL_LAYER, PORTAL_VIEW_EXTENT } from './portal-camera.js';
+import { CLASSIC_COLOR } from './race-rules.js';
 
-const teal=new THREE.Color(0x36e3ba), pink=new THREE.Color(0xf568c8);
+const desktopView={size:320,distance:150,interval:.018,refresh:.031};
+const mobileViews=[
+  {size:128,distance:44,interval:.045,refresh:.074},
+  {size:112,distance:36,interval:.065,refresh:.087},
+  {size:96,distance:30,interval:.080,refresh:.102},
+];
 const vertexShader=`
   varying vec2 q;
   void main() {
@@ -14,12 +20,15 @@ function gateMaterial() {
   return new THREE.ShaderMaterial({
     transparent:true,side:THREE.DoubleSide,depthWrite:false,forceSinglePass:true,
     uniforms:{tint:{value:new THREE.Color()},clock:{value:0},charge:{value:0},linked:{value:0},opacity:{value:1},
-      viewMap:{value:null},showView:{value:0}},
+      viewMap:{value:null},showView:{value:0},viewDepth:{value:null},
+      viewNear:{value:0},viewFar:{value:0},viewHaze:{value:new THREE.Color()}},
     vertexShader,
     fragmentShader:`
       uniform vec3 tint;
       uniform float clock,charge,linked,opacity,showView;
-      uniform sampler2D viewMap;
+      uniform sampler2D viewMap,viewDepth;
+      uniform float viewNear,viewFar;
+      uniform vec3 viewHaze;
       varying vec2 q;
       void main() {
         float r=length(q)*1.30;
@@ -36,11 +45,20 @@ function gateMaterial() {
         float face=gl_FrontFacing ? 1. : .48;
         vec3 ink=tint*(.085+linked*.19+spiral*.12+stars*.88);
         vec3 edgeLight=tint*(.34*haze+.55*haze*threads+rim*(1.15+charge))
-          +vec3(.70,.86,.91)*(rim*.76+shards*haze*.45);
+          +mix(tint,vec3(.94,.96,1.),.67)*(rim*.60+shards*haze*.45);
         vec3 rgb=mix(edgeLight+ink*inside,edgeLight,1.-face);
         float alpha=clamp(haze*.43+rim*.92+inside*(.39+linked*.36)*face,0.,1.);
         if (gl_FrontFacing && showView>.5 && r<1.) {
-          vec3 scenery=texture2D(viewMap,q*.5+.5).rgb;
+          vec2 uv=q*.5+.5;
+          vec3 scenery=texture2D(viewMap,uv).rgb;
+          if(viewFar>0.) {
+            float depth=texture2D(viewDepth,uv).r;
+            float span=viewFar-viewNear;
+            float beyondExit=(viewNear*viewFar)/(viewFar-depth*span)-viewNear;
+            // Background pixels already show the habitat sky. Soften only
+            // geometry near the shorter mobile clipping plane.
+            if(depth<.99999) scenery=mix(scenery,viewHaze,smoothstep(span*.63,span,beyondExit));
+          }
           float glass=1.-smoothstep(.973,.998,r);
           rgb=mix(rgb,scenery+edgeLight*.57,glass);
           alpha=max(alpha,glass);
@@ -52,7 +70,7 @@ function gateMaterial() {
   });
 }
 
-export function createPortalEffects(world,reducedMotion,mobile) {
+export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CLASSIC_COLOR) {
   const group=new THREE.Group();
   group.name='Linked portals';
   world.add(group);
@@ -77,6 +95,7 @@ export function createPortalEffects(world,reducedMotion,mobile) {
   const right=new THREE.Vector3(), up=new THREE.Vector3(), normal=new THREE.Vector3(), matrix=new THREE.Matrix4();
   const forward=new THREE.Vector3(0,0,1), boltDirection=new THREE.Vector3();
   const portalCamera=createPortalCamera();
+  if (!mobile) portalCamera.camera.layers.enable(PORTAL_DETAIL_LAYER);
   const frustum=new THREE.Frustum(), bounds=new THREE.Sphere(new THREE.Vector3(),PORTAL_VIEW_EXTENT);
   const screenEye=new THREE.Vector3();
   let lastRender=-Infinity;
@@ -120,7 +139,7 @@ export function createPortalEffects(world,reducedMotion,mobile) {
       }
       slot.entrance=gate;
       slot.exit=exit;
-      light.tint.value.copy(gate.side===0 ? teal : pink);
+      light.tint.value.setHex(gate.color ?? portalColor(ownerColor(gate.owner),gate.side));
       light.clock.value=reducedMotion.matches ? 0 : time;
       const burst=flares.findLast(effect=>gateKey(effect.gate)===key);
       const age=time-Math.max(slot.flashAt,burst?.time ?? -Infinity);
@@ -140,39 +159,51 @@ export function createPortalEffects(world,reducedMotion,mobile) {
       bolt.position.copy(shot.from).lerp(shot.to,shot.progress);
       boltDirection.subVectors(shot.to,shot.from).normalize();
       bolt.quaternion.setFromUnitVectors(forward,boltDirection);
-      bolt.material.color.copy(shot.side===0 ? teal : pink).multiplyScalar(2.7);
+      bolt.material.color.setHex(shot.color ?? portalColor(ownerColor(owner),shot.side)).multiplyScalar(2.7);
       bolt.visible=true;
     }
   }
 
-  function updateViews(renderer,scene,camera,now) {
-    if (now-lastRender<(mobile ? .045 : .018) || !slots.some(slot=>slot.exit)) return;
+  function updateViews(renderer,scene,camera,now,quality=0) {
+    const view=mobile ? mobileViews[quality] ?? mobileViews[0] : desktopView;
+    if (now-lastRender<view.interval || !slots.some(slot=>slot.exit)) return;
     camera.updateMatrixWorld();
     screenEye.setFromMatrixPosition(camera.matrixWorld);
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     let chosen=null;
     for (const slot of slots) {
-      if (!slot.exit || now-slot.lastView<(mobile ? .074 : .031)) continue;
+      if (!slot.exit || now-slot.lastView<view.refresh) continue;
       bounds.center.copy(slot.entrance);
       if (!frustum.intersectsSphere(bounds)) continue;
       normal.subVectors(screenEye,slot.entrance);
       if (normal.dot(slot.entrance.normal)<=.08) continue;
       if (!chosen || slot.lastView<chosen.lastView) chosen=slot;
     }
-    if (!chosen || !portalCamera.frame(screenEye,chosen.entrance,chosen.exit)) return;
-    const size=mobile ? 192 : 320;
-    chosen.target??=new THREE.WebGLRenderTarget(size,size);
+    if (!chosen || !portalCamera.frame(screenEye,chosen.entrance,chosen.exit,view.distance)) return;
+    if (!chosen.target) {
+      const depthTexture=mobile ? new THREE.DepthTexture(view.size,view.size,THREE.UnsignedShortType) : null;
+      chosen.target=new THREE.WebGLRenderTarget(view.size,view.size,{depthTexture});
+    }
+    else if (chosen.target.width!==view.size) chosen.target.setSize(view.size,view.size);
     const target=renderer.getRenderTarget();
+    const background=scene.background, haze=mobile ? scene.fog?.color : null;
     group.visible=false; // Keep the render targets free of feedback and nested portal passes.
     try {
+      if (haze && background?.isColor) scene.background=haze;
       renderer.setRenderTarget(chosen.target);
       renderer.render(scene,portalCamera.camera);
     } finally {
+      scene.background=background;
       renderer.setRenderTarget(target);
       group.visible=true;
     }
-    chosen.mesh.material.uniforms.viewMap.value=chosen.target.texture;
-    chosen.mesh.material.uniforms.showView.value=1;
+    const uniforms=chosen.mesh.material.uniforms;
+    uniforms.viewMap.value=chosen.target.texture;
+    uniforms.viewDepth.value=chosen.target.depthTexture;
+    uniforms.viewNear.value=portalCamera.camera.near;
+    uniforms.viewFar.value=haze ? portalCamera.camera.far : 0;
+    if (haze) uniforms.viewHaze.value.copy(haze);
+    uniforms.showView.value=1;
     lastRender=chosen.lastView=now;
   }
   function gateKey(gate,owner=gate.owner ?? 0) {

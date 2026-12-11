@@ -74,9 +74,15 @@ export function createPickupEffects(scene, mobile) {
     clock = 0,
     end = 0;
   const color = new THREE.Color();
+  const accent = new THREE.Color(), accentLight = new THREE.Color();
+  const pale = new THREE.Color(0xfff5fa);
   return {
-    burst(point, kind, spread = 1) {
+    burst(point, kind, spread = 1, customHex) {
       const palette = palettes[kind] || palettes.apple;
+      if (customHex!==undefined) {
+        accent.setHex(customHex);
+        accentLight.copy(accent).lerp(pale,.42);
+      }
       const count = motion.matches ? 6 : mobile ? 21 : 32;
       const { position, velocity, tint, life } = geometry.attributes;
       for (let i = 0; i < count; i++) {
@@ -97,7 +103,8 @@ export function createPickupEffects(scene, mobile) {
           y * speed + 0.65,
           Math.sin(angle) * radial * speed,
         );
-        color.setHex(palette[i % 2]);
+        if (customHex===undefined) color.setHex(palette[i % 2]);
+        else color.copy(i%2 ? accentLight : accent);
         tint.setXYZ(index, color.r, color.g, color.b);
         life.setXYZ(
           index,

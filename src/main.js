@@ -15,7 +15,8 @@ import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
 import { createBeam, createBeamLighting } from './beam.js';
 import { createBombEffects } from './bomb-effects.js';
 import { createPortalEffects } from './portal-effects.js';
-import { PORTAL_TRAIL_SAMPLES, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView } from './portal-rules.js';
+import { PORTAL_DETAIL_LAYER } from './portal-camera.js';
+import { PORTAL_TRAIL_SAMPLES, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalColor, portalCrossing, portalView } from './portal-rules.js';
 import { bombDamage, queueBombAtHead } from './bomb-rules.js';
 import { blastHitsSnake, tailHasPassed } from './snake-contact.js';
 import { createEnemyDefeats } from './enemy-defeat.js';
@@ -74,6 +75,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const canvas = document.querySelector('#game');
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(63, innerWidth / innerHeight, 0.1, 180);
+camera.layers.enable(PORTAL_DETAIL_LAYER);
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE, alpha: false, powerPreference: 'high-performance' });
 const mobileScales = [1.15, 0.95, 0.78];
 let mobileScaleIndex = 0;
@@ -1076,7 +1078,8 @@ function makeBeam() {
 }
 const soloBeam = makeBeam();
 const bombEffects = createBombEffects(world,(digit,armed)=>sound.cue(armed?'bomb-arm':'bomb-tick',digit),reducedMotion.matches);
-const portalEffects=createPortalEffects(world,reducedMotion,MOBILE);
+const portalOwnerColor=owner=>skinHex(race?.joined ? skinOf(owner) : soloSkin);
+const portalEffects=createPortalEffects(world,reducedMotion,MOBILE,portalOwnerColor);
 let soloPortals=createPortalPair(), racePortals=[], racePortalCooldown=0;
 const visiblePortalSeams=[];
 let soloBomb = null, queuedSoloBomb = null, soloBombCooldown = 0;
@@ -1100,13 +1103,13 @@ function useAbility(ability) {
     if (!racePortalCooldown) race.activate();
     return;
   }
-  if (firePortal(soloPortals,currentMap,obstacleMeshes,state.position,state.direction,runTime)) sound.cue('portal-cast');
+  if (firePortal(soloPortals,currentMap,obstacleMeshes,state.position,state.direction,runTime,portalOwnerColor(0))) sound.cue('portal-cast');
 }
 
 function portalBlocked(message='Aim at a clear wall, roof, or floor') {showToast(message);}
 
-function portalImpact({point,placed,linked},local) {
-  sparks.burst(point,'portal',placed ? 1.18 : .66);
+function portalImpact({point,placed,linked,color},local) {
+  sparks.burst(point,'portal',placed ? 1.18 : .66,color);
   if (local || state.position.distanceToSquared(point)<24**2)
     sound.cue(linked ? 'portal-link' : 'portal-impact');
   if (local && !placed) portalBlocked();
@@ -1122,8 +1125,9 @@ function rememberTransit(snake,transit) {
 }
 
 function portalTravelFeedback(local,transit) {
-  sparks.burst(transit.entry,'portal',.9);
-  sparks.burst(transit.exit,'portal',1.25);
+  const {entryGate,exitGate}=transit;
+  sparks.burst(transit.entry,'portal',.9,entryGate.color ?? portalColor(portalOwnerColor(entryGate.owner),entryGate.side));
+  sparks.burst(transit.exit,'portal',1.25,exitGate.color ?? portalColor(portalOwnerColor(exitGate.owner),exitGate.side));
   if (local) {
     camera.position.copy(state.position);
     chase(.28);
@@ -1564,7 +1568,7 @@ function animate(time) {
       for (const {snake} of peers.values()) visiblePortalSeams.push(...(snake.portalSeams ?? []));
     } else visiblePortalSeams.push(...(state.portalSeams ?? []));
     portalEffects.draw(fxTime,visiblePortalSeams);
-    portalEffects.updateViews(renderer,scene,camera,time/1000);
+    portalEffects.updateViews(renderer,scene,camera,time/1000,mobileScaleIndex);
 
     if (waterPass) waterPass.update(time / 1000);
     if (composer) composer.render();
