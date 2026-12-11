@@ -28,7 +28,7 @@ test('each habitat fits the five-letter route to its seeded terrain',()=>{
   }
 });
 
-test('S starts the timer, out-of-order letters wait, and expiry respawns the full word',()=>{
+test('a timeout clears collected letters and each retry has to spell the full word',()=>{
   const route=Array.from(SNAKE_LETTERS,(_letter,index)=>({x:index*9,y:0,z:0}));
   const hunt=createLetterHunt('ice',route);
   const limit=LETTER_HUNTS.ice.time;
@@ -38,10 +38,21 @@ test('S starts the timer, out-of-order letters wait, and expiry respawns the ful
   assert.equal(hunt.step(104,route[2]),null);
   assert.equal(hunt.remaining(104),limit-2);
   assert.equal(hunt.step(105,route[1]).letter,'N');
+  assert.equal(hunt.collected,'SN');
   assert.equal(hunt.step(102+limit,route[2]).type,'timeout');
   assert.equal(hunt.index,0);
+  assert.equal(hunt.collected,'');
   assert.equal(hunt.finishedIn,0);
   assert.deepEqual(hunt.route,route);
+  assert.equal(hunt.step(151,route[1]),null);
+  assert.equal(hunt.step(152,route[0]).letter,'S');
+  assert.equal(hunt.collected,'S');
+  assert.equal(hunt.remaining(152),limit);
+  assert.equal(hunt.step(154,route[2]),null);
+  assert.equal(hunt.step(156,route[4]),null);
+  assert.equal(hunt.step(152+limit,route[1]).type,'timeout');
+  assert.equal(hunt.collected,'');
+  assert.equal(hunt.finishedIn,0);
   const result=route.map((position,index)=>hunt.step(200+index*4.125,position));
   assert.equal(result.map(event=>event.letter).join(''),SNAKE_LETTERS);
   assert.equal(result.at(-1).type,'finish');

@@ -10,6 +10,8 @@ export const ARENA_RATINGS = {
   ice: { scores:starScores, reward:"arctic-hood" },
 };
 const previousThreeStarScores = { reef:240, crystal:180, garden:270, ice:220 };
+// Runs cleared under the original limits still unlock their pets.
+const previousLetterLimits = { reef:38, crystal:48, garden:42, ice:40 };
 
 export const COSMETICS = {
   "dive-kit": { name:"Dive Mask & Snorkel", theme:"reef" },
@@ -72,7 +74,8 @@ function normalize(raw) {
       .filter(([series,total])=>validSeries(series) && count(total)).slice(-64)),
     letterTimes:Object.fromEntries(maps.map(map=>{
       const time=count(raw?.letterTimes?.[map]);
-      return [map,time<=LETTER_HUNTS[map].time*1000 ? time : 0];
+      const limit=Math.max(previousLetterLimits[map],LETTER_HUNTS[map].time);
+      return [map,time<=limit*1000 ? time : 0];
     })),
     equipped:validCosmetic(raw?.equipped),
     equippedPet:validPet(raw?.equippedPet),

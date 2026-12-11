@@ -99,6 +99,7 @@ button:disabled { cursor:default; opacity:.48 }
 #letter-hunt { position:absolute; z-index:19; pointer-events:none; top:calc(var(--top) + 104px + env(safe-area-inset-top)); left:max(var(--edge),env(safe-area-inset-left)); padding:6px 8px; border-radius:8px; font:600 10px var(--mono) }
 #letter-word { display:flex; gap:3px }
 #letter-word span { display:grid; place-items:center; width:20px; height:20px; color:#a8bcb3; border:1px solid #405452; border-radius:4px }
+#letter-word span:empty::before { content:""; width:4px; height:4px; border-radius:50%; background:currentColor; opacity:.55 }
 #letter-word span[data-state="next"] { color:#ffe6a1; border-color:#e8bf73; background:#433822 }
 #letter-word span[data-state="caught"] { color:#f9edc9; background:#735d36; border-color:#9c7c47 }
 #letter-clock { display:block; color:#dce9df; margin-top:5px; font-size:inherit; white-space:nowrap }

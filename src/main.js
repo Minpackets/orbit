@@ -203,10 +203,10 @@ const state = {
 let frostEffects, soloFrostTime=0, raceFrostClock;
 let letterHunt, letterPickups, letterHudAt=0, letterShownIndex=-1;
 const letterHud=document.querySelector('#letter-hunt'), letterClock=document.querySelector('#letter-clock');
-const letterChips=Array.from(SNAKE_LETTERS,letter=>{
+const letterWord=document.querySelector('#letter-word');
+const letterChips=Array.from(SNAKE_LETTERS,()=>{
   const chip=document.createElement('span');
-  chip.textContent=letter;
-  document.querySelector('#letter-word').append(chip);
+  letterWord.append(chip);
   return chip;
 });
 const frostPlayer={previous:new THREE.Vector3(),frostUntil:0};
@@ -931,7 +931,7 @@ function updateLetterHunt() {
   }
   const result=letterHunt.step(runTime,state.position);
   if (result?.type==='timeout') {
-    showToast('Time’s up · Letters respawned');
+    showToast('Time’s up · Progress reset');
     sound.cue('letter-retry');
   } else if (result) {
     sparks.burst(result.position,'starfruit',.7);
@@ -949,16 +949,21 @@ function updateLetterHunt() {
   }
   if (!result && runTime<letterHudAt) return;
   letterHudAt=runTime+.12;
-  const {index}=letterHunt;
+  const {index,collected}=letterHunt;
   if (letterShownIndex!==index) {
-    for (const [i,chip] of letterChips.entries()) chip.dataset.state=i<index ? 'caught' : i===index ? 'next' : 'waiting';
+    for (const [i,chip] of letterChips.entries()) {
+      chip.textContent=collected[i] ?? '';
+      chip.dataset.state=i<index ? 'caught' : i===index ? 'next' : 'waiting';
+    }
+    letterWord.setAttribute('aria-label',`${index} of ${SNAKE_LETTERS.length} letters collected${collected ? ' · '+collected : ''}`);
     letterShownIndex=index;
   }
   const remaining=Math.ceil(letterHunt.remaining(runTime));
   letterHud.dataset.urgent=String(index>0 && remaining<=7);
   const target=letterHunt.route[index];
   const distance=Math.round(state.position.distanceTo(target));
-  const text=bearingArrow(target)+' '+distance+' m · '+(index ? remaining+'s left' : 'Find S');
+  const targetLabel=index ? 'Next '+SNAKE_LETTERS[index] : 'Find S';
+  const text=`${bearingArrow(target)} ${targetLabel} · ${distance}m${index ? ' · '+remaining+'s' : ''}`;
   if (letterClock.textContent!==text) letterClock.textContent=text;
 }
 

@@ -3,10 +3,10 @@ import { terrainHit } from './arena-layout.js';
 
 export const SNAKE_LETTERS = 'SNAKE';
 export const LETTER_HUNTS = {
-  reef: { name:'Reef Letter Hunt', time:38, pet:'seal-pup' },
-  crystal: { name:'Cavern Letter Hunt', time:48, pet:'kitten' },
-  garden: { name:'Garden Letter Hunt', time:42, pet:'kitten' },
-  ice: { name:'Igloo Letter Hunt', time:40, pet:'seal-pup' },
+  reef: { name:'Reef Letter Hunt', time:23, pet:'seal-pup' },
+  crystal: { name:'Cavern Letter Hunt', time:33, pet:'kitten' },
+  garden: { name:'Garden Letter Hunt', time:27, pet:'kitten' },
+  ice: { name:'Igloo Letter Hunt', time:25, pet:'seal-pup' },
 };
 
 // These lines lead players through different parts of each habitat. Each leg
@@ -72,24 +72,26 @@ function fitRoute(map,blockers,opening,goals,smooth) {
 
 export function createLetterHunt(map,route) {
   const limit=LETTER_HUNTS[map].time;
-  let index=0, startedAt=null, finishedIn=0;
+  let collected='', startedAt=null, finishedIn=0;
   return {
     route,
-    get index() { return index; },
+    get index() { return collected.length; },
+    get collected() { return collected; },
     get finishedIn() { return finishedIn; },
     remaining(time) { return startedAt===null ? limit : Math.max(0,limit-(time-startedAt)); },
     step(time,head) {
       if (finishedIn) return null;
       if (startedAt!==null && time-startedAt>=limit) {
-        index=0;
+        collected='';
         startedAt=null;
         return {type:'timeout'};
       }
-      const position=route[index];
+      const position=route[collected.length];
       if (Math.hypot(head.x-position.x,head.y-position.y,head.z-position.z)>1.5) return null;
       startedAt??=time;
-      const letter=SNAKE_LETTERS[index++];
-      if (index===SNAKE_LETTERS.length) {
+      const letter=SNAKE_LETTERS[collected.length];
+      collected+=letter;
+      if (collected===SNAKE_LETTERS) {
         finishedIn=Math.max(1,Math.round((time-startedAt)*1000));
         return {type:'finish',letter,position};
       }

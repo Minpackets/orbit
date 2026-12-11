@@ -114,7 +114,7 @@ test("timed letter hunts unlock the map's pet and save best times independently 
   assert.equal(progress.equippedPet,null);
   assert.equal(progress.equipPet("kitten"),false);
   assert.equal(progress.equipPet("invalid-pet"),false);
-  assert.equal(progress.recordLetterHunt("ice",40001),null);
+  assert.equal(progress.recordLetterHunt("ice",25001),null);
   assert.equal(progress.recordLetterHunt("unknown",38001),null);
   assert.equal(progress.letterTime("ice"),0);
   assert.deepEqual(progress.recordLetterHunt("ice",18200),{pet:"seal-pup"});
@@ -125,7 +125,7 @@ test("timed letter hunts unlock the map's pet and save best times independently 
   assert.equal(reloaded.letterTime("ice"),18200);
   assert.deepEqual(reloaded.recordLetterHunt("ice",17000),{pet:null});
   assert.deepEqual(reloaded.recordLetterHunt("reef",21000),{pet:null});
-  assert.deepEqual(reloaded.recordLetterHunt("garden",31000),{pet:"kitten"});
+  assert.deepEqual(reloaded.recordLetterHunt("garden",24000),{pet:"kitten"});
   assert.equal(reloaded.equipPet("seal-pup"),true);
   assert.equal(reloaded.equip(null),true);
   assert.equal(reloaded.equippedPet,"seal-pup");
@@ -136,6 +136,16 @@ test("timed letter hunts unlock the map's pet and save best times independently 
   assert.equal(saved.equippedPet,"kitten");
   assert.equal(saved.equipPet(null),true);
   assert.equal(saved.equipped,"dive-kit");
+});
+
+test("saved hunt completions and equipped pets survive shorter timers",()=>{
+  const letterTimes={reef:38000,crystal:48000,garden:42000,ice:40000};
+  const storage=memoryStorage([[PROGRESS_KEY,JSON.stringify({letterTimes,equippedPet:"seal-pup"})]]);
+  const progress=createProgression(storage);
+  for (const [map,time] of Object.entries(letterTimes)) assert.equal(progress.letterTime(map),time);
+  assert.equal(progress.equippedPet,"seal-pup");
+  assert.equal(progress.equipPet("kitten"),true);
+  assert.equal(createProgression(storage).equippedPet,"kitten");
 });
 
 test("multiplayer relays gear and pet slots and preserves the round's equipment on reconnect",()=>{
