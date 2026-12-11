@@ -25,8 +25,8 @@ test("both clients receive the host's arena seed and start on that terrain", () 
   }
 });
 
-test("starting routes clear the shared terrain in all four arenas", () => {
-  for (const map of ["reef", "crystal", "garden", "ice"]) {
+test("starting routes clear the shared terrain in every arena", () => {
+  for (const map of ["reef", "crystal", "garden", "ice", "city"]) {
     for (const seed of [0, 1, 1022213623, 0xc66068bf, 0xffffffff]) {
       const { blockers } = createArenaLayout(map, seed);
       const { position, direction } = soloOpening(map, blockers);

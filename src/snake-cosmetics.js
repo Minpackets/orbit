@@ -212,6 +212,44 @@ function topHat(add) {
   }
 }
 
+function executive(add) {
+  const felt=standard(0x343747,{roughness:.82});
+  const ribbon=standard(0x1d1d2c,{roughness:.46});
+  const shirt=standard(0xf3e8d4,{roughness:.87,side:THREE.DoubleSide});
+  const tie=standard(0x9d2d57,{roughness:.47,side:THREE.DoubleSide});
+  const gold=standard(0xe1ae68,{roughness:.43,metalness:.36});
+  const profile=[[0,.343],[.49,.342],[.626,.318],[.658,.332],[.661,.365],[.624,.386],[.484,.409],
+    [.467,.461],[.462,.562],[.441,.68],[.408,.748],[.342,.785],[.229,.817],[0,.817]];
+  const hat=new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),36).scale(1,1,.89);
+  const p=hat.attributes.position;
+  for (let i=0;i<p.count;i++) {
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+    const dent=THREE.MathUtils.smoothstep(y,.62,.81)*Math.exp(-(x*x)*41)*.089;
+    const tilt=(1-THREE.MathUtils.smoothstep(y,.39,.47))*(Math.abs(x)*.042+z*.061);
+    p.setXYZ(i,x,y-dent+tilt,z+.095);
+  }
+  hat.computeVertexNormals();
+  add(hat,felt);
+  add(new THREE.LatheGeometry([[.467,.425],[.476,.431],[.468,.51],[.461,.521]]
+    .map(([r,y])=>new THREE.Vector2(r,y)),36).scale(1,1,.89).translate(0,0,.095),ribbon);
+  add(oval(.354,.476,-.190,.042,.026,.023),gold);
+
+  const collar=loop(.535,.359,.354,.014);
+  add(tube(collar,.032,true),shirt);
+  for (const side of [-1,1]) {
+    const points=new THREE.Shape();
+    points.moveTo(-.165,.04);points.lineTo(.148,.112);points.lineTo(.062,-.174);points.lineTo(-.165,.04);
+    add(new THREE.ShapeGeometry(points,4).rotateY(side*2.37).rotateX(-.25)
+      .translate(side*.372,-.213,.259),shirt);
+  }
+  const drop=new THREE.Shape();
+  drop.moveTo(-.046,.022);drop.quadraticCurveTo(-.072,-.125,-.088,-.313);
+  drop.lineTo(-.003,-.399);drop.lineTo(.102,-.302);drop.quadraticCurveTo(.063,-.088,.048,.027);drop.closePath();
+  add(new THREE.ShapeGeometry(drop,9).rotateZ(-.12).rotateY(2.24).rotateX(-.25).translate(.389,-.291,.111),tie);
+  add(oval(.393,-.269,.119,.067,.056,.049),tie);
+  add(new THREE.BoxGeometry(.123,.023,.027).rotateY(-.66).rotateZ(-.13).translate(.437,-.467,.12),gold);
+}
+
 function makeCosmetic(id) {
   const root=new THREE.Group();
   root.name="Snake cosmetic";
@@ -229,6 +267,7 @@ function makeCosmetic(id) {
   if (id==="blast-goggles") goggles(add,"blast");
   if (id==="pirate-hat") tricorn(add);
   if (id==="top-hat") topHat(add);
+  if (id==="business-suit") executive(add);
   for (const [material,geometry] of parts) {
     const mesh=new THREE.Mesh(mergeGeometries(geometry),material);
     mesh.receiveShadow=true;

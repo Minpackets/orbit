@@ -300,11 +300,56 @@ function batRig(root,mesh) {
   };
 }
 
+function owlGeometry() {
+  const brown=new THREE.Color(0x79543b), down=new THREE.Color(0xdfbc91), fleck=new THREE.Color(0xb17849);
+  const color=new THREE.Color();
+  const feathers=(x,y,z)=>color.copy(brown).lerp(down,
+    .8*THREE.MathUtils.smoothstep(-z,-.04,.41)).lerp(fleck,
+      .43*(.5+.5*Math.cos(z*19+x*19+y*15))**6);
+  const body=[oval(0,.351,.098,.313,.326,.36,feathers),oval(0,.325,-.128,.233,.255,.196,feathers)];
+  const face=[oval(0,.025,0,.365,.313,.288,feathers)];
+  for (const side of [-1,1]) {
+    body.push(oval(side*.152,.052,-.18,.106,.056,.122,solid(0x9a6a49),12));
+    for (let toe=0;toe<3;toe++) body.push(oval(side*.154+(toe-1)*.056,.041,-.261,.027,.027,.092,solid(0xd0a15e),9));
+    face.push(oval(side*.128,.005,-.192,.195,.196,.117,solid(0xe9cda8)),
+      oval(side*.154,.034,-.277,.128,.126,.043,solid(0xab784f)),
+      oval(side*.154,.035,-.306,.107,.108,.045,solid(0xf6b94a)),
+      oval(side*.155,.034,-.343,.069,.075,.024,solid(0x28212d)),
+      oval(side*.134,.068,-.366,.022,.023,.01,solid(0xfff5db),10),
+      oval(side*.227,.216,-.046,.098,.079,.079,feathers));
+  }
+  face.push(paint(new THREE.ConeGeometry(.062,.131,10).rotateX(-2.3).translate(0,-.111,-.326),solid(0xc48c49)));
+  const wing=[oval(.091,-.059,.127,.117,.213,.273,feathers),
+    ...[0,1,2].map(i=>oval(.143,-.077-i*.052,.236+i*.038,.072,.073,.205-i*.016,feathers,12))];
+  return {body:merge(body),head:merge(face),wing:merge(wing)};
+}
+
+function owlRig(root,mesh) {
+  root.scale.setScalar(.56);
+  const head=mesh('head');
+  head.position.set(0,.562,-.20);
+  const wings=[-1,1].map(side=>{
+    const wing=mesh('wing');
+    wing.position.set(side*.224,.414,.073);
+    wing.scale.x=side;
+    return {wing,side};
+  });
+  return (time,cheer,motion)=>{
+    head.rotation.set(motion ? .078*Math.sin(time*3.4)-.2*cheer : 0,
+      motion ? .43*Math.sin(time*1.31) : -.15,motion ? .12*Math.sin(time*2.15) : 0);
+    for (const {wing,side} of wings) {
+      wing.rotation.z=side*(.07+(motion ? .06*Math.sin(time*5.7)+cheer*.98 : 0));
+    }
+    root.position.y=.006+(motion ? cheer*.16+.008*Math.sin(time*3.2) : 0);
+  };
+}
+
 const models={
   'seal-pup': {geometry:()=>({body:pupGeometry(),flipper:flipperGeometry()}), rig:sealRig},
   kitten: {geometry:kittenGeometry,rig:kittenRig},
   octopus: {geometry:octopusGeometry,rig:octopusRig},
   'bat-pup': {geometry:batGeometry,rig:batRig},
+  owl: {geometry:owlGeometry,rig:owlRig},
 };
 
 function makePet(id) {

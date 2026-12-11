@@ -264,16 +264,64 @@ function raptor(root, ice = false) {
   makeRaptorWings(root,feathers,ice);
 }
 
+function feralCat(root) {
+  const dark=rgb(0x44383b), ochre=rgb(0xa37350), cream=rgb(0xd9ad83), tint=new THREE.Color();
+  const tabby=(x,y,z)=>tint.copy(ochre).lerp(dark,.38+.40*(.5+.5*Math.sin(z*18+y*10+x*x*9))**4)
+    .lerp(cream,.55*(1-smoothstep(y,.2,.55)));
+  batch(root,fur,[oval([0,.49,.18],[.285,.25,.62],tabby),
+    oval([0,.53,-.30],[.249,.286,.29],tabby),oval([0,.49,.54],[.29,.247,.27],tabby)],'body');
+  const head=hinge(root,'head',0,.73,-.53);
+  const face=[oval([0,.042,-.025],[.296,.265,.258],tabby),
+    oval([0,-.092,-.231],[.17,.115,.147],gradient(0xa06f53,0xd3a482,[-.20,.1])),
+    oval([0,-.046,-.358],[.079,.043,.033],gradient(0x54313b,0xab6570,[-.09,0])),
+  ];
+  for (const side of [-1,1]) {
+    face.push(makeFin([[side*.11,.193,.025],[side*.27,.472,.028],[side*.325,.18,-.003],[side*.251,.111,-.118]],
+      [0x483335,0x8b5450,0xd49984],.12));
+    for (let i=0;i<2;i++) {
+      const y=-.092-i*.025;
+      const path=new THREE.QuadraticBezierCurve3(new THREE.Vector3(side*.129,y,-.306),
+        new THREE.Vector3(side*.25,y+.018,-.331),new THREE.Vector3(side*.391,y+.024-i*.049,-.282));
+      face.push(colored(new THREE.TubeGeometry(path,6,.008,4),gradient(0xc4a78f,0xf4dbc0,[-.17,.15])));
+    }
+    for (const front of [true,false]) {
+      const leg=hinge(root,`leg-${side}-${front}`,side*(front?.159:.192),.408,front?-.39:.55);
+      batch(leg,fur,[oval([0,-.147,0],[.085,.236,.114],tabby,side*.08,12),
+        oval([0,-.356,-.052],[.097,.058,.143],tabby,0,12)]);
+    }
+  }
+  batch(head,fur,face);
+  const jaw=hinge(head,'lower',0,-.143,-.116);
+  batch(jaw,fur,[oval([0,-.02,-.065],[.116,.058,.115],gradient(0x80484b,0xcd996d,[-.1,0])),
+    ...fangs(2,.07,-.129,.063,false)]);
+  eyes(head,.156,.099,-.211,.077,0xe2b564,.28,0x574148);
+  const tail=hinge(root,'tail',0,.552,.695);
+  const curve=new THREE.CatmullRomCurve3([[0,0,0],[0,.13,.26],[.08,.30,.49],[.21,.51,.64],[.26,.63,.59]]
+    .map(point=>new THREE.Vector3(...point)));
+  const tube=new THREE.TubeGeometry(curve,15,.082,8);
+  const p=tube.attributes.position, uv=tube.attributes.uv;
+  const center=new THREE.Vector3(), point=new THREE.Vector3();
+  for (let i=0;i<p.count;i++) {
+    const t=uv.getX(i);
+    curve.getPointAt(t,center);
+    point.fromBufferAttribute(p,i).lerp(center,t**2*.93);
+    p.setXYZ(i,point.x,point.y,point.z);
+  }
+  tube.computeVertexNormals();
+  batch(tail,fur,[colored(tube,(_x,y,z)=>tint.copy(ochre).lerp(dark,.45+.46*Math.sin(z*18+y*21)**6))]);
+}
+
 export function createPatrolModel(species) {
   let template = templates.get(species);
   if (!template) {
     template = new THREE.Group();
     template.name = species;
     if (species === 'hawk') raptor(template,true);
-    else ({ fish:snapfish, bat:duskBat, bird:raptor })[species](template);
+    else ({ fish:snapfish, bat:duskBat, bird:raptor, cat:feralCat })[species](template);
     const warning = new THREE.Mesh(warningGeometry,species==='bat'?darkWarning:warningMaterial);
     warning.name = 'Patrol warning';
-    warning.position.y = -.66;
+    warning.position.y = species==='cat' ? .04 : -.66;
+    warning.visible=species!=='cat';
     template.add(warning);
     templates.set(species,template);
   }
@@ -290,13 +338,17 @@ export function createPatrolModel(species) {
     }
     part.material = materials.get(original);
   });
-  const wings=species==='fish' ? [] : [-1,1].map(side=>({
+  const wings=species==='fish' || species==='cat' ? [] : [-1,1].map(side=>({
     side, wing:root.getObjectByName('shoulder'+side), tip:root.getObjectByName('wrist'+side),
   }));
   let heat = 0;
   return {
     root,wings,tail:root.getObjectByName('tail'),
     body:root.getObjectByName('body'),
+    ...(species==='cat' ? {
+      warning:root.getObjectByName('Patrol warning'),head:root.getObjectByName('head'),
+      legs:[-1,1].flatMap(side=>[true,false].map(front=>({side,front,limb:root.getObjectByName(`leg-${side}-${front}`)}))),
+    } : {}),
     jawTop:root.getObjectByName('upper'),jawBottom:root.getObjectByName('lower'),
     setHeat(level) {
       if (level===heat) return;

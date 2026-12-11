@@ -53,6 +53,9 @@ const AMBIENCE = {
     { sprite: softSprite, color: 0xe4f6ff, size: 0.21, opacity: 0.78, share: 0.84 },
     { sprite: softSprite, color: 0xc3deff, size: 0.45, opacity: 0.38, share: 0.16 },
   ] },
+  city: { rise: .12, drift: .45, layers: [
+    { sprite: softSprite, color: 0xffdfb9, size: .10, opacity: .32, share: 1 },
+  ] },
   garden: { rise: 0.24, drift: 0.4, layers: [
     { sprite: softSprite, color: 0xffe9a8, size: 0.3, opacity: 0.55, share: 0.7 },
     { sprite: softSprite, color: 0xfff3cf, size: 0.16, opacity: 0.5, share: 0.3 },

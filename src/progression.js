@@ -8,6 +8,7 @@ export const ARENA_RATINGS = {
   crystal: { scores:starScores, reward:"cave-helmet" },
   garden: { scores:starScores, reward:"flower-crown" },
   ice: { scores:starScores, reward:"arctic-hood" },
+  city: { scores:starScores, reward:"business-suit" },
 };
 const previousThreeStarScores = { reef:240, crystal:180, garden:270, ice:220 };
 // Runs cleared under the original limits still unlock their pets.
@@ -22,6 +23,7 @@ export const COSMETICS = {
   "blast-goggles": { name:"Blast Goggles", theme:"ice" },
   "pirate-hat": { name:"Pirate Tricorn & Patch", theme:"reef" },
   "top-hat": { name:"Top Hat & Monocle", theme:"crystal" },
+  "business-suit": { name:"Executive Fedora & Tie", theme:"city" },
 };
 
 export const ACHIEVEMENTS = [
@@ -36,8 +38,9 @@ export const MULTIPLAYER_ACHIEVEMENT = { id:"pirate-captain", name:"Pirate Capta
 export const PETS = {
   octopus: { name:"Inky", species:"Baby octopus", theme:"reef" },
   "bat-pup": { name:"Echo", species:"Bat pup", theme:"crystal" },
-  kitten: { name:"Marmalade", species:"Ginger kitten", theme:"garden" },
+  kitten: { name:"Marmalade", species:"Ginger kitten", theme:"city" },
   "seal-pup": { name:"Snowdrop", species:"Baby seal", theme:"ice" },
+  owl: { name:"Hazel", species:"Baby owl", theme:"garden" },
 };
 const previousHuntPets = { reef:"seal-pup", crystal:"kitten" };
 
@@ -71,10 +74,10 @@ function normalize(raw) {
   const savedRewards=raw?.legacyHabitatRewards;
   // Older saves tracked earned gear through their personal bests alone.
   const legacyHabitatRewards=maps.filter(map=>Array.isArray(savedRewards)
-    ? savedRewards.includes(map) : best[map]>=previousThreeStarScores[map]);
+    ? savedRewards.includes(map) : best[map]>=(previousThreeStarScores[map] ?? Infinity));
   const letterTimes=Object.fromEntries(maps.map(map=>{
     const time=count(raw?.letterTimes?.[map]);
-    const limit=Math.max(previousLetterLimits[map],LETTER_HUNTS[map].time);
+    const limit=Math.max(previousLetterLimits[map] ?? 0,LETTER_HUNTS[map].time);
     return [map,time<=limit*1000 ? time : 0];
   }));
   // Earlier Reef and Cavern clears keep the pets awarded at the time.
@@ -82,6 +85,9 @@ function normalize(raw) {
   const legacyHuntPets=Object.entries(previousHuntPets)
     .filter(([map,pet])=>Array.isArray(savedPets) ? savedPets.includes(pet) : letterTimes[map]>0)
     .map(([,pet])=>pet);
+  // Garden clears already awarded Marmalade before the city opened.
+  const gardenKitten=raw?.gardenKitten===undefined ? letterTimes.garden>0 : raw.gardenKitten===true;
+  if (gardenKitten && !legacyHuntPets.includes("kitten")) legacyHuntPets.push("kitten");
   const data = {
     best,
     legacyHabitatRewards,
@@ -91,6 +97,7 @@ function normalize(raw) {
       .filter(([series,total])=>validSeries(series) && count(total)).slice(-64)),
     letterTimes,
     legacyHuntPets,
+    gardenKitten,
     equipped:validCosmetic(raw?.equipped),
     equippedPet:validPet(raw?.equippedPet),
   };

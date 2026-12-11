@@ -3,8 +3,10 @@ import { floorY, roofY, outsideArena, RADIUS as WORLD_RADIUS, HEIGHT as WORLD_HA
 import { touchesGardenTree } from './garden-tree.js';
 import { SHOALS, spawnYaw } from './race-rules.js';
 import { createFrostLayout } from './frost-arena.js';
+import { createCityLayout } from './city-rules.js';
 
 export function soloOpening(key, blockers) {
+  if (key==='city') return {position:new THREE.Vector3(-3.4,-8.6,18),direction:new THREE.Vector3(.11,.025,-1).normalize()};
   const [x,z,lateral]=key==='garden' ? [-8,12,.15] : key==='ice' ? [2,2,.56] : [0,0,.35];
   const position = new THREE.Vector3(x,-6,z);
   const direction = new THREE.Vector3(lateral,.08,-1).normalize();
@@ -52,6 +54,7 @@ export function createArenaLayout(key,seed) {
   const random = () => ((state = (Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
   const rand = (lo,hi) => lo+(hi-lo)*random();
   const blockers=[], beds=[], ridges=[], stalEntries=[], vents=[], props=[], stems=[], crowns=[], rocks=[];
+  if (key==='city') return {...createCityLayout(),beds,ridges,stalEntries,vents,props,stems,crowns,rocks,rim:[],placements:[]};
   const opening=soloOpening(key);
   const gardenOpening = key==='garden' ? new THREE.Line3(opening.position,
     opening.position.clone().addScaledVector(opening.direction,12)) : null;
@@ -225,6 +228,11 @@ export function createArenaLayout(key,seed) {
 // Start with a clear route through the same terrain used in solo. Each
 // player's candidates stay in their quadrant, and are independent of join order.
 export function racingOpening(map,blockers,slot,mode) {
+  if (map==='city') {
+    const [x,y,z,yaw]=[[-4.8,-8.6,17,0],[4.5,-8.6,-17,Math.PI],
+      [5.9,-6.9,19,0],[-6.3,-6.9,-19,Math.PI]][slot];
+    return {x,y,z,yaw,runway:12};
+  }
   const angle=slot*Math.PI/2, yaw=spawnYaw(slot,mode,map);
   for (const runway of [12,8,5]) {
     for (const offset of [0,.29,-.29,.53,-.53]) {

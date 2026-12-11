@@ -28,7 +28,7 @@ export function createWardrobePreview(renderer,width,height,headMaterial) {
     const x=i/255;
     return Math.round(255*(x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055));
   });
-  const backdrop={reef:0x063337,crystal:0x231b3a,garden:0x283728,ice:0x193549};
+  const backdrop={reef:0x063337,crystal:0x231b3a,garden:0x283728,ice:0x193549,city:0x382b38};
   const scene=new THREE.Scene();
   const camera=new THREE.PerspectiveCamera(31,width/height,.1,10);
   const head=new THREE.Group();

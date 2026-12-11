@@ -29,6 +29,9 @@ import { icePillarGeometry } from './igloo.js';
 import { createFrostVolley, FROST_SLOW, frostFruit } from './frost-arena.js';
 import { createFrostScenery } from './frost-scenery.js';
 import { createFrostEffects } from './frost-effects.js';
+import { cityFruit, cityTrafficHit } from './city-rules.js';
+import { createCityScenery } from './city-scenery.js';
+import { cityPatrolAnchor, createSidewalkCats, stepCityPatrol } from './city-cats.js';
 import { outsideArena } from './arena-shape.js';
 import { createArenaLayout, soloOpening, terrainHit } from './arena-layout.js';
 import { touchesGardenTree } from './garden-tree.js';
@@ -49,6 +52,8 @@ const MAPS = {
   crystal: { title: 'Crystal Cavern', tag: 'CRYSTAL CAVERN', color: 0x000000, fog: 0x000000, accent: 0xa99cec, fruit: 0x71dddb, obstacles: 'crystal', floorTint: 0x7d819c, wallTint: 0x6a6580, ceilTint: 0x2c2838, light: 0x9d93c9, dark: true, enemy: { model: 'bat', name: 'bats', hit: 'Swept up by bats' } },
   garden: { title: 'Cloud Garden', tag: 'CLOUD GARDEN', color: 0xc1e9fb, fog: 0xf0ebc3, accent: 0xb0d893, fruit: 0xf3c979, obstacles: 'garden', floorTint: 0xfff0c9, wallTint: 0xa2b595, ceilTint: 0x556147, light: 0xd8ecc0, enemy: { model: 'bird', name: 'birds', hit: 'Pecked by a bird' } },
   ice: { title: 'Frost Igloo', tag: 'FROST IGLOO', color: 0x709ac4, fog: 0x8ac1de, accent: 0xa4e6ff, floorTint: 0xe2ecff, light: 0xc1e8ff, enemy: { model: 'hawk', name: 'ice hawks', hit: 'Clipped by an ice hawk' } },
+  city: { title: 'After Hours', tag:'AFTER HOURS', color:0x725464, fog:0x8b6572, light:0xffceb1,
+    enemy:{model:'cat',name:'feral cats',hit:'Pounced on by a feral cat'} },
 };
 const WORLD_RADIUS = RADIUS;
 const WORLD_HALF_HEIGHT = HEIGHT;
@@ -201,6 +206,7 @@ const state = {
   rider: createPetRider(snakeRoot),
 };
 let frostEffects, soloFrostTime=0, raceFrostClock;
+let cityScenery, sidewalkCats, raceCityClock, cityCameraTime=0;
 let letterHunt, letterPickups, letterHudAt=0, letterShownIndex=-1;
 const letterHud=document.querySelector('#letter-hunt'), letterClock=document.querySelector('#letter-clock');
 const letterWord=document.querySelector('#letter-word');
@@ -273,6 +279,8 @@ function clearMap() {
   enemyDefeats.clear();
   bombEffects.clear();
   frostEffects=null;
+  sidewalkCats?.dispose();
+  cityScenery=sidewalkCats=raceCityClock=null;
   clearLetterHunt();
   soloFrostTime=frostPlayer.frostUntil=0;
   raceFrostClock=null;
@@ -358,8 +366,8 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   scene.fog.color.setHex(data.fog);
   keyLight.position.set(-23,30,-17);
   keyLight.color.setHex(key==='garden'?0xffdfa3:data.light);
-  ambient.color.setHex(key==='garden'||key==='ice'?0xd4edff:key==='reef'?0x9fe6ed:0xa19bc3);
-  ambient.groundColor.setHex(key==='ice'?0x738bc4:key==='garden'?0xa6ac71:key==='reef'?0x30615e:0x1b1727);
+  ambient.color.setHex(key==='city'?0xcbd6ff:key==='garden'||key==='ice'?0xd4edff:key==='reef'?0x9fe6ed:0xa19bc3);
+  ambient.groundColor.setHex(key==='city'?0x645673:key==='ice'?0x738bc4:key==='garden'?0xa6ac71:key==='reef'?0x30615e:0x1b1727);
   for (const light of rimLights) {
     light.color.setHex(data.light);
     light.visible = !data.dark;
@@ -370,7 +378,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   keyLight.intensity = key === 'garden' ? 2.85 : 1.9;
   bodyMaterial.emissiveIntensity = data.dark ? .12 : .22;
   headMaterial.emissiveIntensity = data.dark ? .17 : .22;
-  scene.fog.density = key === 'ice' ? .013 : data.dark ? .019 : key === 'reef' ? .021 : .012;
+  scene.fog.density = key === 'city' ? .017 : key === 'ice' ? .013 : data.dark ? .019 : key === 'reef' ? .021 : .012;
   flashlight.setActive(!!data.dark);
   bearing.hidden = !!data.dark;
   ambience.setMap(key);
@@ -385,7 +393,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   obstacleMeshes = blockers;
   bubbleVents.setVents(vents);
   const dummy = new THREE.Object3D();
-  let frostSolids=[];
+  let habitatSolids=[];
   const addInstances = (geometry, material, entries, getTransform) => {
     if (!entries.length) { geometry.dispose(); material.dispose(); return; }
     if (geometry.attributes.color && material.vertexColors)
@@ -407,7 +415,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
     return mesh;
   };
 
-  const rockStyle = {map:surface(key==='ice'?'ice-frost':key,1,1),roughness:.9,vertexColors:true};
+  const rockStyle = {map:key==='city'?null:surface(key==='ice'?'ice-frost':key,1,1),roughness:.9,vertexColors:true};
   if (rim.length) addInstances(landform(key),new THREE.MeshStandardMaterial(rockStyle),rim,e=>e);
   if (ridges.length) addInstances(landform(key),new THREE.MeshStandardMaterial({
     ...rockStyle,roughness:.92,emissive:new THREE.Color(data.floorTint).multiplyScalar(data.dark?0:.1),
@@ -427,7 +435,14 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
       map:rockStyle.map,roughness:.95,flatShading:true,
     }),stalEntries,e=>e);
   }
-  if (key==='ice') {
+  if (key==='city') {
+    cityScenery=createCityScenery(MOBILE);
+    sidewalkCats=createSidewalkCats(world,MOBILE);
+    sidewalkCats.update(0,reducedMotion);
+    world.add(cityScenery.root);
+    mapVisuals.push(cityScenery.root);
+    habitatSolids=cityScenery.solids;
+  } else if (key==='ice') {
     addInstances(icePillarGeometry(),new THREE.MeshStandardMaterial({
       ...rockStyle,roughness:.38,metalness:.14,emissive:0x4f8ebb,emissiveIntensity:.14,
     }),props,e=>e);
@@ -435,7 +450,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
     frostEffects=createFrostEffects(rockStyle.map,MOBILE,reducedMotion);
     world.add(scenery.root,frostEffects.root);
     mapVisuals.push(scenery.root,frostEffects.root);
-    frostSolids=scenery.solids;
+    habitatSolids=scenery.solids;
   } else if (key==='reef') {
     addInstances(new THREE.IcosahedronGeometry(1,1),new THREE.MeshStandardMaterial({
       map:rockStyle.map,roughness:.95,flatShading:true,
@@ -465,7 +480,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
     mapVisuals.push(oak);
   }
   const firstDecoration=mapVisuals.length;
-  if (key !== 'ice') scatterHabitat(key,beds,addInstances,habitat.clock,MOBILE);
+  if (key !== 'ice' && key !== 'city') scatterHabitat(key,beds,addInstances,habitat.clock,MOBILE);
   schools.setMap(key, placements, obstacleMeshes);
   for (const mesh of mapVisuals.slice(firstDecoration)) {
     mesh.userData.softFoliage = true;
@@ -482,7 +497,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
     }
   }
   world.updateMatrixWorld(true);
-  cameraGuard.rebuild([...mapVisuals.filter(m=>!m.userData.softFoliage),...frostSolids]);
+  cameraGuard.rebuild([...mapVisuals.filter(m=>!m.userData.softFoliage),...habitatSolids]);
   if (prepareSolo) chase(0);
   abilityWarmupPending = true;
   showToast(data.title.toUpperCase());
@@ -534,7 +549,7 @@ const SOLO_FRUIT_COUNT = 3;
 const drawHarvestMarkers = createHarvestMarkers(world, SOLO_FRUIT_COUNT);
 // Public textures live under the deploy base (Pages serves /orbit/), so CSS
 // can't hard-code '/textures/...' — the app injects the URLs as variables.
-for (const [variable, file] of [["--tex-title","title-reef"],["--tex-reef-thumb","title-reef"],["--tex-crystal-thumb","crystal"],["--tex-garden-thumb","garden-sky"],["--tex-ice-thumb","ice-thumb"]])
+for (const [variable, file] of [["--tex-title","title-reef"],["--tex-reef-thumb","title-reef"],["--tex-crystal-thumb","crystal"],["--tex-garden-thumb","garden-sky"],["--tex-ice-thumb","ice-thumb"],["--tex-city-thumb","city-thumb"]])
   document.documentElement.style.setProperty(variable, `url("${new URL(import.meta.env.BASE_URL + "textures/" + file + ".webp", document.baseURI).href}")`);
 const levelText = document.querySelector('#level');
 const progressText = document.querySelector('#progress');
@@ -578,7 +593,8 @@ function spawnFruit(starter = false, bonus = false, at = null) {
   else if (openingDistance >= 3) {
     p.copy(state.position).addScaledVector(state.direction, openingDistance);
   } else {
-    const route=currentMap==='ice' && (bonus || Math.random()<.72) ? frostFruit(bonus,position=>{
+    const habitatFruit=currentMap==='city' ? cityFruit : currentMap==='ice' ? frostFruit : null;
+    const route=habitatFruit && (bonus || Math.random()<.72) ? habitatFruit(bonus,position=>{
       const distance=state.position.distanceToSquared(position);
       return distance>81 && (bonus || distance<25**2) && clearForFruit(position);
     }) : null;
@@ -608,12 +624,12 @@ function addPatrol(target) {
   const enemy = MAPS[currentMap].enemy;
   const { root: mine, ...rig } = createPatrolModel(enemy.model);
   mine.traverse(part=>{ if(part.isMesh)part.receiveShadow=currentMap === 'crystal'; });
-  const anchor = target.position.clone();
+  const anchor = enemy.model==='cat' ? cityPatrolAnchor(target.position,obstacleMeshes) : target.position.clone();
   // Patrol alongside the pickup, leaving a clear approach from the opposite side.
-  anchor.x += anchor.x > 0 ? -4 : 4;
+  if (enemy.model!=='cat') anchor.x += anchor.x > 0 ? -4 : 4;
   // Never seat a chomper inside ridge rock - it would read as an invisible hazard.
   for (const o of obstacleMeshes) {
-    if (o.halfX!==undefined || o.taper) continue;
+    if (enemy.model==='cat' || o.halfX!==undefined || o.taper) continue;
     const dx = anchor.x - o.center.x, dz = anchor.z - o.center.z;
     const d = Math.hypot(dx, dz), clear = o.radius + 2.2;
     if (d < clear && Math.abs(anchor.y - o.center.y) < o.verticalRadius + 2) {
@@ -641,6 +657,7 @@ function addPatrol(target) {
 
 const patrolPull = new THREE.Vector3();
 const shortestTurn = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const warnCat=()=>sound.cue('cat-hiss');
 function updatePatrols(dt) {
   runTime += dt;
   const sweep = stages[stageIndex(fruitEaten)].sweep;
@@ -652,6 +669,10 @@ function updatePatrols(dt) {
     u.heat = heat < .007 ? 0 : heat;
     u.rig.setHeat(u.heat);
     u.stun = Math.max(0, (u.stun || 0) - dt); // a beamed critter hangs frozen for a beat
+    if (u.model==='cat') {
+      if (stepCityPatrol(mine,dt,runTime,state.position,obstacleMeshes,reducedMotion,warnCat)) return true;
+      continue;
+    }
     const age = runTime - u.start;
     const dist = mine.position.distanceTo(state.position);
     u.anger = u.stun ? 0 : clamp(1 - dist / 9, 0, 1);
@@ -1147,7 +1168,7 @@ function beamBurnsHazards(dt) {
   const species = MAPS[currentMap].enemy.name;
   showToast(species.replace(/^./, letter => letter.toUpperCase()) + (dropped ? ' burned away · Starfruit left' : ' burned away'));
 }
-const frostPull = new THREE.Vector3();
+const magnetCandidate = new THREE.Vector3();
 function updateSnake(dt, elapsed) {
   const cls = race?.joined ? null : classAt(soloClass); // race motion is engine-simulated; only solo wears the stats
   const ab = cls?.ability;
@@ -1212,9 +1233,9 @@ function updateSnake(dt, elapsed) {
         magnetSide.crossVectors(to, bodyWorldUp);
         if (magnetSide.lengthSq() > 0.01) u.vel.addScaledVector(magnetSide.normalize(), Math.sin(elapsed * 6 + fruit.id) * 16 * k * dt);
         u.vel.multiplyScalar(1 - Math.min(0.9, dt * 2.1));
-        if (ice && (terrainHit('ice',obstacleMeshes,frostPull.copy(fruit.position).addScaledVector(u.vel,dt*.5),.42)
-          || terrainHit('ice',obstacleMeshes,frostPull.addScaledVector(u.vel,dt*.5),.42)
-          || outsideArena('ice',frostPull,.45))) u.vel.set(0,0,0);
+        if ((ice || cityScenery) && (terrainHit(currentMap,obstacleMeshes,magnetCandidate.copy(fruit.position).addScaledVector(u.vel,dt*.5),.42)
+          || terrainHit(currentMap,obstacleMeshes,magnetCandidate.addScaledVector(u.vel,dt*.5),.42)
+          || outsideArena(currentMap,magnetCandidate,.45))) u.vel.set(0,0,0);
         else {
           fruit.position.addScaledVector(u.vel,dt);
           u.pulled = true;
@@ -1277,6 +1298,7 @@ function updateSnake(dt, elapsed) {
   if (outsideArena(currentMap,state.position,.45)) endRun('Arena boundary');
   else if (obstacle === 'tree') endRun('Hit the oak');
   else if (obstacle) endRun('Terrain collision');
+  else if (cityScenery && cityTrafficHit(state.position,runTime+dt)) {runTime+=dt;endRun('Hit by traffic');}
   else if (updatePatrols(dt)) endRun(MAPS[currentMap].enemy.hit);
   else if (hitsSelf()) endRun('Self collision');
   if (letterHunt && !gameOver) updateLetterHunt();
@@ -1304,13 +1326,20 @@ function hitsSelf() {
 const cameraOffset = new THREE.Vector3();
 const desiredCamera = new THREE.Vector3();
 const aim = new THREE.Vector3();
+function cityTime() {
+  if (!race?.joined) return runTime;
+  if (!raceCityClock) return 0;
+  return raceCityClock.time+(race.playing ? Math.min(.07,(performance.now()-raceCityClock.arrived)/1000) : 0);
+}
+const trafficClipsCamera=(point,clearance)=>cityTrafficHit(point,cityCameraTime,clearance);
 function chase(dt) {
   cameraOffset.copy(state.direction).multiplyScalar(-7.5);
   cameraOffset.y += 2.9;
   cameraOffset.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
   desiredCamera.copy(state.position).add(cameraOffset);
   desiredCamera.lerpVectors(camera.position,desiredCamera,1-Math.exp(-dt*4.2));
-  cameraGuard.solve(camera,state.position,desiredCamera,currentMap);
+  if (cityScenery) cityCameraTime=cityTime()+(race?.joined ? 0 : dt);
+  cameraGuard.solve(camera,state.position,desiredCamera,currentMap,cityScenery ? trafficClipsCamera : undefined);
   // A view must never end up inside or beyond the arena shell: snakes die hard
   // against the boundary, and a frozen camera pressed through the wall rendered
   // the aftermath as a black void. Only the radial case needs enforcing - the
@@ -1403,6 +1432,11 @@ function animate(time) {
     if (letterPickups) {
       letterPickups.root.visible=inPlay;
       if (inPlay) letterPickups.update(letterHunt.index,runTime,reducedMotion.matches,dark ? letterRevealed : undefined);
+    }
+    if (cityScenery) {
+      const trafficTime=cityTime();
+      cityScenery.update(trafficTime);
+      sidewalkCats.update(trafficTime,reducedMotion);
     }
     habitat.update(time/1000,camera.position);
     ambience.update(dt,dark ? flashlight.origin : state.position,state.direction,flashlight.glowOrigin);
@@ -1535,6 +1569,7 @@ panelToggles.map.addEventListener('click',()=>togglePanel('map'));
 panelToggles.skin.addEventListener('click',()=>togglePanel('skin'));
 panelToggles.class.addEventListener('click',()=>togglePanel('class'));
 function habitatIntro() {
+  if (currentMap==='city') return 'Weave through alleys, dive between cars, or climb to the rooftops for starfruit. Watch for cats crouching before they pounce.';
   return currentMap === 'crystal' ? 'Sweep your flashlight through the cavern to find fruit. Bats start patrolling after three catches.'
     : `Collect the fruit. After three catches, angry ${MAPS[currentMap].enemy.name} start patrolling the harvest.`;
 }
@@ -1778,6 +1813,7 @@ function clearRace() {
   bombEffects.clear();
   frostEffects?.clear();
   raceFrostClock=null;
+  raceCityClock=null;
   raceBombCooldown=0;
   raceBombQueued=false;
   raceBlastRespawn=false;
@@ -1958,8 +1994,9 @@ race=setupRooms({
     raceItem(msg.item);
     if(msg.slot===slot)showToast(msg.chain>1?msg.chain+'-fruit chain  +'+msg.points:(EFFECTS[msg.kind]?.name || '+'+msg.points));
   },
-  frame(players,slot,fruitMoves=[],frost){
+  frame(players,slot,fruitMoves=[],frost,trafficTime){
     if (frostEffects && frost) raceFrostClock={time:frost[0],spent:frost[1],arrived:performance.now()};
+    if (cityScenery && Number.isFinite(trafficTime)) raceCityClock={time:trafficTime,arrived:performance.now()};
     for(const {id,x,y,z,pulling} of fruitMoves){
       const mesh=raceItems.get(id);
       if(!mesh)continue;

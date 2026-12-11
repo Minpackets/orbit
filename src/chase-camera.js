@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { floorY, roofY, wallR } from "./habitat.js";
+import { floorY, roofY, wallClearance } from "./arena-shape.js";
 import { touchesGardenTree } from "./garden-tree.js";
 
 // Cache solid instances once per layout. Raycasting their individual bounds skips
@@ -52,7 +52,7 @@ export function createCameraGuard() {
         candidates.push(solid.proxy);
     }
   }
-  function solve(camera, anchor, wanted, map) {
+  function solve(camera, anchor, wanted, map, movingObstacle) {
     direction.subVectors(wanted, anchor);
     let length = direction.length();
     if (length < 0.001) {
@@ -70,9 +70,9 @@ export function createCameraGuard() {
       const { x, y, z } = sample;
       return (
         Math.min(
-          y - floorY(x, z),
+          y - floorY(x, z,map),
           roofY(map, x, z) - y,
-          wallR(map, Math.atan2(z, x), y) - Math.hypot(x, z),
+          wallClearance(map,x,y,z),
         ) - shellClearance
       );
     }
@@ -97,6 +97,13 @@ export function createCameraGuard() {
           break;
         }
         if (d === length) break;
+      }
+    }
+    if (movingObstacle) {
+      for (let d=0;length>0;d=Math.min(length,d+.28)) {
+        sample.copy(anchor).addScaledVector(direction,d);
+        if (movingObstacle(sample,clearance+.11)) {length=Math.max(0,d-.28);break;}
+        if (d===length) break;
       }
     }
     collectSolids(anchor,direction,length,clearance);

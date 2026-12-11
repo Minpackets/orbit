@@ -4,6 +4,7 @@ const arrangements = {
   crystal: { root: 54, bpm: 98, hook: [7, 11, 14, 9, 7, 4, 2, 7], swing: 0.04 },
   ice: { root: 53, bpm: 93, hook: [12, 7, 14, 11, 7, 4, 9, 7], swing: 0.11 },
   garden: { root: 48, bpm: 114, hook: [4, 7, 9, 12, 9, 7, 4, 2], swing: 0.2 },
+  city: { root: 45, bpm: 119, hook: [3, 7, 10, 12, 10, 7, 6, 3], swing: 0.17 },
 };
 const harmony = [
   [0, 4, 7, 11],
@@ -257,6 +258,9 @@ export function createSound() {
       brush(effects,t,.16,.22,1050);
       brush(effects,t+.025,.19,.13,2600);
       play(0,3,.12,.21,"sine",-10);
+    } else if (kind === "cat-hiss") {
+      brush(effects,t,.28,.23,3400);
+      brush(effects,t+.065,.24,.13,1800);
     } else if (kind === "letter") {
       const pitch=[17,19,24,26][chainStep] ?? 17;
       play(0,pitch,.19,.23,"triangle");

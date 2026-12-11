@@ -1,9 +1,12 @@
+import { CITY_BOUNDS } from './city-rules.js';
+
 // The renderer, chase camera and room simulation share these arena boundaries.
 export const RADIUS = 40;
 export const HEIGHT = 13;
 export const IGLOO_EAVES = -2;
 
-export function floorY(x, z) {
+export function floorY(x, z, map) {
+  if (map === "city") return CITY_BOUNDS.floor;
   const fade = Math.max(0, Math.min(1, (37 - Math.hypot(x, z)) / 3));
   return -HEIGHT + fade * (
     0.42 * Math.sin(x * 0.17 + z * 0.11 + 1.9) +
@@ -24,6 +27,7 @@ export function outsideIgloo({x,y,z}, clearance) {
 
 const clamp01 = value => Math.max(0,Math.min(1,value));
 export function roofY(map, x, z) {
+  if (map === "city") return CITY_BOUNDS.roof;
   const dome = Math.max(0, 1 - (x * x + z * z) / (RADIUS * RADIUS));
   if (map === "garden") return HEIGHT + 7.2 * dome;
   if (map === "ice") return iglooRoofY(x,z);
@@ -57,6 +61,7 @@ export function roofY(map, x, z) {
   return HEIGHT + dome * vault;
 }
 export function wallR(map, a, y) {
+  if (map === "city") return Math.min(CITY_BOUNDS.halfX/Math.abs(Math.cos(a)),CITY_BOUNDS.halfZ/Math.abs(Math.sin(a)));
   if (map === "garden" || map === "ice") return RADIUS;
   const seam = Math.max(0, 1 - Math.pow(Math.min(1, Math.abs(y) / HEIGHT), 4));
   const column =
@@ -76,6 +81,9 @@ export function wallR(map, a, y) {
 }
 
 export function outsideArena(map,{x,y,z},clearance) {
-  return Math.hypot(x,z)>wallR(map,Math.atan2(z,x),y)-clearance
-    || y<floorY(x,z)+clearance || y>roofY(map,x,z)-clearance;
+  return wallClearance(map,x,y,z)<clearance || y<floorY(x,z,map)+clearance || y>roofY(map,x,z)-clearance;
+}
+export function wallClearance(map,x,y,z) {
+  if (map === "city") return Math.min(CITY_BOUNDS.halfX-Math.abs(x),CITY_BOUNDS.halfZ-Math.abs(z));
+  return wallR(map,Math.atan2(z,x),y)-Math.hypot(x,z);
 }

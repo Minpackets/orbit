@@ -161,7 +161,11 @@ test("timed letter hunts unlock the map's pet and save best times independently 
   assert.deepEqual(reloaded.recordLetterHunt("ice",17000),{pet:null});
   assert.equal(reloaded.recordLetterHunt("reef",21000),null);
   assert.deepEqual(reloaded.recordLetterHunt("reef",20000),{pet:null});
-  assert.deepEqual(reloaded.recordLetterHunt("garden",24000),{pet:"kitten"});
+  assert.deepEqual(reloaded.recordLetterHunt("garden",24000),{pet:"owl"});
+  assert.equal(reloaded.equipPet("owl"),true);
+  assert.equal(reloaded.equipPet("kitten"),false);
+  assert.equal(reloaded.recordLetterHunt("city",28001),null);
+  assert.deepEqual(reloaded.recordLetterHunt("city",24400),{pet:"kitten"});
   assert.equal(reloaded.equipPet("seal-pup"),true);
   assert.equal(reloaded.equip(null),true);
   assert.equal(reloaded.equippedPet,"seal-pup");
@@ -172,6 +176,19 @@ test("timed letter hunts unlock the map's pet and save best times independently 
   assert.equal(saved.equippedPet,"kitten");
   assert.equal(saved.equipPet(null),true);
   assert.equal(saved.equipped,"dive-kit");
+});
+
+test("past Cloud Garden completions unlock Hazel without taking Marmalade away",()=>{
+  const storage=memoryStorage([[PROGRESS_KEY,JSON.stringify({
+    letterTimes:{garden:24000},equippedPet:"kitten",legacyHuntPets:[],
+  })]]);
+  const progress=createProgression(storage);
+  assert.equal(progress.equippedPet,"kitten");
+  assert.equal(progress.letterTime("city"),0);
+  assert.equal(progress.equipPet("owl"),true);
+  const saved=createProgression(storage);
+  assert.equal(saved.equippedPet,"owl");
+  assert.equal(saved.equipPet("kitten"),true);
 });
 
 test("earlier Reef and Cavern completions grant the new pets and keep the original unlocks",()=>{

@@ -5,8 +5,9 @@ export const SNAKE_LETTERS = 'SNAKE';
 export const LETTER_HUNTS = {
   reef: { name:'Reef Letter Hunt', time:23, pet:'octopus' },
   crystal: { name:'Cavern Letter Hunt', time:33, pet:'bat-pup' },
-  garden: { name:'Garden Letter Hunt', time:27, pet:'kitten' },
+  garden: { name:'Garden Letter Hunt', time:27, pet:'owl' },
   ice: { name:'Igloo Letter Hunt', time:25, pet:'seal-pup' },
+  city: { name:'City Letter Hunt', time:28, pet:'kitten' },
 };
 
 // These lines lead players through different parts of each habitat. Each leg
@@ -16,6 +17,7 @@ const waypoints = {
   crystal: [[13,-1,-15],[23,1,-1],[13,0,21],[-8,1,21]],
   garden: [[-22,0,-5],[-16,2,-21],[4,6,-25],[20,4,-14]],
   ice: [[11,-7,-18],[17,1,-8],[13,-1,9],[8,-5,22]],
+  city: [[-7.8,-8.7,-2],[-10,-8.6,-18],[5.8,-8,-23],[10,2,-12]],
 };
 const cavernChamber = [[8,1,-8],[11,5,-1],[6,3,9],[-5,2,10]];
 

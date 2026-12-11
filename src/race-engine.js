@@ -20,6 +20,7 @@ import { seedTrail, recordTrail, snakeContacts, blastHitsSnake, tailHasPassed } 
 import { bombDamage, queueBombAtHead } from "./bomb-rules.js";
 import { validCosmetic, validPet } from "./progression.js";
 import { createFrostVolley, FROST_ROOM_PROTOCOL, FROST_SLOW, frostFruit } from "./frost-arena.js";
+import { CITY_ROOM_PROTOCOL, cityFruit, cityTrafficHit } from "./city-rules.js";
 
 const dt = 1 / 30;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -60,7 +61,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   const mode = selectedMode === "deathsnake" ? "deathsnake" : "harvest";
   const room = {
     code,
-    map: ["reef", "garden", "crystal", "ice"].includes(map) ? map : "reef",
+    map: ["reef", "garden", "crystal", "ice", "city"].includes(map) ? map : "reef",
     players: new Map(),
     host: 0,
     phase: "waiting",
@@ -72,6 +73,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   // leave a guest looking at the original spawn position.
   const displaced = new Map();
   const bombs = new Map();
+  const city=room.map==="city";
   const frost=room.map==="ice" ? createFrostVolley(({x,y,z},victims)=>{
     publish(room,"frost-impact",{ x,y,z, slots:victims.map(p=>p.slot) });
   }) : null;
@@ -102,6 +104,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   function snapshot(room, recipient) {
     publish(room, "frame", {
       ...(frost ? { frost:[room.elapsed*dt,frost.spent] } : {}),
+      ...(city ? { cityTime:room.elapsed*dt } : {}),
       ...(bombs.size ? { bombs: [...bombs.values()].map(({ expires,...bomb }) => ({
         ...bomb, remaining: (expires-room.elapsed)*dt,
       })) } : {}),
@@ -135,8 +138,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     const clear=spot=>!outsideArena(room.map,spot,1.5) && !terrainHit(room.map,blockers,spot,2)
       && room.items.every(o=>o===item || distance(spot,o)>3)
       && [...room.players.values()].every(p=>distance(spot,p)>5);
-    if (frost && kind && !EFFECTS[kind] && (kind===STAR || Math.random()<.68)) {
-      const route=frostFruit(kind===STAR,clear);
+    if ((frost || city) && kind && !EFFECTS[kind] && (kind===STAR || Math.random()<.68)) {
+      const route=(city ? cityFruit : frostFruit)(kind===STAR,clear);
       if (route) return route;
     }
     for (;;) {
@@ -144,7 +147,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         a = Math.random() * 2 * Math.PI;
       const spot = {
         x: r * Math.cos(a),
-        y: Math.random() * 13 - 7,
+        y: city ? Math.random()*18-9 : Math.random() * 13 - 7,
         z: r * Math.sin(a),
       };
       if (clear(spot)) return spot;
@@ -179,7 +182,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       : ["double","double","magnet","magnet"];
     for (const kind of ["pear","mandarin","apple","pear",...powers])
       room.items.push({ id: room.items.length, kind, ...randomSpot(room,undefined,kind) });
-    if (frost) room.items.push({ id:room.items.length, kind:STAR, ...randomSpot(room,undefined,STAR) });
+    if (frost || city) room.items.push({ id:room.items.length, kind:STAR, ...randomSpot(room,undefined,STAR) });
     // Cinders needs its golden fruit on the board before the first burn, so every
     // Beam snake starts the round with a star of its own somewhere in the arena.
     // What the line burns drags that star to the point of contact.
@@ -441,7 +444,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     const burned = beamBurns(players), attackers = new Map();
     const hits = snakeContacts(players, mode === "deathsnake", attackers);
     for (const p of players) {
-      const blocked = outsideArena(room.map,p,.45) ? "wall" : terrainHit(room.map,blockers,p,.42);
+      const blocked = outsideArena(room.map,p,.45) ? "wall" : terrainHit(room.map,blockers,p,.42)
+        || (city && !p.grace && cityTrafficHit(p,time) ? "traffic" : null);
       if (blocked) {
         hits.set(p.slot,blocked);
         attackers.delete(p.slot);
@@ -537,7 +541,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }
   }
   function confirmSeat(socket, slot, lanAddress) {
-    send(socket, { type:"joined", slot, code:room.code, map:room.map, mode, seed, lanAddress, protocol:FROST_ROOM_PROTOCOL });
+    send(socket, { type:"joined", slot, code:room.code, map:room.map, mode, seed, lanAddress, protocol:CITY_ROOM_PROTOCOL });
   }
   // Time as 30 Hz steps come due on the wall clock, never as fast as whatever
   // called us: a host tab backgrounded to a 1 Hz timer still simulates every
@@ -566,7 +570,11 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   }
   return {
     get size() { return room.players.size; },
-    add(socket, lanAddress, protocol = FROST_ROOM_PROTOCOL, playerId, profile) {
+    add(socket, lanAddress, protocol = CITY_ROOM_PROTOCOL, playerId, profile) {
+      if (city && !(protocol >= CITY_ROOM_PROTOCOL)) {
+        send(socket,{ type:"error", message:"Reload Orbit Snake to join After Hours." });
+        return false;
+      }
       if (frost && !(protocol >= FROST_ROOM_PROTOCOL)) {
         send(socket,{ type:"error", message:"Reload Orbit Snake to join the updated Frost Igloo." });
         return false;

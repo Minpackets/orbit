@@ -4,11 +4,10 @@ A 3D snake game for the browser, built with [three.js](https://threejs.org/) and
 
 **▶ [Play it on GitHub Pages](https://dcbz.github.io/orbit/)**
 
-Steer the snake, eat, grow, and thread the lanes. Every run regenerates the
-arena layout: two rings of lane walls with open gaps, radial fins between them,
-and a central plaza to maneuver out of.
+Steer the snake, eat, grow, and thread the lanes. Some arenas regenerate their
+routes each run. Learn the landmarks and recurring hazards in the others.
 
-Four rooms to play in, each with its own hazards: **Neon Reef** with rising
+Five arenas to play in, each with its own hazards: **Neon Reef** with rising
 bubbles, schooling fish, seagrass and snapfish. In **Crystal Cavern**,
 your flashlight reveals fruit, fireflies, mineral beds and diving bats. In
 **Cloud Garden**, weave between the branches of a roof-high oak while
@@ -17,7 +16,9 @@ is a glowing ice-block dome with snowy pine groves, two ice forts, and an arch
 with a high fruit route. Weave around the trees or fly through the fort gates.
 A bell and a dotted arc warn you before a fort lobs a snowball. Hits slow you
 briefly. Seal pups slide around the edge, and ice hawks patrol as solo runs
-advance.
+advance. In **After Hours**, time your dives across two lanes of moving cars,
+cut through alleys past trash cans and crouching cats, or climb above the
+pedestrian bridge to collect rooftop starfruit.
 
 In solo play, catch another fruit within six seconds to extend your chain. Consecutive catches earn an extra 5, 10, then 15 points. Gold arcs around available fruit show how much time you have left. In Crystal Cavern, fruit only shows its arc in your flashlight beam. Advancing a stage brings a golden starfruit into play. Collect it for 25 extra points. Double also multiplies the bonus.
 
@@ -35,8 +36,11 @@ Each solo habitat has a timed **SNAKE** letter hunt. Collect S to start the time
 | --- | --- |
 | Neon Reef | Inky, a baby octopus |
 | Crystal Cavern | Echo, a bat pup |
-| Cloud Garden | Marmalade, a ginger kitten |
+| Cloud Garden | Hazel, a baby owl |
 | Frost Igloo | Snowdrop, a baby seal |
+| After Hours | Marmalade, a ginger kitten |
+
+Three stars in After Hours unlock the **Executive Fedora & Tie**. If you previously finished the Cloud Garden hunt, Hazel is already available and you keep Marmalade.
 
 Equip a rider in **Progress & gear → Pets**. Pets ride behind the head alongside your equipped gear in solo and multiplayer.
 
