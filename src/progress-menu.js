@@ -1,7 +1,8 @@
-import { ACHIEVEMENTS, ARENA_RATINGS, COSMETICS, MULTIPLAYER_ACHIEVEMENT, PETS, PROGRESS_KEY, starsForScore } from "./progression.js";
+import { ACHIEVEMENTS, ARENA_RATINGS, COSMETICS, MULTIPLAYER_ACHIEVEMENT, PETS, PROGRESS_KEY, SOLO_SCORE_ACHIEVEMENT, starsForScore } from "./progression.js";
 import { LETTER_HUNTS, SNAKE_LETTERS } from './letter-hunt.js';
 
 const weaponNames = { beam:"Beam", bomb:"bombs" };
+const highSocietyRequirement = "Score "+SOLO_SCORE_ACHIEVEMENT.target.toLocaleString()+" points in one solo run";
 
 function element(tag,className,text) {
   const node=document.createElement(tag);
@@ -77,7 +78,7 @@ export function createProgressMenu(store,maps,onEquip,drawPreview) {
       medal.setAttribute("aria-hidden","true");
       const title=element("div");
       title.append(element("strong","",achievement.name),element("small","progress-secondary",description));
-      top.append(medal,title,element("span","achievement-count",complete?"Earned":current+" / "+target));
+      top.append(medal,title,element("span","achievement-count",complete?"Earned":current.toLocaleString()+" / "+target.toLocaleString()));
       const meter=element("progress","achievement-meter");
       meter.max=target;
       meter.value=current;
@@ -96,9 +97,12 @@ export function createProgressMenu(store,maps,onEquip,drawPreview) {
         ? "Best time · "+(best/1000).toFixed(1)+"s"
         : "Spell SNAKE in order in "+time+"s", "S",PETS[pet].name+" · "+PETS[pet].species);
     });
+    const highSociety=cardFor(SOLO_SCORE_ACHIEVEMENT,store.soloBest,
+      highSocietyRequirement, "★", COSMETICS[SOLO_SCORE_ACHIEVEMENT.reward].name);
     const pirate=cardFor(MULTIPLAYER_ACHIEVEMENT,store.knockouts,
       "Score "+MULTIPLAYER_ACHIEVEMENT.target+" rival knockouts", "⚓",COSMETICS[MULTIPLAYER_ACHIEVEMENT.reward].name);
     document.querySelector("#progress-achievements").replaceChildren(
+      element("h3","progress-category","Solo scoring"),highSociety,
       element("h3","progress-category","Solo letter hunts"),...hunts,element("h3","progress-category","Solo combat"),...solo,
       element("h3","progress-category","Multiplayer"),pirate,
     );
@@ -106,6 +110,7 @@ export function createProgressMenu(store,maps,onEquip,drawPreview) {
 
   function gearRequirement(id) {
     if (!id) return "";
+    if (id===SOLO_SCORE_ACHIEVEMENT.reward) return highSocietyRequirement;
     for (const [map,{scores,reward}] of Object.entries(ARENA_RATINGS)) {
       if (reward===id) return "Earn "+scores[2].toLocaleString()+" points in "+maps[map].title;
     }

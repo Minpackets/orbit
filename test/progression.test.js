@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ACHIEVEMENTS, ARENA_RATINGS, MULTIPLAYER_ACHIEVEMENT, PROGRESS_KEY, createProgression, starsForScore } from "../src/progression.js";
+import { ACHIEVEMENTS, ARENA_RATINGS, MULTIPLAYER_ACHIEVEMENT, PROGRESS_KEY, SOLO_SCORE_ACHIEVEMENT, createProgression, starsForScore } from "../src/progression.js";
 import { createRace } from "../src/race-engine.js";
 
 function memoryStorage(initial) {
@@ -32,6 +32,36 @@ test("a personal best earns each habitat's stars and unlocks only its own three-
 test("every habitat rates solo runs at 500, 1,000, and 2,000 points",()=>{
   for (const map of Object.keys(ARENA_RATINGS)) {
     assert.deepEqual([499,500,999,1000,1999,2000].map(score=>starsForScore(map,score)),[0,1,1,2,2,3]);
+  }
+});
+
+test("High Society counts one solo score, awards the hat once, and keeps it across reloads",()=>{
+  const storage=memoryStorage([["orbitSnakeBest","12000"]]);
+  const progress=createProgression(storage);
+  const {reward}=SOLO_SCORE_ACHIEVEMENT;
+  assert.equal(progress.soloBest,0);
+  assert.equal(progress.equip(reward),false);
+  progress.recordScore("reef",9999);
+  progress.recordScore("crystal",9500);
+  assert.equal(progress.soloBest,9999);
+  assert.equal(progress.isUnlocked(reward),false);
+  assert.deepEqual(progress.recordScore("reef",10000),{achievement:SOLO_SCORE_ACHIEVEMENT});
+  assert.equal(progress.soloBest,10000);
+  assert.equal(progress.recordScore("reef",10050),null);
+  assert.deepEqual(progress.recordScore("garden",11000),{stars:3,reward:"flower-crown"});
+  assert.equal(progress.equip(reward),true);
+  const reloaded=createProgression(storage);
+  assert.equal(reloaded.equipped,reward);
+  assert.equal(reloaded.soloBest,11000);
+});
+
+test("any habitat can award High Society alongside its own stars and saved solo bests qualify",()=>{
+  for (const [map,{reward}] of Object.entries(ARENA_RATINGS)) {
+    const fresh=createProgression(memoryStorage());
+    assert.deepEqual(fresh.recordScore(map,10005),{stars:3,reward,achievement:SOLO_SCORE_ACHIEVEMENT});
+    const existing=createProgression(memoryStorage([[PROGRESS_KEY,JSON.stringify({best:{[map]:10005}})]]));
+    assert.equal(existing.equip(SOLO_SCORE_ACHIEVEMENT.reward),true);
+    assert.equal(existing.recordScore(map,11100),null);
   }
 });
 
@@ -173,11 +203,11 @@ test("saved hunt completions and equipped pets survive shorter timers",()=>{
 test("multiplayer relays gear and pet slots and preserves the round's equipment on reconnect",()=>{
   const messages=[];
   const room=createRace("BEEF42","reef",(_,message)=>messages.push(message));
-  room.add(0,undefined,3,undefined,{ cosmetic:"dive-kit",pet:"octopus" });
+  room.add(0,undefined,3,undefined,{ cosmetic:"top-hat",pet:"octopus" });
   const playerId="a".repeat(32);
   room.add(1,undefined,3,playerId,{ cosmetic:"unknown",pet:"unknown" });
   const profiles=messages.findLast(message=>message.type==="lobby").profiles;
-  assert.deepEqual(profiles.map(player=>player.cosmetic),["dive-kit",null]);
+  assert.deepEqual(profiles.map(player=>player.cosmetic),["top-hat",null]);
   assert.deepEqual(profiles.map(player=>player.pet),["octopus",null]);
   const latestProfile=()=>messages.findLast(message=>message.type==="lobby").profiles[1];
   room.input(1,{ type:"profile",cosmetic:"arctic-hood",pet:"bat-pup" });

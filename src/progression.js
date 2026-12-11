@@ -21,6 +21,7 @@ export const COSMETICS = {
   "plasma-visor": { name:"Plasma Visor", theme:"crystal" },
   "blast-goggles": { name:"Blast Goggles", theme:"ice" },
   "pirate-hat": { name:"Pirate Tricorn & Patch", theme:"reef" },
+  "top-hat": { name:"Top Hat & Monocle", theme:"crystal" },
 };
 
 export const ACHIEVEMENTS = [
@@ -29,6 +30,7 @@ export const ACHIEVEMENTS = [
   { id:"first-blast", name:"First Blast", weapon:"bomb", target:1 },
   { id:"blast-specialist", name:"Blast Specialist", weapon:"bomb", target:10, reward:"blast-goggles" },
 ];
+export const SOLO_SCORE_ACHIEVEMENT = { id:"high-society", name:"High Society", target:10000, reward:"top-hat" };
 export const MULTIPLAYER_ACHIEVEMENT = { id:"pirate-captain", name:"Pirate Captain", target:10, reward:"pirate-hat" };
 
 export const PETS = {
@@ -41,6 +43,7 @@ const previousHuntPets = { reef:"seal-pup", crystal:"kitten" };
 
 const weapons = [...new Set(ACHIEVEMENTS.map(entry=>entry.weapon))];
 const maps = Object.keys(ARENA_RATINGS);
+const bestSoloScore = data=>Math.max(...maps.map(map=>data.best[map]));
 const count = value => Number.isSafeInteger(value) && value > 0 ? value : 0;
 const validSeries = value => typeof value==="string" && /^[a-f0-9]{16}$/.test(value);
 export const validCosmetic = value => typeof value==="string" && Object.hasOwn(COSMETICS,value) ? value : null;
@@ -55,6 +58,7 @@ function unlocked(data, id) {
   return maps.some(map=>ARENA_RATINGS[map].reward===id
     && (data.legacyHabitatRewards.includes(map) || starsForScore(map,data.best[map])===3))
     || ACHIEVEMENTS.some(achievement=>achievement.reward===id && data.defeats[achievement.weapon]>=achievement.target)
+    || (id===SOLO_SCORE_ACHIEVEMENT.reward && bestSoloScore(data)>=SOLO_SCORE_ACHIEVEMENT.target)
     || (id===MULTIPLAYER_ACHIEVEMENT.reward && data.knockouts>=MULTIPLAYER_ACHIEVEMENT.target);
 }
 
@@ -116,6 +120,7 @@ export function createProgression(storage) {
     letterTime:map=>Object.hasOwn(data.letterTimes,map) ? data.letterTimes[map] : 0,
     isPetUnlocked:id=>petUnlocked(data,id),
     best:map=>Object.hasOwn(data.best,map) ? data.best[map] : 0,
+    get soloBest() { return bestSoloScore(data); },
     defeats:weapon=>Object.hasOwn(data.defeats,weapon) ? data.defeats[weapon] : 0,
     get knockouts() { return data.knockouts; },
     stars:map=>starsForScore(map,data.best[map]),
@@ -149,11 +154,15 @@ export function createProgression(storage) {
       reload();
       const before=data.best[map];
       if (score<=before) return null;
+      const achievement=score>=SOLO_SCORE_ACHIEVEMENT.target && bestSoloScore(data)<SOLO_SCORE_ACHIEVEMENT.target
+        ? SOLO_SCORE_ACHIEVEMENT : null;
       data.best[map]=score;
       save();
       const stars=starsForScore(map,score);
-      if (stars===starsForScore(map,before)) return null;
-      return { stars, reward:stars===3 && !data.legacyHabitatRewards.includes(map) ? ARENA_RATINGS[map].reward : null };
+      const rating=stars!==starsForScore(map,before)
+        ? { stars, reward:stars===3 && !data.legacyHabitatRewards.includes(map) ? ARENA_RATINGS[map].reward : null }
+        : null;
+      return achievement ? {...rating,achievement} : rating;
     },
     recordDefeats(weapon, amount=1) {
       if (!weapons.includes(weapon) || !count(amount)) return [];

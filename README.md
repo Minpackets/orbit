@@ -25,6 +25,8 @@ In solo play, catch another fruit within six seconds to extend your chain. Conse
 
 Open **Progress & gear** from the main menu or a paused solo run. Each habitat awards stars when your solo high score reaches 500, 1,000, and 2,000 points. Three stars unlock that habitat’s gear. Defeating patrols with the Beam and Bomber also earns achievements and gear. Your browser saves progress and the gear you equip. Equipped gear appears in solo and multiplayer.
 
+**High Society** unlocks the Top Hat & Monocle when you reach 10,000 points in a single solo run in any habitat.
+
 **Pirate Captain** is a separate multiplayer achievement. Score ten rival knockouts with your Beam, Bomb, or body to unlock the Pirate Tricorn & Patch.
 
 Each solo habitat has a timed **SNAKE** letter hunt. Collect S to start the timer, then collect N, A, K, and E in order. When time runs out, all five letters respawn and your attempt starts over at S. Complete the hunt to remove the letters from that habitat and unlock its pet.

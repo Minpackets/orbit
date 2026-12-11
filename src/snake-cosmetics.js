@@ -159,6 +159,59 @@ function tricorn(add) {
     .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(axis,patchNormal)).translate(.574,.193,-.252),felt);
 }
 
+function topHat(add) {
+  const silk=standard(0x211d2a,{roughness:.61,metalness:.06});
+  const edging=standard(0x403447,{roughness:.5});
+  const ribbon=standard(0x722d46,{roughness:.48,metalness:.08});
+  const gold=standard(0xcc9652,{roughness:.36,metalness:.4});
+  const highlight=standard(0xffe0a2,{roughness:.31,metalness:.23});
+  const glass=standard(0xa9d6f0,{transparent:true,opacity:.22,roughness:.16,depthWrite:false});
+  const glare=standard(0xeaf6ff,{transparent:true,opacity:.62,roughness:.26,depthWrite:false});
+  const zCenter=.092;
+  const lathe=profile=>new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),36)
+    .scale(1,1,.87).translate(0,0,zCenter);
+  add(lathe([[.0,.368],[.357,.369],[.378,.391],[.374,.488],[.366,.611],[.373,.76],
+    [.394,.905],[.416,1.005],[.415,1.033],[.395,1.051],[.349,1.058],[0,1.059]]),silk);
+
+  // The curled brim lifts at the sides so its profile reads from behind.
+  const brim=lathe([[0,.344],[.375,.344],[.513,.333],[.625,.338],[.667,.354],[.683,.374],
+    [.677,.395],[.654,.410],[.614,.408],[.511,.384],[.381,.383],[0,.385]]);
+  const vertices=brim.attributes.position;
+  for (let i=0;i<vertices.count;i++) {
+    const x=vertices.getX(i), z=vertices.getZ(i)-zCenter;
+    vertices.setY(i,vertices.getY(i)+.055*(x/.68)**4-.024*(z/.59)**2);
+  }
+  brim.computeVertexNormals();
+  add(brim,silk);
+  const rim=loop(.663,.578,0).map(([x,z])=>[x,.385+.055*(x/.68)**4-.024*(z/.59)**2,z+zCenter]);
+  add(tube(rim,.019,true),edging);
+  add(lathe([[.375,.429],[.391,.432],[.39,.448],[.385,.536],[.377,.551],[.367,.549]]),ribbon);
+  add(new THREE.TorusGeometry(.379,.009,6,32).rotateX(Math.PI/2).scale(1,1,.87).translate(0,.436,zCenter),gold);
+  add(oval(.336,.49,-.101,.037,.056,.04),gold);
+  add(oval(.361,.502,-.113,.016,.029,.017),highlight);
+
+  const normal=new THREE.Vector3(.86,.42,-.28).normalize();
+  const eye=new THREE.Vector3(.488,.192,-.218).addScaledVector(normal,.124);
+  const rotation=new THREE.Quaternion().setFromUnitVectors(axis,normal);
+  const mount=geometry=>geometry.applyQuaternion(rotation).translate(eye.x,eye.y,eye.z);
+  add(mount(new THREE.TorusGeometry(.163,.025,8,32).scale(1.095,.93,1)),gold);
+  add(mount(new THREE.TorusGeometry(.161,.008,6,32).scale(1.095,.93,1).translate(0,0,.024)),highlight);
+  add(mount(oval(0,0,.017,.156,.132,.033)),glass);
+  add(mount(tube([[-.082,.082,.048],[-.048,.101,.051],[-.014,.108,.048]],.008)),glare);
+  add(mount(oval(.072,-.163,-.002,.023,.025,.019)),gold);
+
+  const chain=new THREE.CatmullRomCurve3([
+    [.648,.101,-.202],[.647,-.039,-.135],[.603,-.149,.059],[.543,-.137,.251],[.452,-.028,.475],
+  ].map(point=>new THREE.Vector3(...point)));
+  const along=new THREE.Vector3(0,1,0);
+  for (let i=0;i<15;i++) {
+    const t=i/14;
+    const align=new THREE.Quaternion().setFromUnitVectors(along,chain.getTangentAt(t));
+    add(new THREE.TorusGeometry(.023,.006,5,10).scale(.71,1.15,1).rotateY(i%2*Math.PI/2)
+      .applyQuaternion(align).translate(...chain.getPointAt(t).toArray()),gold);
+  }
+}
+
 function makeCosmetic(id) {
   const root=new THREE.Group();
   root.name="Snake cosmetic";
@@ -175,6 +228,7 @@ function makeCosmetic(id) {
   if (id==="plasma-visor") goggles(add,"plasma");
   if (id==="blast-goggles") goggles(add,"blast");
   if (id==="pirate-hat") tricorn(add);
+  if (id==="top-hat") topHat(add);
   for (const [material,geometry] of parts) {
     const mesh=new THREE.Mesh(mergeGeometries(geometry),material);
     mesh.receiveShadow=true;

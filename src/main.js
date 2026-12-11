@@ -1093,9 +1093,11 @@ function rateSoloScore() {
   runPeak=Math.max(runPeak,score);
   const rating=progression.recordScore(currentMap,score);
   if (!rating) return;
-  progressMenu.syncRatings();
-  progressMenu.announce(MAPS[currentMap].title+' · '+rating.stars+(rating.stars===1?' star':' stars'),
-    rating.reward ? COSMETICS[rating.reward].name+' unlocked' : 'New habitat rating');
+  const {stars,reward,achievement}=rating;
+  if (stars) progressMenu.syncRatings();
+  const rewards=[reward,achievement?.reward].filter(Boolean).map(id=>COSMETICS[id].name);
+  progressMenu.announce(achievement?.name ?? MAPS[currentMap].title+' · '+stars+(stars===1?' star':' stars'),
+    rewards.length ? rewards.join(' · ')+' unlocked' : 'New habitat rating');
   sound.cue('unlock');
 }
 

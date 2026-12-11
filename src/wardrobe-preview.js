@@ -51,6 +51,9 @@ export function createWardrobePreview(renderer,width,height,headMaterial) {
       rider.pose(.008,.397,1.49,right,up,forward,1.17,Infinity,false);
       camera.position.set(2.65,1.72,-1.64);
       camera.lookAt(0,.48,1.17);
+    } else if (selected==='top-hat') {
+      camera.position.set(1.92,1.29,-2.68);
+      camera.lookAt(0,.34,-.02);
     } else {
       camera.position.set(1.84,1.13,-2.52);
       camera.lookAt(0,.23,-.02);
