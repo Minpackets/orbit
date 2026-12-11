@@ -244,6 +244,15 @@ export function createSound() {
       play(.07, 19, .13, .13, "sine");
     } else if (kind === "bomb-tick") {
       play(0, chainStep===1 ? 24 : 17, .09, .13, "triangle", -1);
+    } else if (kind === "portal-cast" || kind === "portal-link") {
+      play(0,10,.13,.19,"triangle",7);
+      play(.05,22,.25,.14,"sine",4);
+      if (kind==="portal-link") play(.12,29,.28,.13,"sine",-4);
+    } else if (kind === "portal-pass") {
+      brush(effects,t,.16,.13,1450);
+      play(0,6,.21,.23,"sine",-11);
+      play(.037,17,.20,.18,"triangle",14);
+      play(.12,24,.27,.16,"sine",-4);
     } else if (kind === "bomb-blast") {
       brush(effects,t,.21,.31,390);
       brush(effects,t+.025,.21,.16,1550);

@@ -45,6 +45,8 @@ export const CLASSES = [
     passive: { id: "cinders", name: "Cinders", star: 8, text: "what you burn leaves a starfruit · 8 segments off a rival, or one critter" } },
   { name: "Bomber", blurb: "Mark a spot as you fly. The bomb arms when your tail passes it.", speed: 1, turn: 1, catch: 1, penalty: 1,
     ability: { id: "bomb", name: "Bomb", hold: false, key: "shift", text: `${BOMB.fuse}s fuse · ${BOMB.cooldown}s cooldown · ${BOMB.segments} segments + ${BOMB.points} points` } },
+  { name: "Riftwalker", blurb: "Aim with your head. Fire twice to link two portals that any snake can fly through.", speed: 1, turn: 1, catch: 1, penalty: 1,
+    ability: { id: "portal", name: "Portal", hold: false, key: "shift", text: "press Shift or tap · enter the bright face" } },
 ];
 export const classAt = i => CLASSES[Number.isInteger(i) && i >= 0 && i < CLASSES.length ? i : 0];
 // Give pickups a little clearance around the visible head and fruit.

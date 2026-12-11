@@ -16,11 +16,12 @@ import {
 
 import { outsideArena } from "./arena-shape.js";
 import { createArenaLayout, racingOpening, terrainHit } from "./arena-layout.js";
-import { seedTrail, recordTrail, snakeContacts, blastHitsSnake, tailHasPassed } from "./snake-contact.js";
+import { seedTrail, recordTrail, snakeContacts, blastHitsSnake, tailHasPassed, portalTrailForReconnect } from "./snake-contact.js";
 import { bombDamage, queueBombAtHead } from "./bomb-rules.js";
 import { validCosmetic, validPet } from "./progression.js";
 import { createFrostVolley, FROST_ROOM_PROTOCOL, FROST_SLOW, frostFruit } from "./frost-arena.js";
 import { CITY_ROOM_PROTOCOL, cityFruit, cityTrafficHit } from "./city-rules.js";
+import { PORTAL_ROOM_PROTOCOL, addPortalSeam, createPortalPair, placePortal, portalCrossing, portalView } from "./portal-rules.js";
 
 const dt = 1 / 30;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -39,7 +40,7 @@ function clearPull(map, blockers, item, player, length) {
   return true;
 }
 function home(p, opening) {
-  Object.assign(p, opening, { pitch:0, sx:0, sy:0, queuedBomb:null, frostUntil:0 });
+  Object.assign(p, opening, { pitch:0, sx:0, sy:0, queuedBomb:null, portals:null, frostUntil:0 });
   p.life++;
   seedTrail(p);
 }
@@ -102,7 +103,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }, recipient);
   }
   function snapshot(room, recipient) {
+    const time=room.elapsed*dt;
+    const portals=[...room.players.values()].map(p=>portalView(p.portals,time)).filter(Boolean);
     publish(room, "frame", {
+      ...(portals.length ? {portals} : {}),
       ...(frost ? { frost:[room.elapsed*dt,frost.spent] } : {}),
       ...(city ? { cityTime:room.elapsed*dt } : {}),
       ...(bombs.size ? { bombs: [...bombs.values()].map(({ expires,...bomb }) => ({
@@ -129,6 +133,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         boost: p.boosting ? 1 : 0,
         beam: p.beam ? 1 : 0,
         ...(p.queuedBomb ? { bombQueued:true } : {}),
+        ...(p.portals?.readyAt>time ? { portalCd:p.portals.readyAt-time } : {}),
+        ...(recipient!==undefined && p.trail.some(point=>point.portalBreak) ? {portalTrail:portalTrailForReconnect(p)} : {}),
         ...(p.knockoutCount ? { knockouts:[p.knockoutSeries,p.knockoutCount] } : {}),
         cd: Math.max(0, Math.ceil((p.readyAt - room.elapsed) / 30)),
       })),
@@ -390,11 +396,13 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     const players = [...room.players.values()];
     room.elapsed++;
     const time=room.elapsed*dt;
+    const portals=players.filter(p=>p.portals?.endAt>time && p.portals.gates.every(Boolean)).map(p=>p.portals);
     for (const p of players) {
       const c = classAt(p.cls);
       p.previous.x = p.x;
       p.previous.y = p.y;
       p.previous.z = p.z;
+      p.portalApproach=null;
       p.grace = Math.max(0, p.grace - 1);
       // Boost burns are permanent until more fruit grows the snake back out;
       // Chain Pay's regrown segments (extra) are banked on top of the body.
@@ -419,9 +427,24 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       p.pitch = clamp(p.pitch - p.sy * 1.22 * turnRate * dt, -1.35, 1.35);
       const travel = (6.6 + 0.12 * Math.min(p.catches, 12)) * dt * c.speed * (p.boosting ? (a.mult ?? 1.5) : 1)
         * (p.frostUntil>time ? FROST_SLOW.speed : 1);
-      p.x += Math.sin(p.yaw) * Math.cos(p.pitch) * travel;
-      p.z -= Math.cos(p.yaw) * Math.cos(p.pitch) * travel;
-      p.y += Math.sin(p.pitch) * travel;
+      const direction={x:Math.sin(p.yaw)*Math.cos(p.pitch),y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
+      p.x += direction.x*travel;
+      p.y += direction.y*travel;
+      p.z += direction.z*travel;
+      if (portals.length) {
+        const transit=portalCrossing(portals,p.previous,p,direction,time,room.map,blockers,
+          city ? point=>cityTrafficHit(point,time) : undefined);
+        if (transit) {
+          p.portalApproach={from:{...p.previous},to:transit.entry,fraction:transit.fraction};
+          Object.assign(p,transit.destination);
+          p.yaw=Math.atan2(transit.direction.x,-transit.direction.z);
+          p.pitch=Math.asin(clamp(transit.direction.y,-1,1));
+          // The next sweep starts at the exit. There is no flight between the gates.
+          Object.assign(p.previous,transit.exit);
+          addPortalSeam(p.trail,transit);
+          publish(room,"portal-transit",{slot:p.slot,life:p.life,transit});
+        }
+      }
       p.time = Math.max(0, p.time - dt);
       if (!p.time) p.effect = null;
       if (p.boosting || p.beam) {
@@ -541,7 +564,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }
   }
   function confirmSeat(socket, slot, lanAddress) {
-    send(socket, { type:"joined", slot, code:room.code, map:room.map, mode, seed, lanAddress, protocol:CITY_ROOM_PROTOCOL });
+    send(socket, { type:"joined", slot, code:room.code, map:room.map, mode, seed, lanAddress, protocol:PORTAL_ROOM_PROTOCOL });
   }
   // Time as 30 Hz steps come due on the wall clock, never as fast as whatever
   // called us: a host tab backgrounded to a 1 Hz timer still simulates every
@@ -570,7 +593,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   }
   return {
     get size() { return room.players.size; },
-    add(socket, lanAddress, protocol = CITY_ROOM_PROTOCOL, playerId, profile) {
+    add(socket, lanAddress, protocol = PORTAL_ROOM_PROTOCOL, playerId, profile) {
       if (city && !(protocol >= CITY_ROOM_PROTOCOL)) {
         send(socket,{ type:"error", message:"Reload Orbit Snake to join After Hours." });
         return false;
@@ -579,8 +602,14 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         send(socket,{ type:"error", message:"Reload Orbit Snake to join the updated Frost Igloo." });
         return false;
       }
+      if (protocol<PORTAL_ROOM_PROTOCOL && room.phase==="playing"
+        && [...room.players.values()].some(p=>p.portals)) {
+        send(socket,{type:"error",message:"Reload Orbit Snake to rejoin a round with portals."});
+        return false;
+      }
       const current = room.players.get(socket);
       if (current) {
+        current.protocol=protocol;
         if (profile) applyProfile(current,profile);
         confirmSeat(socket, current.slot, lanAddress);
         lobby(room, socket);
@@ -598,6 +627,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           // switch hands the old link's close first, but not always). Hand the
           // seat over instead of refusing, so reconnects never lose progress.
           room.players.delete(prior[0]);
+          prior[1].protocol=protocol;
           if (profile) applyProfile(prior[1],profile);
           room.players.set(socket, prior[1]);
           confirmSeat(socket, prior[1].slot, lanAddress);
@@ -620,7 +650,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       }
       const used = new Set([...room.players.values()].map((p) => p.slot));
       const slot = [0, 1, 2, 3].find((i) => !used.has(i));
-      room.players.set(socket, { slot, life: 0, playerId, ...cleanProfile(profile) });
+      room.players.set(socket, { slot, life: 0, playerId, protocol, ...cleanProfile(profile) });
       confirmSeat(socket, slot, lanAddress);
       lobby(room);
       return true;
@@ -636,7 +666,18 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         return;
       }
       if (msg.type === "act" && room.phase === "playing") {
-        if (classAt(p.cls).ability.id === "bomb" && !p.queuedBomb && room.elapsed >= p.readyAt) {
+        const ability=classAt(p.cls).ability.id;
+        if (ability==="portal") {
+          if ([...room.players.values()].some(player=>player.protocol<PORTAL_ROOM_PROTOCOL)) {
+            publish(room,"portal-blocked",{message:"Everyone needs the latest Orbit Snake build to use portals."},socket);
+            return;
+          }
+          p.portals ??= createPortalPair(p.slot);
+          const facing={x:Math.sin(p.yaw)*Math.cos(p.pitch),y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
+          const result=placePortal(p.portals,room.map,blockers,p,facing,room.elapsed*dt);
+          if (result==="blocked") publish(room,"portal-blocked",{},socket);
+          if (result==="placed") snapshot(room);
+        } else if (ability === "bomb" && !p.queuedBomb && room.elapsed >= p.readyAt) {
           p.queuedBomb = queueBombAtHead(room.map,blockers,{x:p.x,y:p.y,z:p.z},p.trail);
           if (!p.queuedBomb) {
             publish(room,"bomb-blocked",{},socket);

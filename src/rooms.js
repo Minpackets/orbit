@@ -1,6 +1,7 @@
-import { GOAL, MODE_NAMES } from "./race-rules.js";
+import { GOAL, MODE_NAMES, classAt } from "./race-rules.js";
 import { FROST_ROOM_PROTOCOL } from "./frost-arena.js";
 import { CITY_ROOM_PROTOCOL } from "./city-rules.js";
+import { PORTAL_ROOM_PROTOCOL } from "./portal-rules.js";
 
 import { newPlayerId, roomPlayerId } from "./room-identity.js";
 
@@ -87,7 +88,7 @@ export function setupRooms(game) {
       document.querySelector("#racer-name").focus();
       return;
     }
-    const request = { type, protocol:CITY_ROOM_PROTOCOL, code:roomCode, playerId, profile, map:game.map(), seed:game.layoutSeed(), mode:selectedMode() };
+    const request = { type, protocol:PORTAL_ROOM_PROTOCOL, code:roomCode, playerId, profile, map:game.map(), seed:game.layoutSeed(), mode:selectedMode() };
     info.textContent = "Connecting…";
     function receive(m) {
       if (attempt !== id) return;
@@ -97,6 +98,8 @@ export function setupRooms(game) {
       }
       if (m.type === "joined") {
         if (joined) return;
+        if (classAt(profile.cls).ability.id==="portal" && !(m.protocol>=PORTAL_ROOM_PROTOCOL))
+          return disconnected("The room host or server needs the latest Orbit Snake build for Riftwalker.");
         if ((m.map === "city" && !(m.protocol >= CITY_ROOM_PROTOCOL)) ||
           (type === "create" && request.map === "city" && m.map !== "city"))
           return disconnected("The room server needs the latest Orbit Snake build to load After Hours.");
@@ -157,6 +160,7 @@ export function setupRooms(game) {
         } else {
           steerTimer(false);
           game.bombs([]);
+          game.portals([]);
           board.hidden = phase !== "finished";
           if (!dialog.open) dialog.showModal(); // re-showing an open modal throws
         }
@@ -166,11 +170,14 @@ export function setupRooms(game) {
       if (m.type === "ability") game.ability(m.slot, m.id);
       if (m.type === "bomb-blast") game.bombBlast(m.bomb,m.victims,slot);
       if (m.type === "bomb-blocked") game.bombBlocked();
+      if (m.type === "portal-blocked") game.portalBlocked(m.message);
+      if (m.type === "portal-transit") game.portalTransit(m);
       if (m.type === "frost-impact") game.frostImpact(m,m.slots.includes(slot));
       if (m.type === "pickup") game.pickup(m, slot);
       if (m.type === "frame") {
         game.frame(m.players, slot, m.fruitMoves, m.frost, m.cityTime);
         game.bombs(m.bombs ?? []);
+        game.portals(m.portals ?? []);
         for (const p of m.players) scores.set(p.slot, p.score);
         const byLength = mode === "deathsnake";
         const lines = [...m.players]

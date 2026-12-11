@@ -14,6 +14,8 @@ import { createSound } from './sound.js';
 import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
 import { createBeam, createBeamLighting } from './beam.js';
 import { createBombEffects } from './bomb-effects.js';
+import { createPortalEffects } from './portal-effects.js';
+import { PORTAL_TRAIL_SAMPLES, addPortalSeam, createPortalPair, placePortal, portalCrossing, portalView } from './portal-rules.js';
 import { bombDamage, queueBombAtHead } from './bomb-rules.js';
 import { blastHitsSnake, tailHasPassed } from './snake-contact.js';
 import { createEnemyDefeats } from './enemy-defeat.js';
@@ -136,7 +138,7 @@ const BODY_STRIDE = BODY_RADIALS + 1;
 const BODY_RINGS = (MAX_LENGTH - 1) * 2 + 1;
 // Path history one buffer per snake: enough samples to cover the longest
 // possible body along its true arc, plus slack for tight curls.
-const TRAIL_SAMPLES = Math.ceil((MAX_LENGTH - 1) / 0.52) + 12;
+const TRAIL_SAMPLES = Math.ceil((MAX_LENGTH - 1) / 0.52) + 12 + PORTAL_TRAIL_SAMPLES;
 const bodyGeometry = new THREE.BufferGeometry();
 const bodyPositions = new Float32Array(BODY_RINGS * BODY_STRIDE * 3);
 const bodyNormals = new Float32Array(bodyPositions.length);
@@ -169,6 +171,8 @@ bodyGeometry.setAttribute('normal', new THREE.BufferAttribute(bodyNormals, 3).se
 bodyGeometry.setAttribute('color', new THREE.BufferAttribute(bodyColors, 3));
 bodyGeometry.setAttribute('uv', new THREE.BufferAttribute(bodyUvs, 2));
 bodyGeometry.setIndex(bodyIndices);
+bodyGeometry.index.setUsage(THREE.DynamicDrawUsage);
+const continuousBodyIndex=bodyGeometry.index.array.slice();
 bodyGeometry.setDrawRange(0, 0);
 bodyGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), WORLD_RADIUS);
 const scaleTexture = surface('scales', 1, 1);
@@ -278,6 +282,8 @@ function clearMap() {
   sparks.clear();
   enemyDefeats.clear();
   bombEffects.clear();
+  portalEffects.clear();
+  soloPortals=createPortalPair();
   frostEffects=null;
   sidewalkCats?.dispose();
   cityScenery=sidewalkCats=raceCityClock=null;
@@ -795,6 +801,7 @@ function endRun(reason) {
   soloBomb=null;
   queuedSoloBomb=null;
   bombEffects.charges([],state.position);
+  portalEffects.sync([],fxTime);
   frostEffects?.clear();
   releaseAbility();
   boostOn = beamOn = false; soloBeam.reset(); // a frozen run must not leave the pill lit or the line burning
@@ -854,32 +861,65 @@ const bodyRight = new THREE.Vector3();
 const bodyUp = new THREE.Vector3();
 const bodyNormal = new THREE.Vector3();
 const bodyCenterline = Array.from({ length: BODY_RINGS }, () => new THREE.Vector3());
+const bodySections=new Uint16Array(BODY_RINGS);
+const brokenBodyIndices=new WeakMap();
+const bodyGaps=[];
 const circle = Array.from({length:BODY_STRIDE},(_,i)=>[Math.cos(i*2*Math.PI/BODY_RADIALS),Math.sin(i*2*Math.PI/BODY_RADIALS)]);
 const PET_SEAT_RING = 3;
+function updateBodyGaps(geometry,gaps) {
+  const previous=brokenBodyIndices.get(geometry) ?? [];
+  if (gaps.length===previous.length && gaps.every((ring,i)=>ring===previous[i])) return;
+  const index=geometry.index, stride=BODY_RADIALS*6;
+  for (const ring of previous) {
+    const start=ring*stride;
+    index.array.set(continuousBodyIndex.subarray(start,start+stride),start);
+    index.addUpdateRange(start,stride);
+  }
+  for (const ring of gaps) {
+    const start=ring*stride;
+    index.array.fill(ring*BODY_STRIDE,start,start+stride);
+    index.addUpdateRange(start,stride);
+  }
+  index.needsUpdate=true;
+  brokenBodyIndices.set(geometry,gaps.slice());
+}
+
 function updateSnakeBody(snake=state, geometry=bodyGeometry) {
   const positions=geometry.attributes.position.array;
   const normals=geometry.attributes.normal.array;
   const activeRings = Math.min(BODY_RINGS, 1 + (snake.length - 1) * 2);
   let pathIndex = 0;
   let pathBeforeDistance = 0;
+  let section=0;
   let before = snake.position;
   let after = snake.trail[0];
   let pathAfterDistance = before.distanceTo(after);
+  const seams=snake.portalSeams ??= [];
+  seams.length=0;
+  bodyGaps.length=0;
   for (let ring = 0; ring < activeRings; ring++) {
     const targetDistance = 0.64 + ring * SEGMENT_SPACING * 0.5;
-    while (pathAfterDistance < targetDistance && pathIndex < snake.trail.length - 1) {
+    while ((after.portalBreak || pathAfterDistance < targetDistance) && pathIndex < snake.trail.length - 1) {
+      if (after.portalBreak) {
+        section++;
+        seams.push(...after.portalGates);
+      }
       before = after;
       pathBeforeDistance = pathAfterDistance;
       after = snake.trail[++pathIndex];
-      pathAfterDistance = pathBeforeDistance + before.distanceTo(after);
+      pathAfterDistance = pathBeforeDistance + (after.portalBreak ? 0 : before.distanceTo(after));
     }
+    bodySections[ring]=section;
+    if (ring>0 && bodySections[ring-1]!==section) bodyGaps.push(ring-1);
     const pathLength = Math.max(0.0001, pathAfterDistance - pathBeforeDistance);
     bodyCenterline[ring].lerpVectors(before, after, clamp((targetDistance - pathBeforeDistance) / pathLength, 0, 1));
   }
   for (let ring = 0; ring < activeRings; ring++) {
     const center = bodyCenterline[ring];
-    if (ring === 0) bodyTangent.subVectors(snake.position, bodyCenterline[1]);
-    else bodyTangent.subVectors(bodyCenterline[ring - 1], bodyCenterline[Math.min(activeRings - 1, ring + 1)]);
+    const previous=ring>0 && bodySections[ring-1]===bodySections[ring] ? bodyCenterline[ring-1]
+      : ring===0 && !bodySections[ring] ? snake.position : center;
+    const next=ring+1<activeRings && bodySections[ring+1]===bodySections[ring] ? bodyCenterline[ring+1] : center;
+    bodyTangent.subVectors(previous,next);
     bodyTangent.normalize();
     if (bodyTangent.lengthSq() < 0.01) bodyTangent.copy(snake.direction);
     bodyRight.crossVectors(bodyTangent, bodyWorldUp).normalize();
@@ -914,6 +954,7 @@ function updateSnakeBody(snake=state, geometry=bodyGeometry) {
     attribute.needsUpdate = true;
   }
   geometry.setDrawRange(0, Math.max(0, (activeRings - 1) * BODY_RADIALS * 6));
+  updateBodyGaps(geometry,bodyGaps);
 }
 
 const bearing = document.querySelector('#bearing');
@@ -1014,13 +1055,17 @@ function warmAbilityPrograms() {
   const abilities = race?.joined
     ? [...raceProfiles.values()].map(profile=>classAt(profile.cls).ability.id)
     : [classAt(soloClass).ability.id];
-  if (!abilities.includes('beam') && !abilities.includes('bomb')) return;
+  const portals=abilities.includes('portal');
+  if (!portals && !abilities.includes('beam') && !abilities.includes('bomb')) return;
   if (abilities.includes('bomb')) bombEffects.warm(renderer);
   // Three keys lit materials by light count. Prepare the arena with the spill
   // lights in place, and compile the hidden ribbon, sparks and defeat effects.
   const target = renderer.getRenderTarget();
   renderer.setRenderTarget(composer?.readBuffer ?? null);
-  try { beamLighting.warm(() => renderer.compile(scene,camera)); }
+  try {
+    if (portals) portalEffects.warm(renderer,camera);
+    if (abilities.includes('beam') || abilities.includes('bomb')) beamLighting.warm(() => renderer.compile(scene,camera));
+  }
   finally { renderer.setRenderTarget(target); }
 }
 function makeBeam() {
@@ -1031,6 +1076,9 @@ function makeBeam() {
 }
 const soloBeam = makeBeam();
 const bombEffects = createBombEffects(world,(digit,armed)=>sound.cue(armed?'bomb-arm':'bomb-tick',digit),reducedMotion.matches);
+const portalEffects=createPortalEffects(world,reducedMotion);
+let soloPortals=createPortalPair(), racePortals=[], racePortalCooldown=0;
+const visiblePortalSeams=[];
 let soloBomb = null, queuedSoloBomb = null, soloBombCooldown = 0;
 let raceBombCooldown = 0, raceBombQueued = false, raceBlastRespawn = false;
 const blastCenter = new THREE.Vector3(), blastPush = new THREE.Vector3();
@@ -1043,6 +1091,40 @@ function dropBomb() {
   if (soloBombCooldown > 0 || queuedSoloBomb) return;
   queuedSoloBomb=queueBombAtHead(currentMap,obstacleMeshes,state.position.clone(),state.trail);
   if (!queuedSoloBomb) showToast('Move away from the terrain to queue a bomb');
+}
+
+function useAbility(ability) {
+  if (ability.id==='bomb') {dropBomb();return;}
+  if (ability.id!=='portal') return;
+  if (race?.joined) {
+    if (!racePortalCooldown) race.activate();
+    return;
+  }
+  const result=placePortal(soloPortals,currentMap,obstacleMeshes,state.position,state.direction,runTime);
+  if (result==='blocked') portalBlocked();
+  if (result==='placed') sound.cue(soloPortals.gates.every(Boolean) ? 'portal-link' : 'portal-cast');
+}
+
+function portalBlocked(message='Aim into open space to place a portal') {showToast(message);}
+
+const portalPoint=({x,y,z})=>new THREE.Vector3(x,y,z);
+function rememberTransit(snake,transit) {
+  addPortalSeam(snake.trail,transit,portalPoint);
+  snake.position.copy(transit.destination);
+  snake.direction.copy(transit.direction);
+  portalEffects.pulse(transit.entryGate,fxTime);
+  portalEffects.pulse(transit.exitGate,fxTime);
+}
+
+function portalTravelFeedback(local,transit) {
+  sparks.burst(transit.entry,'portal',.9);
+  sparks.burst(transit.exit,'portal',1.25);
+  if (local) {
+    camera.position.copy(state.position);
+    chase(.28);
+  }
+  if (local || state.position.distanceToSquared(transit.exit)<24**2
+    || state.position.distanceToSquared(transit.entry)<24**2) sound.cue('portal-pass');
 }
 
 function armSoloBomb() {
@@ -1171,6 +1253,7 @@ function beamBurnsHazards(dt) {
   showToast(species.replace(/^./, letter => letter.toUpperCase()) + (dropped ? ' burned away · Starfruit left' : ' burned away'));
 }
 const magnetCandidate = new THREE.Vector3();
+const prePortalStep=new THREE.Vector3();
 function updateSnake(dt, elapsed) {
   const cls = race?.joined ? null : classAt(soloClass); // race motion is engine-simulated; only solo wears the stats
   const ab = cls?.ability;
@@ -1201,16 +1284,28 @@ function updateSnake(dt, elapsed) {
   updateSteering(dt, beamOn ? (ab.turn ?? .25) : 1);
   const ice = !!frostEffects && !race?.joined;
   if (ice) frostPlayer.previous.copy(state.position);
+  const linked=soloPortals.endAt>runTime && soloPortals.gates.every(Boolean);
+  if (linked) prePortalStep.copy(state.position);
   const velocity = 7.4 * speed * (cls ? cls.speed : 1) * (boostOn ? (ab.mult ?? 1.5) : 1)
     * (ice && frostPlayer.frostUntil>soloFrostTime ? FROST_SLOW.speed : 1);
   state.position.addScaledVector(state.direction, velocity * dt);
+  if (linked) {
+    const time=runTime+dt;
+    const transit=portalCrossing([soloPortals],prePortalStep,state.position,state.direction,time,currentMap,obstacleMeshes,
+      cityScenery ? point=>cityTrafficHit(point,time) : undefined);
+    if (transit) {
+      rememberTransit(state,transit);
+      if (ice) frostPlayer.previous.copy(transit.exit);
+      portalTravelFeedback(true,transit);
+    }
+  }
   if (ice && dt>0) {
     soloFrostTime+=dt;
     frostPlayer.x=state.position.x; frostPlayer.y=state.position.y; frostPlayer.z=state.position.z;
     soloFrost.step(soloFrostTime,frostPlayers);
   }
   const last = state.trail[0];
-  if (!last || last.distanceTo(state.position) >= SEGMENT_SPACING * 0.52) state.trail.unshift(state.trail.pop().copy(state.position));
+  if (last.distanceTo(state.position) >= SEGMENT_SPACING * 0.52) pushTrailSample(state.trail,state.position);
   snakeRoot.position.copy(state.position);
   if (!race?.joined) updateSoloBomb(dt);
   updateSnakeBody();
@@ -1317,12 +1412,19 @@ function hitsSelf() {
   let arc = 0;
   let prev = state.position;
   for (const point of state.trail) {
-    arc += prev.distanceTo(point);
+    if (!point.portalBreak) arc += prev.distanceTo(point);
     prev = point;
     if (arc > maxArc) return false;
     if (arc >= SELF_MIN_ARC && point.distanceToSquared(state.position) < SELF_HIT_RADIUS_SQ) return true;
   }
   return false;
+}
+
+function pushTrailSample(trail,point) {
+  const sample=trail.pop().copy(point);
+  sample.portalBreak=false;
+  sample.portalGates=undefined;
+  trail.unshift(sample);
 }
 
 const cameraOffset = new THREE.Vector3();
@@ -1447,6 +1549,13 @@ function animate(time) {
     breath.update(dt, breathOrigin.copy(state.position).addScaledVector(state.direction, .7), inPlay && !race?.joined);
     if (inPlay) fxTime += dt;
     powerFx.update(fxTime, state.position, state.direction, soloEffect, boostOn || !!raceBoost);
+    const localPortal=!gameOver && !race?.joined ? portalView(soloPortals,runTime) : null;
+    portalEffects.sync(race?.joined ? racePortals : localPortal ? [localPortal] : [],fxTime);
+    visiblePortalSeams.length=0;
+    if (race?.joined) {
+      for (const {snake} of peers.values()) visiblePortalSeams.push(...(snake.portalSeams ?? []));
+    } else visiblePortalSeams.push(...(state.portalSeams ?? []));
+    portalEffects.draw(fxTime,visiblePortalSeams);
 
     if (waterPass) waterPass.update(time / 1000);
     if (composer) composer.render();
@@ -1467,7 +1576,7 @@ window.addEventListener('keydown', e => {
   const ability=classAt(soloClass).ability;
   if (key === ability.key && !paused && !gameOver) {
     if (ability.hold) abilityKeyHeld=true;
-    else if (!e.repeat) dropBomb();
+    else if (!e.repeat) useAbility(ability);
   }
   if (!race?.joined && key === 'escape') setPaused(!paused); // Escape only: the ability keys are spoken for
   if (!race?.joined && key === 'p') setPaused(!paused);
@@ -1716,12 +1825,13 @@ function syncClasses(){
   document.querySelectorAll('.class-option').forEach(b=>b.classList.toggle('active',Number(b.dataset.cls)===soloClass));
   // The bottom-bar hint and the pill follow whichever key the chosen class uses.
   const ab = classAt(soloClass).ability;
+  const shot=ab.id==='portal'?'fire a portal':'drop a bomb';
   const keycap = { shift: '⇧', ' ': '␣', control: '⌃' }[ab.key] ?? ab.key;
   document.querySelector('#ability-key').textContent = keycap;
-  document.querySelector('#ability-hint').textContent = ab.hold ? 'hold to '+ab.id : 'press to drop a bomb';
-  document.querySelector('#touch-ability-hint').textContent = ab.hold ? 'HOLD ELSEWHERE' : 'TAP TO DROP BOMB';
+  document.querySelector('#ability-hint').textContent = ab.hold ? 'hold to '+ab.id : 'press to '+shot;
+  document.querySelector('#touch-ability-hint').textContent = ab.hold ? 'HOLD ELSEWHERE' : ab.id==='portal' ? 'TAP TO FIRE PORTAL' : 'TAP TO DROP BOMB';
   const named = { shift: 'Shift', ' ': 'Space', control: 'Control' }[ab.key] ?? ab.key;
-  abilityPill.title = ab.hold ? `Hold ${named} or hold the arena` : `Press ${named} or tap the arena to drop a bomb`;
+  abilityPill.title = ab.hold ? `Hold ${named} or hold the arena` : `Press ${named} or tap the arena to ${shot}`;
 }
 function setSoloClass(i){
   soloClass=i;localStorage.setItem('orbitSnakeClass',String(i));syncClasses();
@@ -1750,7 +1860,8 @@ const arenaHold=document.querySelector('#arena-hold');
 function holdAbility(e){
   if (paused || gameOver || (race?.joined && !race.playing)) return;
   e.preventDefault();
-  if (!classAt(soloClass).ability.hold) { dropBomb(); return; }
+  const ability=classAt(soloClass).ability;
+  if (!ability.hold) { useAbility(ability); return; }
   abilityPointers.add(e.pointerId);
   try { e.currentTarget.setPointerCapture(e.pointerId); } catch {} // Keep the press if capture is unavailable.
 }
@@ -1768,6 +1879,15 @@ function updateAbilityHud(){
   abilityPill.hidden=hidden;
   if(hidden) return;
   const ab=classAt(soloClass).ability, beaming=ab.id==='beam';
+  if (ab.id==='portal') {
+    const pair=race?.joined ? racePortals.find(portals=>portals.owner===mySlot) : portalView(soloPortals,runTime);
+    const cooldown=race?.joined ? racePortalCooldown : runTime<soloPortals.readyAt;
+    const linked=pair?.gates.every(Boolean);
+    abilityPill.dataset.state=cooldown?'cool':linked?'on':'ready';
+    abilityPill.querySelector('.ab-name').textContent=linked?'PORTALS LINKED':pair?'LINK SECOND':'FIRE PORTAL';
+    abilityPill.querySelector('.ab-time').textContent=pair ? pair.remaining+'s' : '';
+    return;
+  }
   if (!ab.hold) {
     const cooldown=Math.ceil(race?.joined ? raceBombCooldown : soloBombCooldown);
     const queued=race?.joined ? raceBombQueued : !!queuedSoloBomb;
@@ -1813,6 +1933,9 @@ function removePeer(peer) {
 function clearRace() {
   sparks.clear();
   bombEffects.clear();
+  portalEffects.clear();
+  racePortals=[];
+  racePortalCooldown=0;
   frostEffects?.clear();
   raceFrostClock=null;
   raceCityClock=null;
@@ -1828,6 +1951,7 @@ function makePeer(slot) {
   let root=snakeRoot, head=headRoot, geometry=bodyGeometry, snake=state,tint,headTint,collar,lamp,effects,body,beamFx=soloBeam;
   if(slot!==mySlot) {
     root=new THREE.Group();head=headRoot.clone();geometry=bodyGeometry.clone();beamFx=makeBeam();
+    geometry.index.array.set(continuousBodyIndex);
     equipHeadCosmetic(head,cosmeticOf(slot));
     const dark=MAPS[currentMap].dark, skin=skinOf(slot);
     beamFx.tint(skinHex(skin)); // a rival's fire is recognisably theirs
@@ -1968,6 +2092,22 @@ race=setupRooms({
   profile(){ return { name:profileName, skin:soloSkin, cls:soloClass, cosmetic:progression.equipped, pet:progression.equippedPet }; },
   racerName:slot=>nameOf(slot),
   ability(slot,id){ if(slot!==mySlot)showToast(nameOf(slot)+' · '+id+'!'); },
+  portals(views){
+    const previous=racePortals.find(pair=>pair.owner===mySlot);
+    const current=views.find(pair=>pair.owner===mySlot);
+    if (current && current.gates.some((gate,i)=>gate && previous?.gates[i]?.id!==gate.id))
+      sound.cue(current.gates.every(Boolean) ? 'portal-link' : 'portal-cast');
+    racePortals=views;
+  },
+  portalBlocked,
+  portalTransit({slot,life,transit}){
+    const peer=peers.get(slot);
+    if (!peer || peer.life!==life) return;
+    rememberTransit(peer.snake,transit);
+    peer.target.copy(peer.snake.position);
+    peer.facing.copy(peer.snake.direction);
+    portalTravelFeedback(slot===mySlot,transit);
+  },
   bombs(charges){ bombEffects.charges(charges,state.position); },
   bombBlast(bomb,victims,slot){
     showBlast(bomb);
@@ -2009,7 +2149,7 @@ race=setupRooms({
       if(!peers.has(p.slot))peers.set(p.slot,makePeer(p.slot));
       const peer=peers.get(p.slot),snake=peer.snake;
       if (peer.life === p.life && snake.trail[0].distanceToSquared(peer.target) >= .32**2)
-        snake.trail.unshift(snake.trail.pop().copy(peer.target));
+        pushTrailSample(snake.trail,peer.target);
       peer.target.set(p.x,p.y,p.z);
       peer.facing.set(Math.sin(p.yaw)*Math.cos(p.pitch),Math.sin(p.pitch),-Math.cos(p.yaw)*Math.cos(p.pitch));
       if(peer.life!==p.life){
@@ -2023,7 +2163,16 @@ race=setupRooms({
         }
         snake.growthAt=-Infinity;
         peer.life=p.life;snake.position.copy(peer.target);snake.direction.copy(peer.facing);
-        snake.trail=Array.from({length:TRAIL_SAMPLES},(_,i)=>peer.target.clone().addScaledVector(peer.facing,-i*.32));
+        const restored=p.portalTrail?.map(([x,y,z,gates])=>{
+          const sample=new THREE.Vector3(x/100,y/100,z/100);
+          if (gates) {sample.portalBreak=true;sample.portalGates=gates;}
+          return sample;
+        }) ?? [];
+        if (restored.length) {
+          const oldest=restored.at(-1);
+          while (restored.length<TRAIL_SAMPLES) restored.push(oldest.clone());
+          snake.trail=restored;
+        } else snake.trail=Array.from({length:TRAIL_SAMPLES},(_,i)=>peer.target.clone().addScaledVector(peer.facing,-i*.32));
         if(p.slot===slot)camera.position.copy(peer.target).addScaledVector(peer.facing,-7.5).y+=2.9;
       }
       peer.effect=p.effect || null;
@@ -2052,6 +2201,7 @@ race=setupRooms({
         raceBoost=p.boost||0;raceBeam=p.beam||0;
         raceBombCooldown=p.cd||0;
         raceBombQueued=!!p.bombQueued;
+        racePortalCooldown=p.portalCd||0;
       }
     }
     if (QA_RECORD) {
