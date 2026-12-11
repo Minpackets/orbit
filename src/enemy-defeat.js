@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-const COLORS = { fish:0xffb25e, bat:0xc58dff, bird:0xffd47d, hawk:0x81dfff };
+const COLORS = { fish:0xffb25e, bat:0xc58dff, bird:0xffd47d, hawk:0x81dfff, cat:0xffa978 };
 const DURATION = .69;
 
 function dissolvingSkin(tint, progress) {
@@ -9,12 +9,17 @@ function dissolvingSkin(tint, progress) {
     vertexColors: true,
     uniforms: { tint, progress },
     vertexShader: `
+      #include <morphtarget_pars_vertex>
       varying vec3 site, pigment, facing;
       void main() {
-        site = position;
+        #include <beginnormal_vertex>
+        #include <morphnormal_vertex>
+        #include <begin_vertex>
+        #include <morphtarget_vertex>
+        site = transformed;
         pigment = color;
-        facing = normalize(normalMatrix*normal);
-        gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.);
+        facing = normalize(normalMatrix*objectNormal);
+        gl_Position = projectionMatrix*modelViewMatrix*vec4(transformed,1.);
       }`,
     fragmentShader: `
       uniform float progress;

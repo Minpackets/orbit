@@ -71,8 +71,7 @@ function gradient(low,high,range) {
 }
 
 // Swept cross-sections carry smooth normals through the neck and tail stock.
-function bodyShape(sections,paint) {
-  const radial = 28, rows = 27;
+function bodyShape(sections,paint,radial=28,rows=27) {
   const profile = new THREE.SplineCurve(sections.map(([z,w])=>new THREE.Vector2(z,w)));
   const sides = new THREE.SplineCurve(sections.map(([, ,h,y])=>new THREE.Vector2(h,y)));
   const vertices=[], indices=[];
@@ -264,66 +263,232 @@ function raptor(root, ice = false) {
   makeRaptorWings(root,feathers,ice);
 }
 
-function feralCat(root) {
-  const dark=rgb(0x44383b), ochre=rgb(0xa37350), cream=rgb(0xd9ad83), tint=new THREE.Color();
-  const tabby=(x,y,z)=>tint.copy(ochre).lerp(dark,.38+.40*(.5+.5*Math.sin(z*18+y*10+x*x*9))**4)
-    .lerp(cream,.55*(1-smoothstep(y,.2,.55)));
-  batch(root,fur,[oval([0,.49,.18],[.285,.25,.62],tabby),
-    oval([0,.53,-.30],[.249,.286,.29],tabby),oval([0,.49,.54],[.29,.247,.27],tabby)],'body');
-  const head=hinge(root,'head',0,.73,-.53);
-  const face=[oval([0,.042,-.025],[.296,.265,.258],tabby),
-    oval([0,-.092,-.231],[.17,.115,.147],gradient(0xa06f53,0xd3a482,[-.20,.1])),
-    oval([0,-.046,-.358],[.079,.043,.033],gradient(0x54313b,0xab6570,[-.09,0])),
-  ];
-  for (const side of [-1,1]) {
-    face.push(makeFin([[side*.11,.193,.025],[side*.27,.472,.028],[side*.325,.18,-.003],[side*.251,.111,-.118]],
-      [0x483335,0x8b5450,0xd49984],.12));
-    for (let i=0;i<2;i++) {
-      const y=-.092-i*.025;
-      const path=new THREE.QuadraticBezierCurve3(new THREE.Vector3(side*.129,y,-.306),
-        new THREE.Vector3(side*.25,y+.018,-.331),new THREE.Vector3(side*.391,y+.024-i*.049,-.282));
-      face.push(colored(new THREE.TubeGeometry(path,6,.008,4),gradient(0xc4a78f,0xf4dbc0,[-.17,.15])));
-    }
-    for (const front of [true,false]) {
-      const leg=hinge(root,`leg-${side}-${front}`,side*(front?.159:.192),.408,front?-.39:.55);
-      batch(leg,fur,[oval([0,-.147,0],[.085,.236,.114],tabby,side*.08,12),
-        oval([0,-.356,-.052],[.097,.058,.143],tabby,0,12)]);
-    }
+const catCoats=[
+  // Back, markings, belly, eyes, ear, nose.
+  [0x9b704d,0x433439,0xe0bc98,0xd6ab55,0xa26968,0x8d5051], // brown tabby
+  [0x41434d,0x262630,0xdddad8,0x9dbe79,0xa7757b,0x725267], // tuxedo
+  [0xcf8952,0x6f4129,0xf3d0a1,0xc9bb72,0xbb7975,0xb16d67], // ginger
+  [0xc3b7ac,0x5b596b,0xe9daca,0x96b9a0,0xa6747b,0xa36068], // blue-point
+];
+const catFur=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.89});
+catFur.onBeforeCompile=shader=>{
+  shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
+    varying vec3 vFurPoint;`).replace('#include <begin_vertex>',`#include <begin_vertex>
+    vFurPoint=position;`);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
+    varying vec3 vFurPoint;`).replace('#include <color_fragment>',`#include <color_fragment>
+    vec3 fur=vFurPoint*vec3(153.,99.,136.);
+    float grain=sin(fur.x+1.8*sin(fur.y+fur.z*.49))*cos(fur.z+1.5*sin(fur.x*.7));
+    float strands=grain/(1.+2.8*fwidth(fur.x+fur.y*.6+fur.z));
+    diffuseColor.rgb*=.99+.14*strands;
+  `);
+};
+const catDetail=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.53});
+const catEye=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.29});
+
+function catEar(side,nicked,coat,mark,inside) {
+  const shell=new THREE.Color().copy(coat).lerp(mark,.30);
+  const tip=new THREE.Color().copy(mark).lerp(coat,.20);
+  const edge=[[-.103,.155,-.037],[-.100,.242,-.040],[-.072,.342,.009],[-.030,.452,.079],
+    [-.010,.473,.095],[.023,.449,.104],[.050,.409,.092],[.093,.301,.061],[.126,.184,.006],[.049,.141,-.055]];
+  if (nicked) edge.splice(6,0,[.025,.400,.089],[.062,.384,.084]);
+  const vertices=[],colors=[],faces=[];
+  const base=.176;
+  const push=(x,y,z,color)=>{
+    vertices.push(side*(base+x),y,z);
+    colors.push(color.r,color.g,color.b);
+  };
+  for (const [x,y,z] of edge) push(x,y,z,y>.41?tip:shell);
+  for (const [x,y,z] of edge) push(x*.64+.002,y*.72+.072,z*.72-.021,inside);
+  const pivot=edge.length*2;
+  push(.017,.247,-.060,new THREE.Color().copy(inside).lerp(mark,.47));
+  push(.010,.256,.092,shell);
+  for (let i=0;i<edge.length;i++) {
+    const next=(i+1)%edge.length, inner=i+edge.length, step=next+edge.length;
+    faces.push(i,next,inner,next,step,inner,inner,step,pivot,i,pivot+1,next);
   }
-  batch(head,fur,face);
-  const jaw=hinge(head,'lower',0,-.143,-.116);
-  batch(jaw,fur,[oval([0,-.02,-.065],[.116,.058,.115],gradient(0x80484b,0xcd996d,[-.1,0])),
-    ...fangs(2,.07,-.129,.063,false)]);
-  eyes(head,.156,.099,-.211,.077,0xe2b564,.28,0x574148);
-  const tail=hinge(root,'tail',0,.552,.695);
-  const curve=new THREE.CatmullRomCurve3([[0,0,0],[0,.13,.26],[.08,.30,.49],[.21,.51,.64],[.26,.63,.59]]
-    .map(point=>new THREE.Vector3(...point)));
-  const tube=new THREE.TubeGeometry(curve,15,.082,8);
-  const p=tube.attributes.position, uv=tube.attributes.uv;
-  const center=new THREE.Vector3(), point=new THREE.Vector3();
-  for (let i=0;i<p.count;i++) {
-    const t=uv.getX(i);
-    curve.getPointAt(t,center);
-    point.fromBufferAttribute(p,i).lerp(center,t**2*.93);
-    p.setXYZ(i,point.x,point.y,point.z);
-  }
-  tube.computeVertexNormals();
-  batch(tail,fur,[colored(tube,(_x,y,z)=>tint.copy(ochre).lerp(dark,.45+.46*Math.sin(z*18+y*21)**6))]);
+  if (side<0) for (let i=0;i<faces.length;i+=3) [faces[i+1],faces[i+2]]=[faces[i+2],faces[i+1]];
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geometry.setIndex(faces);
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
-export function createPatrolModel(species) {
-  let template = templates.get(species);
+function catEyes(head,coat,eyeColor,edge) {
+  const pieces=[];
+  const lower=new THREE.Color().copy(eyeColor).lerp(rgb(0xffc373),.23);
+  const upper=new THREE.Color().copy(eyeColor).lerp(edge,.45), glint=rgb(0xffeed5);
+  const iris=new THREE.Color(), dark=rgb(0x1c171b);
+  for (const side of [-1,1]) {
+    const normal=new THREE.Vector3(side*.46,.105,-.88).normalize();
+    const across=new THREE.Vector3(0,1,0).cross(normal).normalize();
+    const up=normal.clone().cross(across);
+    const basis=new THREE.Matrix4().makeBasis(across,up,normal).setPosition(side*.145,.081,-.233);
+    const almond=(width,height,depth,z,paint)=>{
+      const geometry=new THREE.SphereGeometry(1,12,8,0,Math.PI);
+      const position=geometry.attributes.position;
+      for (let i=0;i<position.count;i++) {
+        const x=position.getX(i), y=position.getY(i);
+        position.setXYZ(i,x*width,y*height*(1-.47*Math.abs(x))-.21*side*x*width,position.getZ(i)*depth+z);
+      }
+      geometry.computeVertexNormals();
+      return colored(geometry,paint).applyMatrix4(basis);
+    };
+    pieces.push(almond(.119,.061,.020,-.004,()=>coat),
+      almond(.105,.049,.020,.012,()=>edge),
+      almond(.091,.041,.021,.021,(_x,y)=>iris.copy(lower).lerp(upper,smoothstep(y,-.039,.041))),
+      oval([-.012*side,-.003,.041],[.018,.037,.006],()=>dark,side*.12,12).applyMatrix4(basis),
+      oval([.014,.019,.045],[.011,.008,.004],()=>glint,0,12).applyMatrix4(basis));
+  }
+  batch(head,catEye,pieces,'Cat eyes');
+}
+
+function catLimb(front,paint) {
+  // The foreleg tapers into its wrist. The rear calf angles back into the hock.
+  const sections=front
+    ? [[.121,.035,.063,.014],[.019,.093,.107,0],[-.1,.077,.088,-.016],
+      [-.25,.052,.067,-.013],[-.325,.054,.065,-.017],[-.372,.083,.122,-.047],[-.407,.074,.087,-.05],[-.416,.001,.001,-.048]]
+    : [[.117,.039,.068,-.032],[.019,.110,.137,-.034],[-.119,.083,.098,-.058],
+      [-.236,.055,.072,.046],[-.315,.061,.066,.06],[-.374,.085,.114,.006],[-.409,.072,.084,-.004],[-.416,.001,.001,-.003]];
+  const vertices=[],indices=[],steps=16,sides=12;
+  const shape=new THREE.CatmullRomCurve3(sections.map(([y,x,z])=>new THREE.Vector3(y,x,z)),false,'catmullrom',.42);
+  const shift=new THREE.SplineCurve(sections.map(([y,,,z])=>new THREE.Vector2(y,z)));
+  for (let i=0;i<=steps;i++) {
+    const t=i/steps, p=shape.getPoint(t), offset=shift.getPoint(t).y;
+    for (let j=0;j<sides;j++) {
+      const a=j/sides*Math.PI*2;
+      vertices.push(Math.cos(a)*Math.max(.001,p.y),p.x,offset+Math.sin(a)*Math.max(.001,p.z));
+      if (i===steps) continue;
+      const from=i*sides+j,to=i*sides+(j+1)%sides;
+      indices.push(from,to,from+sides,to,to+sides,from+sides);
+    }
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return colored(geometry,paint);
+}
+
+function catTail(tail,back,markings) {
+  const path=[[0,0,0],[.008,.064,.15],[.022,.158,.32],[.038,.257,.431],
+    [.075,.410,.546],[.136,.55,.556],[.174,.625,.447]];
+  function shape(sway) {
+    const curve=new THREE.CatmullRomCurve3(path.map(([x,y,z],i)=>
+      new THREE.Vector3(x+sway*(i/(path.length-1))**1.62,y,z)));
+    const geometry=new THREE.TubeGeometry(curve,21,1,9);
+    const p=geometry.attributes.position, uv=geometry.attributes.uv;
+    const center=new THREE.Vector3(), point=new THREE.Vector3();
+    for (let i=0;i<p.count;i++) {
+      const u=uv.getX(i), radius=THREE.MathUtils.lerp(.089,.003,u**1.22);
+      curve.getPointAt(u,center);
+      point.fromBufferAttribute(p,i).sub(center).multiplyScalar(radius).add(center);
+      p.setXYZ(i,point.x,point.y,point.z);
+    }
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+  const tube=shape(0), tint=new THREE.Color();
+  const targets=[shape(-.22),shape(.22)];
+  tube.morphAttributes.position=targets.map(pose=>pose.attributes.position);
+  tube.morphAttributes.normal=targets.map(pose=>pose.attributes.normal);
+  targets.forEach(pose=>pose.dispose());
+  colored(tube,(_x,y,z)=>tint.copy(back).lerp(markings,
+    .19+.69*Math.max(smoothstep(y,.47,.62),smoothstep(Math.cos(y*36+z*17),.02,.89))));
+  const mesh=new THREE.Mesh(tube,catFur);
+  mesh.name='Tail curve';
+  tail.add(mesh);
+}
+
+function feralCat(root,coat) {
+  const [back,markings,belly,iris,innerEar,nose]=catCoats[coat].map(rgb);
+  const tint=new THREE.Color(), fade=(y,min,max)=>1-smoothstep(y,min,max);
+  const striping=coat===0 || coat===2;
+  const facePaint=(x,y,z)=>{
+    const bars=smoothstep(Math.cos(47*x+3*Math.sin(z*18)+1.9),.28,.85);
+    const cheeks=smoothstep(Math.cos(z*42+13*y),.4,.92);
+    const mask=striping ? bars*smoothstep(y,.10,.26)+.46*cheeks*smoothstep(Math.abs(x),.15,.3)
+      : fade(z,-.29,-.14)*.40;
+    return tint.copy(back).lerp(markings,Math.min(.82,mask*.71))
+      .lerp(belly,fade(y,-.13,.016)*(.82+.15*Math.cos(13*x)));
+  };
+  const coatPaint=(x,y,z)=>{
+    const stripe=Math.cos(19*z+2.8*Math.cos(y*7.5)+2.8*Math.abs(x));
+    const backline=smoothstep(y,.54,.79)*.36;
+    const mask=striping ? smoothstep(stripe,-.08,.75)*.70+backline*.79 : backline;
+    const bib=coat===1 ? smoothstep(-z,.33,.68)*smoothstep(.29-Math.abs(x),0,.16) : 0;
+    return tint.copy(back).lerp(markings,mask)
+      .lerp(belly,Math.max(bib,fade(y,.25,.47)*(coat===1?.88:.59)));
+  };
+  batch(root,catFur,[bodyShape([
+    [-.77,.018,.025,.645],[-.66,.155,.190,.569],[-.48,.221,.276,.496],
+    [-.28,.250,.288,.481],[-.02,.211,.231,.485],[.24,.215,.221,.488],
+    [.49,.285,.262,.488],[.67,.247,.204,.510],[.81,.073,.079,.552],[.851,.007,.014,.554],
+  ],coatPaint,22,22)],'body');
+  const head=hinge(root,'head',0,.725,-.51);
+  const face=[bodyShape([
+    [-.309,.011,.018,-.055],[-.283,.106,.099,-.032],[-.249,.197,.153,-.006],
+    [-.141,.267,.221,.010],[-.035,.290,.235,.025],[.095,.259,.203,.031],
+    [.191,.155,.151,.014],[.222,.002,.012,.010],
+  ],facePaint,22,20)];
+  const faceMuzzle=[];
+  for (const side of [-1,1]) {
+    face.push(catEar(side,coat===0 && side===1,back,markings,innerEar));
+    face.push(oval([side*.072,-.091,-.276],[.096,.070,.066],(_x,y)=>tint.copy(belly)
+      .lerp(back,smoothstep(y,-.125,-.051)*.35),.14*side,16));
+    for (let j=0;j<3;j++) {
+      const height=-.077-.026*j, z=-.309+.003*j;
+      faceMuzzle.push(oval([side*(.078+j*.016),height,z-.021],[.011,.010,.009],()=>markings,0,8));
+      const path=new THREE.QuadraticBezierCurve3(new THREE.Vector3(side*.116,height,z),
+        new THREE.Vector3(side*.218,height+.021,z-.015),new THREE.Vector3(side*(.357-.014*j),height+.068-.037*j,z+.038));
+      faceMuzzle.push(colored(new THREE.TubeGeometry(path,6,.0046,4),()=>belly));
+    }
+    for (const front of [true,false]) {
+      const leg=hinge(root,`leg-${side}-${front}`,side*(front?.155:.198),.418,front?-.385:.495);
+      const legPaint=(_x,y,z)=>{
+        const stripe=striping?smoothstep(Math.cos(34*y+10*z),.18,.86)*fade(y,-.21,.06)*.47:.12;
+        const sock=fade(y,coat===1?-.28:-.385,-.19)*(coat===1?.96:.64);
+        return tint.copy(back).lerp(markings,stripe).lerp(belly,sock);
+      };
+      batch(leg,catFur,[catLimb(front,legPaint)]);
+    }
+  }
+  batch(head,catFur,face);
+  const noseShape=oval([0,0,0],[.063,.037,.027],()=>nose,0,16);
+  const pad=noseShape.attributes.position;
+  for (let i=0;i<pad.count;i++) {
+    pad.setX(i,pad.getX(i)*THREE.MathUtils.lerp(.57,1,smoothstep(pad.getY(i),-.037,.021)));
+  }
+  noseShape.computeVertexNormals();
+  faceMuzzle.push(noseShape.translate(0,-.059,-.332));
+  batch(head,catDetail,faceMuzzle);
+  const jaw=hinge(head,'lower',0,-.133,-.145);
+  batch(jaw,catFur,[oval([0,-.018,-.071],[.11,.051,.105],()=>belly,0,14),
+    oval([0,.012,-.103],[.087,.013,.072],()=>markings,0,12),...fangs(2,.062,-.114,.053,false)]);
+  catEyes(head,back.clone().lerp(markings,.56),iris,markings);
+
+  const tail=hinge(root,'tail',0,.575,.692);
+  catTail(tail,back,markings);
+}
+
+export function createPatrolModel(species,variant=0) {
+  const coat=species==='cat' ? Math.abs(variant)%catCoats.length : 0;
+  const key=species==='cat' ? 'cat-'+coat : species;
+  let template = templates.get(key);
   if (!template) {
     template = new THREE.Group();
     template.name = species;
     if (species === 'hawk') raptor(template,true);
-    else ({ fish:snapfish, bat:duskBat, bird:raptor, cat:feralCat })[species](template);
+    else if (species === 'cat') feralCat(template,coat);
+    else ({ fish:snapfish, bat:duskBat, bird:raptor })[species](template);
     const warning = new THREE.Mesh(warningGeometry,species==='bat'?darkWarning:warningMaterial);
     warning.name = 'Patrol warning';
     warning.position.y = species==='cat' ? .04 : -.66;
     warning.visible=species!=='cat';
     template.add(warning);
-    templates.set(species,template);
+    templates.set(key,template);
   }
   const root=template.clone();
   // Patrols share geometry but each needs its own heat and cooldown colour.
@@ -346,7 +511,7 @@ export function createPatrolModel(species) {
     root,wings,tail:root.getObjectByName('tail'),
     body:root.getObjectByName('body'),
     ...(species==='cat' ? {
-      warning:root.getObjectByName('Patrol warning'),head:root.getObjectByName('head'),
+      warning:root.getObjectByName('Patrol warning'),head:root.getObjectByName('head'),tailCurve:root.getObjectByName('Tail curve'),
       legs:[-1,1].flatMap(side=>[true,false].map(front=>({side,front,limb:root.getObjectByName(`leg-${side}-${front}`)}))),
     } : {}),
     jawTop:root.getObjectByName('upper'),jawBottom:root.getObjectByName('lower'),

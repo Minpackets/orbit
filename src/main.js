@@ -437,7 +437,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   }
   if (key==='city') {
     cityScenery=createCityScenery(MOBILE);
-    sidewalkCats=createSidewalkCats(world,MOBILE);
+    sidewalkCats=createSidewalkCats(world,MOBILE,stages.at(-1).hazards);
     sidewalkCats.update(0,reducedMotion);
     world.add(cityScenery.root);
     mapVisuals.push(cityScenery.root);
@@ -622,7 +622,7 @@ function spawnFruit(starter = false, bonus = false, at = null) {
 
 function addPatrol(target) {
   const enemy = MAPS[currentMap].enemy;
-  const { root: mine, ...rig } = createPatrolModel(enemy.model);
+  const { root: mine, ...rig } = createPatrolModel(enemy.model,hazards.length);
   mine.traverse(part=>{ if(part.isMesh)part.receiveShadow=currentMap === 'crystal'; });
   const anchor = enemy.model==='cat' ? cityPatrolAnchor(target.position,obstacleMeshes) : target.position.clone();
   // Patrol alongside the pickup, leaving a clear approach from the opposite side.
@@ -1436,7 +1436,7 @@ function animate(time) {
     if (cityScenery) {
       const trafficTime=cityTime();
       cityScenery.update(trafficTime);
-      sidewalkCats.update(trafficTime,reducedMotion);
+      sidewalkCats.update(trafficTime,reducedMotion,hazards);
     }
     habitat.update(time/1000,camera.position);
     ambience.update(dt,dark ? flashlight.origin : state.position,state.direction,flashlight.glowOrigin);

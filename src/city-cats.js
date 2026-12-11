@@ -1,23 +1,31 @@
 import * as THREE from 'three';
-import { CITY_BOUNDS, CITY_CAT_HOMES } from './city-rules.js';
+import { CITY_BOUNDS, CITY_CAT_HOMES, CITY_ROAD } from './city-rules.js';
 import { terrainHit } from './arena-layout.js';
 import { createPatrolModel } from './patrol-models.js';
 
 const ground=CITY_BOUNDS.floor+.11;
 const closest=new THREE.Vector3(), previous=new THREE.Vector3(), sample=new THREE.Vector3();
-const {clamp,lerp}=THREE.MathUtils;
+const {clamp}=THREE.MathUtils;
 
 function poseCat(rig,walk,crouch,jump,time,motion) {
-  const stride=motion ? Math.sin(time*11)*walk : 0;
+  const pace=time*10.5;
   for (const {side,front,limb} of rig.legs) {
-    const offset=side*(front ? 1 : -1);
-    limb.rotation.x=offset*stride*.61+crouch*(front ? -.68 : .58)+jump*(front ? -.58 : .62);
+    const phase=pace+(side===1 ? 0 : Math.PI)+(front ? 0 : Math.PI*.83);
+    const stride=motion ? Math.sin(phase)*walk : 0;
+    limb.position.y=.418+(motion ? Math.max(0,Math.cos(phase))*.084*walk : 0);
+    limb.rotation.x=stride*(front ? .58 : .51)+crouch*(front ? -.61 : .69)+jump*(front ? -.82 : .70);
   }
-  rig.tail.rotation.y=motion ? Math.sin(time*4)*(.29+.38*crouch) : 0;
-  rig.tail.rotation.x=-.10-crouch*.34+jump*.38;
-  rig.head.rotation.x=.16*crouch-jump*.25;
-  rig.body.scale.y=1-.15*crouch+.08*jump;
-  rig.jawBottom.rotation.x=-.15*jump;
+  const swish=motion ? Math.sin(time*4.2) : 0;
+  rig.tail.rotation.y=swish*(.25+.35*crouch);
+  rig.tail.rotation.x=-.13-crouch*.28+jump*.32;
+  const flick=motion ? Math.sin(time*4.2-.73)*(.58+.39*crouch) : 0;
+  rig.tailCurve.morphTargetInfluences[0]=Math.max(0,-flick);
+  rig.tailCurve.morphTargetInfluences[1]=Math.max(0,flick);
+  rig.head.position.y=.725-.055*crouch+.027*jump;
+  rig.head.rotation.x=.14*crouch-jump*.23;
+  rig.head.rotation.z=swish*.042*walk;
+  rig.body.scale.y=1-.088*crouch+.055*jump+(motion ? Math.cos(pace*2)*.022*walk : 0);
+  rig.jawBottom.rotation.x=-.17*crouch-.29*jump;
   rig.warning.visible=crouch>0;
 }
 
@@ -86,19 +94,50 @@ export function stepCityPatrol(cat,dt,time,player,blockers,reducedMotion,warn) {
   return age>.95 && closest.distanceToSquared(player)<1.15**2;
 }
 
-export function createSidewalkCats(world,mobile) {
+export function createSidewalkCats(world,mobile,maxPatrols) {
   const root=new THREE.Group();root.name='Sidewalk cats';
   const cats=CITY_CAT_HOMES.slice(0,mobile?3:4).map(({x,z},i)=>{
-    const cat=createPatrolModel('cat');
+    const cat=createPatrolModel('cat',i);
     cat.root.scale.setScalar(.89+i*.085);
-    const colors=[0xa596a0,0xcabcb0,0x9b9baf,0xd1aa94];
-    cat.root.traverse(node=>{if(node.isMesh && node.material.isMeshStandardMaterial)node.material.color.setHex(colors[i]);});
     root.add(cat.root);
     return {x,z,i,cat,yaw:0};
   });
+  const pawShadows=new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2).rotateX(-Math.PI/2),new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    vertexShader:`varying vec2 vFootprint;
+      varying float vOpacity;
+      void main(){
+        vFootprint=uv*2.-1.;
+        vOpacity=instanceColor.r;
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`varying vec2 vFootprint;
+      varying float vOpacity;
+      void main(){
+        float a=1.-smoothstep(.10,1.,length(vFootprint));
+        gl_FragColor=vec4(.065,.048,.073,a*vOpacity);
+      }`,
+  }),cats.length+maxPatrols);
+  const stamp=new THREE.Object3D(), opacity=new THREE.Color();
+  pawShadows.name='Cat contact shadows';
+  pawShadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  pawShadows.frustumCulled=false;
+  pawShadows.renderOrder=-1;
+  root.add(pawShadows);
+  function groundShadow(index,cat) {
+    const {x,y,z}=cat.position;
+    const aloft=Math.max(0,y-ground);
+    const size=cat.scale.x*(1+aloft*.12);
+    stamp.position.set(x,CITY_BOUNDS.floor+(Math.abs(x)>CITY_ROAD.halfWidth+.2 ? .149 : .042),z);
+    stamp.rotation.y=cat.rotation.y;
+    stamp.scale.set(.65*size,1,.99*size);
+    stamp.updateMatrix();
+    pawShadows.setMatrixAt(index,stamp.matrix);
+    pawShadows.setColorAt(index,opacity.setRGB(.43*Math.exp(-aloft*.85)*Math.min(cat.scale.x,1),0,0));
+  }
   world.add(root);
   return {
-    update(time,reducedMotion) {
+    update(time,reducedMotion,patrols=[]) {
       for (const entry of cats) {
         const {x,z,i,cat}=entry;
         const phase=time*.65+i*1.87;
@@ -108,10 +147,18 @@ export function createSidewalkCats(world,mobile) {
         entry.yaw+=delta*.14;
         cat.root.rotation.y=entry.yaw;
         poseCat(cat,Math.abs(Math.cos(phase)),0,0,time+i*.53,!reducedMotion.matches);
+        groundShadow(i,cat.root);
       }
+      pawShadows.count=cats.length+patrols.length;
+      patrols.forEach((cat,i)=>groundShadow(cats.length+i,cat));
+      pawShadows.instanceMatrix.needsUpdate=true;
+      pawShadows.instanceColor.needsUpdate=true;
     },
     dispose() {
       world.remove(root);
+      pawShadows.geometry.dispose();
+      pawShadows.material.dispose();
+      pawShadows.dispose();
       for (const {cat} of cats) cat.releaseMaterials();
     },
   };

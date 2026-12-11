@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildVehicle, buildWheel, vehicleTrim } from './city-vehicles.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CITY_BINS, CITY_BOUNDS, CITY_BRIDGE, CITY_BUILDINGS, CITY_CARS, CITY_DUMPSTERS,
   CITY_ROAD, cityCarZ, trafficApproaches } from './city-rules.js';
@@ -256,7 +257,7 @@ export function createCityScenery(mobile) {
   batch('Crossing signal housings',new THREE.BoxGeometry(),solid(0xffffff),cases);
   const signal=batch('Crossing indicators',new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),signals);
 
-  const traffic=createTraffic();
+  const traffic=createTraffic(mobile);
   root.add(traffic.root);
   const safety=new THREE.Color(0x72edc1), warning=new THREE.Color(0xff8b45);
   const danger=[null,null];
@@ -275,55 +276,56 @@ export function createCityScenery(mobile) {
   return {root,solids,update};
 }
 
-function vehicleGeometry() {
-  function rounded(w,h,d,x,y,z,r) {return new RoundedBoxGeometry(w,h,d,1,r).translate(x,y,z);}
-  const paint=[rounded(2.56,.69,5.36,0,.81,.01,.18),rounded(2.3,.20,1.5,0,1.11,-1.65,.13),
-    rounded(2.25,.25,1.23,0,1.13,1.72,.12),rounded(2.02,.14,2.21,0,2.03,.25,.065)];
-  const glass=[rounded(2.04,.83,2.93,0,1.58,.23,.19)];
-  const metal=[rounded(2.34,.14,.22,0,.58,-2.61,.05),rounded(2.31,.14,.20,0,.58,2.59,.05),
-    rounded(1.16,.27,.055,0,.83,-2.67,.02)];
-  const rubber=[],white=[],red=[];
-  for (const x of [-1.16,1.16]) {
-    for (const z of [-1.56,1.64]) {
-      rubber.push(new THREE.CylinderGeometry(.43,.43,.32,14).rotateZ(Math.PI/2).translate(x,.43,z).toNonIndexed());
-      metal.push(new THREE.CylinderGeometry(.23,.23,.08,12).rotateZ(Math.PI/2).translate(x*1.16,.43,z).toNonIndexed());
-    }
-    white.push(rounded(.51,.23,.1,x*.76,.96,-2.64,.045));
-    red.push(rounded(.52,.18,.12,x*.74,.93,2.66,.04));
-    metal.push(rounded(.21,.19,.35,x*1.15,1.48,-.68,.06));
-  }
-  for (const x of [-1.02,1.02]) {
-    for (const z of [-.36,.95]) paint.push(rounded(.075,.80,.079,x,1.56,z,.029));
-  }
-  return [paint,glass,metal,rubber,white,red].map(parts=>{
-    const geometry=mergeGeometries(parts);
-    parts.forEach(part=>part.dispose());
-    return geometry;
-  });
-}
-
-function createTraffic() {
+function createTraffic(mobile) {
   const root=new THREE.Group();root.name='Moving city traffic';
-  const materials=[solid(0xffffff,{roughness:.34,metalness:.13}),solid(0x253743,{roughness:.27,metalness:.21}),
-    solid(0x888a93,{roughness:.46,metalness:.39}),solid(0x232630),
-    new THREE.MeshBasicMaterial({color:0xffedc5}),new THREE.MeshBasicMaterial({color:0xf75c4e})];
-  const traffic=vehicleGeometry().map((geometry,i)=>{
-    const mesh=new THREE.InstancedMesh(geometry,materials[i],CITY_CARS.length);
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;
-    root.add(mesh);return mesh;
-  });
-  CITY_CARS.forEach(({color},i)=>traffic[0].setColorAt(i,new THREE.Color(color)));
+  const finishes=vehicleTrim();
+  const paint=solid(0xffffff,{roughness:.39,metalness:.13});
+  const batches=[];
+  function fleetBatch(geometry,material,count,name) {
+    const mesh=new THREE.InstancedMesh(geometry,material,count);
+    mesh.name=name;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled=false;
+    batches.push(mesh);
+    root.add(mesh);
+    return mesh;
+  }
+  const drivers=[];
+  for (const [kind,indices] of Object.entries({van:[0,4],hatchback:[1,5],sedan:[2,3]})) {
+    const model=buildVehicle(kind,mobile);
+    const shell=fleetBatch(model.paint,paint,indices.length,kind+' body');
+    const fitted=fleetBatch(model.fitted,finishes,indices.length,kind+' windows and trim');
+    indices.forEach((index,slot)=>{
+      shell.setColorAt(slot,new THREE.Color(CITY_CARS[index].color));
+      drivers[index]={shell,fitted,slot,axles:model.axles};
+    });
+  }
+  const wheels=fleetBatch(buildWheel(mobile),finishes,CITY_CARS.length*4,'Spinning wheels');
   const shadow=streetGlow('Car shadows',0x100c18,.55,0);
   const headlights=streetGlow('Headlight pools',0xffd5a2,.35,1);
-  const animated=[...traffic,shadow,headlights];
-  const vehicle=new THREE.Object3D();
+  const animated=[...batches,shadow,headlights];
+  const vehicle=new THREE.Object3D(), wheel=new THREE.Object3D(), wheelMatrix=new THREE.Matrix4();
   function update(time) {
     for (const [i,car] of CITY_CARS.entries()) {
-      vehicle.position.set(CITY_ROAD.lanes[car.lane],floor,cityCarZ(i,time));
+      const {shell,fitted,slot,axles}=drivers[i];
+      const z=cityCarZ(i,time);
+      vehicle.position.set(CITY_ROAD.lanes[car.lane],floor,z);
       vehicle.rotation.y=car.lane ? Math.PI : 0;
       vehicle.scale.set(1,car.height,car.length);
       vehicle.updateMatrix();
-      for (const mesh of traffic) mesh.setMatrixAt(i,vehicle.matrix);
+      shell.setMatrixAt(slot,vehicle.matrix);
+      fitted.setMatrixAt(slot,vehicle.matrix);
+
+      const spin=(car.lane ? z : -z)/.43;
+      let wheelIndex=i*4;
+      for (const axle of axles) for (const side of [-1,1]) {
+        wheel.position.set(side*1.176,.42,axle);
+        wheel.rotation.set(0,side*Math.PI/2,-side*spin,'YXZ');
+        wheel.updateMatrix();
+        wheelMatrix.multiplyMatrices(vehicle.matrix,wheel.matrix);
+        wheels.setMatrixAt(wheelIndex++,wheelMatrix);
+      }
+
       vehicle.position.y=floor+.007;
       vehicle.scale.set(2.05,1,3.55*car.length);
       vehicle.updateMatrix();

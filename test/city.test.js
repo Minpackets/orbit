@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { createArenaLayout, terrainHit } from "../src/arena-layout.js";
 import { outsideArena } from "../src/arena-shape.js";
 import { CITY_BOUNDS, CITY_BRIDGE, CITY_CARS, CITY_ROAD, CITY_ROOM_PROTOCOL,
-  cityCarZ, cityFruit, cityTrafficHit, trafficApproaches } from "../src/city-rules.js";
+  CAR_HALF_LENGTH, CAR_HALF_WIDTH, CAR_HEIGHT, cityCarZ, cityFruit,
+  cityTrafficHit, trafficApproaches } from "../src/city-rules.js";
+import { buildVehicle } from "../src/city-vehicles.js";
 import { createRace } from "../src/race-engine.js";
 
 test("After Hours has navigable alleys, bridge clearance and reachable fruit",()=>{
@@ -36,6 +38,22 @@ test("traffic moves in opposite directions and crossing signals warn before cont
   assert.equal(cityTrafficHit({x,y:CITY_BOUNDS.floor+3.3,z},time),false);
   assert.equal(cityTrafficHit({x:0,y:CITY_BOUNDS.floor+1,z},time),false);
   assert.ok(trafficApproaches(CITY_ROAD.crossings[0],time));
+});
+
+test("vehicle silhouettes stay within the shared traffic collision envelope",()=>{
+  for (const kind of ["sedan","hatchback","van"]) {
+    for (const mobile of [false,true]) {
+      const {paint,fitted}=buildVehicle(kind,mobile);
+      for (const geometry of [paint,fitted]) {
+        geometry.computeBoundingBox();
+        const {min,max}=geometry.boundingBox;
+        assert.ok(min.x>=-CAR_HALF_WIDTH && max.x<=CAR_HALF_WIDTH,kind);
+        assert.ok(min.z>=-CAR_HALF_LENGTH && max.z<=CAR_HALF_LENGTH,kind);
+        assert.ok(max.y<CAR_HEIGHT+.04,kind); // A low taxi sign sits just above the roof.
+        geometry.dispose();
+      }
+    }
+  }
 });
 
 test("After Hours rooms share traffic timing and apply each mode's crash rules",t=>{

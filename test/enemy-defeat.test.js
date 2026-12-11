@@ -46,3 +46,20 @@ test("all patrols heat and cool independently, then recoil and retire", () => {
   for (const { root } of records) assert.equal(root.parent,null);
   assert.ok(world.children.filter(child=>child.name==="Enemy defeat flash").every(child=>!child.visible));
 });
+
+test("cats keep their own tail pose when a patrol dissolves",()=>{
+  const world=new THREE.Group(), defeats=createEnemyDefeats(world);
+  const cat=createPatrolModel("cat"), other=createPatrolModel("cat");
+  cat.tailCurve.morphTargetInfluences[1]=.71;
+  assert.equal(other.tailCurve.morphTargetInfluences[1],0);
+  cat.root.userData={model:"cat",rig:cat};
+  world.add(cat.root);
+  defeats.play(cat.root,new THREE.Vector3(0,0,-1),false);
+  assert.equal(defeats.update(.20),true);
+  assert.equal(cat.tailCurve.morphTargetInfluences[1],.71);
+  assert.equal(cat.tailCurve.material.uniforms.tint.value.getHex(),0xffa978);
+  assert.notEqual(other.tailCurve.material,cat.tailCurve.material);
+  assert.equal(defeats.update(.5),false);
+  cat.releaseMaterials();
+  other.releaseMaterials();
+});
