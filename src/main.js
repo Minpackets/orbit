@@ -15,7 +15,7 @@ import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
 import { createBeam, createBeamLighting } from './beam.js';
 import { createBombEffects } from './bomb-effects.js';
 import { createPortalEffects } from './portal-effects.js';
-import { PORTAL_DETAIL_LAYER } from './portal-camera.js';
+import { PORTAL_DETAIL_LAYER, PORTAL_PREVIEW_LAYER } from './portal-camera.js';
 import { PORTAL_TRAIL_SAMPLES, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalColor, portalCrossing, portalView } from './portal-rules.js';
 import { bombDamage, queueBombAtHead } from './bomb-rules.js';
 import { blastHitsSnake, tailHasPassed } from './snake-contact.js';
@@ -256,6 +256,7 @@ scene.add(headLight);
 const flashlight = createCaveFlashlight(scene,renderer,MOBILE);
 const ambience = createAmbience(world, MOBILE);
 const schools = createSchools(MOBILE);
+schools.object.traverse(part=>part.layers.set(PORTAL_DETAIL_LAYER));
 world.add(schools.object);
 
 const bubbleVents = createBubbleVents(world, -WORLD_HALF_HEIGHT);
@@ -422,10 +423,20 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   };
 
   const rockStyle = {map:key==='city'?null:surface(key==='ice'?'ice-frost':key,1,1),roughness:.9,vertexColors:true};
-  if (rim.length) addInstances(landform(key),new THREE.MeshStandardMaterial(rockStyle),rim,e=>e);
-  if (ridges.length) addInstances(landform(key),new THREE.MeshStandardMaterial({
+  function addRockForms(entries,style) {
+    if (!entries.length) return;
+    const rocks=addInstances(landform(key),new THREE.MeshStandardMaterial(style),entries,e=>e);
+    if (MOBILE) {
+      rocks.layers.set(PORTAL_DETAIL_LAYER);
+      const preview=addInstances(landform(key,1),new THREE.MeshStandardMaterial(style),entries,e=>e);
+      preview.layers.set(PORTAL_PREVIEW_LAYER);
+      preview.castShadow=false;
+    }
+  }
+  addRockForms(rim,rockStyle);
+  addRockForms(ridges,{
     ...rockStyle,roughness:.92,emissive:new THREE.Color(data.floorTint).multiplyScalar(data.dark?0:.1),
-  }),ridges,e=>e);
+  });
   if (stalEntries.length) {
       const stalGeometry = new THREE.LatheGeometry([
         [.018,-.5],[.12,-.36],[.24,-.16],[.33,-.07],[.39,.1],[.52,.23],[.74,.39],[1,.53]
@@ -473,8 +484,14 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
     const {trunk,crown}=gardenTreeGeometry();
     addInstances(trunk,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.91}),stems,
       e=>({...e,rotation:e.yaw}));
-    addInstances(crown,new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:.86}),crowns,
+    const canopy=addInstances(crown,new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:.86}),crowns,
       e=>({...e,rotation:e.yaw}));
+    if (MOBILE && canopy) {
+      canopy.layers.set(PORTAL_DETAIL_LAYER);
+      const foliage=addInstances(new THREE.IcosahedronGeometry(.72,1),new THREE.MeshLambertMaterial({color:0x719b51}),crowns,
+        e=>({...e,rotation:e.yaw}));
+      foliage.layers.set(PORTAL_PREVIEW_LAYER);
+    }
     addInstances(new THREE.IcosahedronGeometry(1,1),new THREE.MeshStandardMaterial({
       map:rockStyle.map,roughness:.95,flatShading:true,
       emissive:new THREE.Color(data.floorTint).multiplyScalar(.1),
@@ -491,6 +508,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   for (const mesh of mapVisuals.slice(firstDecoration)) {
     mesh.userData.softFoliage = true;
     mesh.castShadow = false;
+    mesh.layers.set(PORTAL_DETAIL_LAYER);
   }
   if (!race?.joined) {
     for (let i = 0; i < SOLO_FRUIT_COUNT; i++) spawnFruit(i === 0);
@@ -503,7 +521,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
     }
   }
   world.updateMatrixWorld(true);
-  cameraGuard.rebuild([...mapVisuals.filter(m=>!m.userData.softFoliage),...habitatSolids]);
+  cameraGuard.rebuild([...mapVisuals.filter(m=>!m.userData.softFoliage && !m.layers.isEnabled(PORTAL_PREVIEW_LAYER)),...habitatSolids]);
   if (opening) chase(0);
   abilityWarmupPending = true;
   showToast(data.title.toUpperCase());
@@ -1576,7 +1594,7 @@ function animate(time) {
       for (const {snake} of peers.values()) visiblePortalSeams.push(...(snake.portalSeams ?? []));
     } else visiblePortalSeams.push(...(state.portalSeams ?? []));
     portalEffects.draw(fxTime,visiblePortalSeams);
-    portalEffects.updateViews(renderer,scene,camera,time/1000,mobileScaleIndex);
+    if (moving || !MOBILE) portalEffects.updateViews(renderer,scene,camera,time/1000,mobileScaleIndex);
 
     if (waterPass) waterPass.update(time / 1000);
     if (composer) composer.render();

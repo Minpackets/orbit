@@ -6,14 +6,15 @@ import { createMeadowGrass } from "./garden-meadow.js";
 import { floorY, roofY, wallR, IGLOO_EAVES, RADIUS, HEIGHT } from "./arena-shape.js";
 import { iglooMaterial } from "./igloo.js";
 import { createSealPups } from "./seal-pups.js";
+import { PORTAL_DETAIL_LAYER, PORTAL_PREVIEW_LAYER } from "./portal-camera.js";
 
 export { floorY, roofY, wallR, RADIUS, HEIGHT };
 
 const TAU = Math.PI * 2;
-function panelGeometry(map, face, mobile) {
-  const n = mobile ? 80 : 112;
+function panelGeometry(map, face, mobile, preview = false) {
+  const n = preview ? 48 : mobile ? 80 : 112;
   const m = map === "garden" && face === "wall" ? 1 :
-    face === "wall" ? (mobile ? 32 : 40) : (mobile ? 22 : 32);
+    preview ? 12 : face === "wall" ? (mobile ? 32 : 40) : (mobile ? 22 : 32);
   const p = [],
     uv = [],
     indices = [];
@@ -138,15 +139,15 @@ export function detail(material, map, face, clock) {
   material.customProgramCacheKey = () => map + "-" + face;
 }
 // Curved glazing bars give the glasshouse roof and its perimeter a physical scale.
-function glasshouse() {
+function glasshouse(preview=false) {
   const bars = [];
   const pipe = (points, r) =>
     bars.push(
       new THREE.TubeGeometry(
         new THREE.CatmullRomCurve3(points),
-        Math.max(2, points.length * 2),
+        Math.max(2, preview ? points.length-1 : points.length * 2),
         r,
-        5,
+        preview ? 3 : 5,
         false,
       ),
     );
@@ -178,7 +179,7 @@ function glasshouse() {
     [17, roofY("garden", 17, 0) - 0.2],
     [2.4, roofY("garden", 2.4, 0) - 0.2],
   ]) {
-    const ring = new THREE.TorusGeometry(radius, 0.105, 5, 112);
+    const ring = new THREE.TorusGeometry(radius, 0.105, preview ? 3 : 5, preview ? 56 : 112);
     ring.rotateX(Math.PI / 2);
     ring.translate(0, y, 0);
     bars.push(ring);
@@ -204,11 +205,13 @@ export function createHabitat(scene, world, surface, mobile) {
     activeLayout = layout;
     if (current) {
       world.remove(current);
+      const materials=new Set();
       current.traverse((o) => {
         if (o.isInstancedMesh) o.dispose();
         o.geometry?.dispose();
-        o.material?.dispose();
+        if (o.material) materials.add(o.material);
       });
+      for (const material of materials) material.dispose();
     }
     current = new THREE.Group();
     grass = seals = null;
@@ -225,7 +228,14 @@ export function createHabitat(scene, world, surface, mobile) {
     }
     if (key === "garden") {
       scene.background = panorama;
-      current.add(glasshouse());
+      const frame=glasshouse();
+      current.add(frame);
+      if (mobile) {
+        const preview=glasshouse(true);
+        frame.layers.set(PORTAL_DETAIL_LAYER);
+        preview.layers.set(PORTAL_PREVIEW_LAYER);
+        current.add(preview);
+      }
     }
     for (const face of ["floor", "wall", "ceiling"]) {
       const roof = face === "ceiling",
@@ -262,9 +272,17 @@ export function createHabitat(scene, world, surface, mobile) {
       panel.receiveShadow = key === "crystal";
       panel.castShadow = key === "crystal";
       current.add(panel);
+      if (mobile) {
+        const preview=new THREE.Mesh(panelGeometry(key,face,true,true),mat);
+        preview.receiveShadow=panel.receiveShadow;
+        preview.layers.set(PORTAL_PREVIEW_LAYER);
+        panel.layers.set(PORTAL_DETAIL_LAYER);
+        current.add(preview);
+      }
     }
     if (key === "ice") {
       seals = createSealPups(floorY,mobile);
+      seals.object.traverse(part=>part.layers.set(PORTAL_DETAIL_LAYER));
       current.add(seals.object);
     }
     if (key === "garden") {

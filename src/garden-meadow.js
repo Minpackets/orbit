@@ -105,6 +105,7 @@ export function createMeadowGrass(radius, heightAt, clock, mobile) {
   }
   const lawn = new THREE.InstancedMesh(grassClump(mobile?6:7,false),grassMaterial(clock),sites.length);
   lawn.name = 'Meadow grass';
+  lawn.layers.set(PORTAL_DETAIL_LAYER);
   sites.forEach(({matrix},index)=>lawn.setMatrixAt(index,matrix));
   lawn.computeBoundingSphere();
   lawn.boundingSphere.radius += .5; // Allow for the wind moving the blade tips.

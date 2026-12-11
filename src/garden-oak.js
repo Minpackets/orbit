@@ -1,20 +1,20 @@
 import * as THREE from 'three';
 import { woodPaths, leafTips } from './garden-tree.js';
+import { PORTAL_DETAIL_LAYER, PORTAL_PREVIEW_LAYER } from './portal-camera.js';
 
 const TAU = Math.PI * 2;
 
-function barkGeometry() {
+function barkGeometry(sides=22, ringSpan=1.35) {
   const positions = [], colors = [], indices = [], uvs = [];
   const shade = new THREE.Color(), dark = new THREE.Color(0x382a23), pale = new THREE.Color(0xa57852);
   const moss = new THREE.Color(0x617944);
   const right = new THREE.Vector3(), across = new THREE.Vector3(), tangent = new THREE.Vector3();
-  const sides = 22;
   for (const [k,path] of woodPaths.entries()) {
     // Subdivide long spans to carry twisting furrows continuously around bends.
     const rings = [];
     for (let j = 0; j < path.length-1; j++) {
       const a=path[j], b=path[j+1];
-      const sections = Math.ceil(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/1.35);
+      const sections = Math.ceil(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/ringSpan);
       for (let s=0; s<sections; s++) {
         const t=s/sections;
         rings.push({ v:new THREE.Vector3(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t), r:a.r+(b.r-a.r)*t });
@@ -56,11 +56,11 @@ function barkGeometry() {
 }
 
 // Overlapping sprays of folded leaves leave glimpses of sky between the forks.
-function leafSpray() {
+function leafSpray(count=100) {
   const positions=[], colors=[];
   const c=new THREE.Color(), olive=new THREE.Color(0x497345), lime=new THREE.Color(0xc3c76b);
-  for(let i=0;i<100;i++) {
-    const a=i*2.39996, r=Math.sqrt((i+.5)/100), x=Math.cos(a)*r, z=Math.sin(a)*r;
+  for(let i=0;i<count;i++) {
+    const a=i*2.39996, r=Math.sqrt((i+.5)/count), x=Math.cos(a)*r, z=Math.sin(a)*r;
     const y=.41*(1-r*r)+.29*Math.sin(i*5.1);
     const len=.20+.15*(.5+.5*Math.sin(i*3.3)), w=.38*len;
     const dx=Math.cos(a+.6), dz=Math.sin(a+.6);
@@ -116,5 +116,19 @@ export function gardenOak(mobile, clock) {
     dummy.updateMatrix();foliage.setMatrixAt(idx++,dummy.matrix);
   }
   oak.add(foliage);
+  if (mobile) {
+    bark.layers.set(PORTAL_DETAIL_LAYER);
+    foliage.layers.set(PORTAL_DETAIL_LAYER);
+    const previewBark=new THREE.Mesh(barkGeometry(8,2.6),new THREE.MeshLambertMaterial({vertexColors:true}));
+    const previewLeaves=new THREE.InstancedMesh(leafSpray(24),
+      new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),leafTips.length);
+    for (let i=0;i<leafTips.length;i++) {
+      foliage.getMatrixAt(i*layers,dummy.matrix);
+      previewLeaves.setMatrixAt(i,dummy.matrix);
+    }
+    previewBark.layers.set(PORTAL_PREVIEW_LAYER);
+    previewLeaves.layers.set(PORTAL_PREVIEW_LAYER);
+    oak.add(previewBark,previewLeaves);
+  }
   return oak;
 }

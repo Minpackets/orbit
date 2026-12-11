@@ -3,6 +3,7 @@ import { PORTAL, portalBasis } from './portal-rules.js';
 
 export const PORTAL_VIEW_EXTENT=PORTAL.radius*1.3;
 export const PORTAL_DETAIL_LAYER=1;
+export const PORTAL_PREVIEW_LAYER=2;
 
 export function createPortalCamera() {
   const camera=new THREE.PerspectiveCamera();

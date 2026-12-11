@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildVehicle, buildWheel, vehicleTrim } from './city-vehicles.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { PORTAL_DETAIL_LAYER } from './portal-camera.js';
 import { CITY_BINS, CITY_BOUNDS, CITY_BRIDGE, CITY_BUILDINGS, CITY_CARS, CITY_DUMPSTERS,
   CITY_ROAD, cityCarZ, trafficApproaches } from './city-rules.js';
 
@@ -301,6 +302,7 @@ function createTraffic(mobile) {
     });
   }
   const wheels=fleetBatch(buildWheel(mobile),finishes,CITY_CARS.length*4,'Spinning wheels');
+  wheels.layers.set(PORTAL_DETAIL_LAYER);
   const shadow=streetGlow('Car shadows',0x100c18,.55,0);
   const headlights=streetGlow('Headlight pools',0xffd5a2,.35,1);
   const animated=[...batches,shadow,headlights];

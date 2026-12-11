@@ -6,8 +6,8 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 // A gradient along each rock's height bakes contact shade into the lower ledges.
 // The surface profile differs by habitat, even where collision volumes are shared.
-export function landform(key) {
-  const geo = new THREE.IcosahedronGeometry(1, 2);
+export function landform(key, subdivisions=2) {
+  const geo = new THREE.IcosahedronGeometry(1, subdivisions);
   const p = geo.attributes.position,
     colors = [];
   for (let i = 0; i < p.count; i++) {

@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { FROST_FORTS, FROST_TOWER_Z, FROST_TREES, PINE_TIERS } from './frost-arena.js';
 import { floorY } from './arena-shape.js';
 import { softSprite } from './particles.js';
+import { PORTAL_DETAIL_LAYER, PORTAL_PREVIEW_LAYER } from './portal-camera.js';
 
 function iceMasonry(frost) {
   const material=new THREE.MeshStandardMaterial({
@@ -37,7 +38,7 @@ function iceMasonry(frost) {
   return material;
 }
 
-function pineGeometry(snow,mobile) {
+function pineGeometry(snow,mobile,preview=false) {
   const tiers=[];
   const greenLow=new THREE.Color(0x0b3f32), greenHigh=new THREE.Color(0x428475);
   const iceShade=new THREE.Color(0x9bbfcf), iceWhite=new THREE.Color(0xf0fbff);
@@ -48,9 +49,9 @@ function pineGeometry(snow,mobile) {
       ? [[.06,.26],[.64,.28],[.925,.35],[.87,.47],[.66,.61],[.29,.85],[0,1.02]]
       : [[.06,.0],[.72,.09],[1,.23],[.91,.38],[.69,.56],[.32,.77],[0,1.0]];
     const curve=new THREE.SplineCurve(profile.map(([radius,y])=>new THREE.Vector2(radius,y)));
-    const contour=curve.getPoints(mobile?9:13);
+    const contour=curve.getPoints(preview?5:mobile?9:13);
     for (const point of contour) point.x=Math.max(0,point.x);
-    const geometry=new THREE.LatheGeometry(contour,mobile?23:39);
+    const geometry=new THREE.LatheGeometry(contour,preview?8:mobile?23:39);
     const p=geometry.attributes.position;
     const colors=new Float32Array(p.count*3);
     for (let i=0;i<p.count;i++) {
@@ -129,8 +130,17 @@ export function createFrostScenery(layout,texture,mobile) {
     treeInstances.map(tree=>({...tree,y:tree.y+tree.height*.233,height:tree.height*.47})));
   const pines=batch('Evergreen needles',pineGeometry(false,mobile),
     new THREE.MeshStandardMaterial({vertexColors:true,roughness:.91}),treeInstances);
-  batch('Snow on the pines',pineGeometry(true,mobile),
+  const snowCaps=batch('Snow on the pines',pineGeometry(true,mobile),
     new THREE.MeshStandardMaterial({vertexColors:true,roughness:.85,emissive:0x7295ae,emissiveIntensity:.13}),treeInstances);
+  if (mobile) {
+    pines.layers.set(PORTAL_DETAIL_LAYER);
+    snowCaps.layers.set(PORTAL_DETAIL_LAYER);
+    for (const snowy of [false,true]) {
+      const preview=batch(snowy ? 'Portal snow caps' : 'Portal pine needles',pineGeometry(snowy,true,true),
+        new THREE.MeshLambertMaterial({vertexColors:true}),treeInstances);
+      preview.layers.set(PORTAL_PREVIEW_LAYER);
+    }
+  }
 
   const poles=[], lanterns=[], rings=[], fabric=[], base=[], icicles=[];
   for (const fort of FROST_FORTS) {

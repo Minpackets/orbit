@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as THREE from "three";
-import { createPortalCamera, PORTAL_DETAIL_LAYER, PORTAL_VIEW_EXTENT } from "../src/portal-camera.js";
+import { createPortalCamera, PORTAL_DETAIL_LAYER, PORTAL_PREVIEW_LAYER, PORTAL_VIEW_EXTENT } from "../src/portal-camera.js";
 import { createPortalEffects } from "../src/portal-effects.js";
 import { CLASSES, SKINS, skinHex } from "../src/race-rules.js";
 import { createRace } from "../src/race-engine.js";
@@ -109,24 +109,42 @@ test("mobile portal renders use smaller views and leave the main scene settings 
     const screen={id:"main"};
     const renderer={
       current:screen,
+      shadowMap:{autoUpdate:true,needsUpdate:true},
       getRenderTarget(){return this.current;},
       setRenderTarget(target){this.current=target;},
       render(scene,camera){
         assert.equal(world.getObjectByName("Linked portals").visible,false);
+        assert.deepEqual(this.shadowMap,{autoUpdate:!mobile,needsUpdate:!mobile});
         renders.push({size:this.current.width,distance:Math.round(camera.far-camera.near),
-          detail:camera.layers.isEnabled(PORTAL_DETAIL_LAYER),depth:!!this.current.depthTexture,density:scene.fog.density});
+          detail:camera.layers.isEnabled(PORTAL_DETAIL_LAYER),preview:camera.layers.isEnabled(PORTAL_PREVIEW_LAYER),
+          depth:!!this.current.depthTexture,density:scene.fog.density});
       }
     };
     effects.updateViews(renderer,scene,main,1);
-    effects.updateViews(renderer,scene,main,1.2,2);
-    assert.equal(renders.length,2);
-    assert.deepEqual(renders.map(({size,distance,detail})=>[size,distance,detail]),
-      mobile ? [[128,44,false],[96,30,false]] : [[320,150,true],[320,150,true]]);
+    effects.updateViews(renderer,scene,main,1.1,0);
+    effects.updateViews(renderer,scene,main,1.4,2);
+    main.position.z=30;
+    effects.updateViews(renderer,scene,main,2,0);
+    assert.equal(renders.length,mobile?2:4);
+    assert.deepEqual(renders.map(({size,distance,detail,preview})=>[size,distance,detail,preview]),
+      mobile ? [[96,32,false,true],[72,22,false,true]] : Array(4).fill([320,150,true,false]));
     assert.ok(renders.every(({density,depth})=>density===.018 && depth===mobile));
     assert.equal(scene.fog.density,.018);
     assert.equal(scene.background,originalBackground);
     assert.equal(renderer.getRenderTarget(),screen);
+    assert.deepEqual(renderer.shadowMap,{autoUpdate:true,needsUpdate:true});
     assert.equal(world.getObjectByName("Linked portals").visible,true);
+
+    if (mobile) {
+      effects.clear();
+      const closer={...a,z:-2,owner:1};
+      effects.sync([{owner:0,gates:[a,b]},{owner:1,gates:[closer,{...b,owner:1}]}],0);
+      effects.draw(0,[]);
+      main.position.z=0;
+      effects.updateViews(renderer,scene,main,3);
+      const gates=world.getObjectByName("Linked portals").children.slice(0,4);
+      assert.deepEqual(gates.map(gate=>gate.material.uniforms.showView.value),[0,0,1,0]);
+    }
   }
 });
 
@@ -140,6 +158,7 @@ test("closed portals and trail seams cannot show a view from an earlier link or 
   const renderer={
     current:null,
     renders:[],
+    shadowMap:{autoUpdate:true,needsUpdate:false},
     getRenderTarget(){return this.current;},
     setRenderTarget(target){this.current=target;},
     render(){this.renders.push(this.current);}

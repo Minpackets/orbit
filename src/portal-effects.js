@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { portalBasis, portalColor } from './portal-rules.js';
-import { createPortalCamera, PORTAL_DETAIL_LAYER, PORTAL_VIEW_EXTENT } from './portal-camera.js';
+import { createPortalCamera, PORTAL_DETAIL_LAYER, PORTAL_PREVIEW_LAYER, PORTAL_VIEW_EXTENT } from './portal-camera.js';
 import { CLASSIC_COLOR } from './race-rules.js';
 
 const desktopView={size:320,distance:150,interval:.018,refresh:.031};
 const mobileViews=[
-  {size:128,distance:44,interval:.045,refresh:.074},
-  {size:112,distance:36,interval:.065,refresh:.087},
-  {size:96,distance:30,interval:.080,refresh:.102},
+  {size:96,distance:32,range:25,interval:.15},
+  {size:80,distance:26,range:22,interval:.23},
+  {size:72,distance:22,range:19,interval:.32},
 ];
 const vertexShader=`
   varying vec2 q;
@@ -91,7 +91,6 @@ export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CL
   const slots=Array.from({length:16},()=>{
     const mesh=new THREE.Mesh(disk,gateMaterial());
     mesh.visible=false;
-    mesh.frustumCulled=false;
     mesh.renderOrder=3;
     group.add(mesh);
     return {mesh,key:null,viewKey:null,entrance:null,exit:null,lastView:-Infinity,flashAt:-Infinity,target:null};
@@ -108,7 +107,7 @@ export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CL
   const right=new THREE.Vector3(), up=new THREE.Vector3(), normal=new THREE.Vector3(), matrix=new THREE.Matrix4();
   const forward=new THREE.Vector3(0,0,1), boltDirection=new THREE.Vector3();
   const portalCamera=createPortalCamera();
-  if (!mobile) portalCamera.camera.layers.enable(PORTAL_DETAIL_LAYER);
+  portalCamera.camera.layers.enable(mobile ? PORTAL_PREVIEW_LAYER : PORTAL_DETAIL_LAYER);
   const frustum=new THREE.Frustum(), bounds=new THREE.Sphere(new THREE.Vector3(),PORTAL_VIEW_EXTENT);
   const screenEye=new THREE.Vector3();
   let lastRender=-Infinity;
@@ -191,14 +190,19 @@ export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CL
     camera.updateMatrixWorld();
     screenEye.setFromMatrixPosition(camera.matrixWorld);
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-    let chosen=null;
+    let chosen=null, closest=Infinity;
     for (const slot of slots) {
-      if (!slot.exit || now-slot.lastView<view.refresh) continue;
+      if (!slot.exit || (!mobile && now-slot.lastView<view.refresh)) continue;
       bounds.center.copy(slot.entrance);
       if (!frustum.intersectsSphere(bounds)) continue;
       normal.subVectors(screenEye,slot.entrance);
       if (normal.dot(slot.entrance.normal)<=.08) continue;
-      if (!chosen || slot.lastView<chosen.lastView) chosen=slot;
+      if (mobile) {
+        const distance=normal.lengthSq();
+        if (distance>view.range**2 || distance>=closest) continue;
+        closest=distance;
+        chosen=slot;
+      } else if (!chosen || slot.lastView<chosen.lastView) chosen=slot;
     }
     if (!chosen || !portalCamera.frame(screenEye,chosen.entrance,chosen.exit,view.distance)) return;
     if (!chosen.target) {
@@ -208,12 +212,19 @@ export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CL
     else if (chosen.target.width!==view.size) chosen.target.setSize(view.size,view.size);
     const target=renderer.getRenderTarget();
     const background=scene.background, haze=mobile ? scene.fog?.color : null;
+    const shadows=renderer.shadowMap;
+    const {autoUpdate,needsUpdate}=shadows;
     group.visible=false; // Keep the render targets free of feedback and nested portal passes.
     try {
+      if (mobile) shadows.autoUpdate=shadows.needsUpdate=false;
       if (haze && background?.isColor) scene.background=haze;
       renderer.setRenderTarget(chosen.target);
       renderer.render(scene,portalCamera.camera);
     } finally {
+      if (mobile) {
+        shadows.autoUpdate=autoUpdate;
+        shadows.needsUpdate=needsUpdate;
+      }
       scene.background=background;
       renderer.setRenderTarget(target);
       group.visible=true;
