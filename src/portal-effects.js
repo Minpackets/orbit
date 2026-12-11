@@ -48,7 +48,20 @@ function gateMaterial() {
           +mix(tint,vec3(.94,.96,1.),.67)*(rim*.60+shards*haze*.45);
         vec3 rgb=mix(edgeLight+ink*inside,edgeLight,1.-face);
         float alpha=clamp(haze*.43+rim*.92+inside*(.39+linked*.36)*face,0.,1.);
-        if (gl_FrontFacing && showView>.5 && r<1.) {
+        if (linked<-.5) {
+          rgb=edgeLight;
+          alpha=clamp(haze*.25+rim*.7,0.,1.);
+        } else if (linked<.5) {
+          float seal=1.-smoothstep(.966,.997,r);
+          float band=1.-smoothstep(.025,.049,abs(r-.86));
+          float hatch=step(.68,fract((q.x+q.y)*18.));
+          float closedMark=1.-smoothstep(.029,.05,abs(abs(q.x)-abs(q.y)));
+          closedMark*=1.-smoothstep(.42,.49,r);
+          vec3 cap=vec3(.008,.012,.021)+tint*(.055+hatch*.06+band*.17);
+          cap+=mix(tint,vec3(.86,.91,1.),.42)*closedMark*.84;
+          rgb=mix(edgeLight*.56,cap,seal);
+          alpha=max(seal,haze*.22+rim*.56);
+        } else if (gl_FrontFacing && showView>.5 && r<1.) {
           vec2 uv=q*.5+.5;
           vec3 scenery=texture2D(viewMap,uv).rgb;
           if(viewFar>0.) {
@@ -81,7 +94,7 @@ export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CL
     mesh.frustumCulled=false;
     mesh.renderOrder=3;
     group.add(mesh);
-    return {mesh,key:null,entrance:null,exit:null,lastView:-Infinity,flashAt:-Infinity,target:null};
+    return {mesh,key:null,viewKey:null,entrance:null,exit:null,lastView:-Infinity,flashAt:-Infinity,target:null};
   });
   const boltGeometry=new THREE.SphereGeometry(1,12,8);
   const bolts=Array.from({length:4},()=>{
@@ -109,17 +122,25 @@ export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CL
     active=pairs;
     while (flares.length && time-flares[0].time>.62) flares.shift();
   }
+  function forgetView(slot) {
+    const uniforms=slot.mesh.material.uniforms;
+    uniforms.showView.value=0;
+    uniforms.viewMap.value=null;
+    uniforms.viewDepth.value=null;
+    slot.viewKey=null;
+    slot.lastView=-Infinity;
+  }
   function draw(time,seams) {
     const surfaces=new Map();
     for (const {owner,gates} of active) for (const gate of gates) {
       if (!gate) continue;
       const exit=gates[1-gate.side];
-      surfaces.set(gateKey(gate,owner),{gate,exit,linked:!!exit,opacity:1});
+      surfaces.set(gateKey(gate,owner),{gate,exit,linked:exit ? 1 : 0,opacity:1});
     }
     for (const gate of seams) {
       if (!gate) continue;
       const key=gateKey(gate);
-      if (!surfaces.has(key)) surfaces.set(key,{gate,linked:true,opacity:.42});
+      if (!surfaces.has(key)) surfaces.set(key,{gate,linked:-1,opacity:.42});
     }
     let index=0;
     for (const [key,{gate,exit,linked,opacity}] of surfaces) {
@@ -133,9 +154,8 @@ export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CL
       const light=mesh.material.uniforms;
       const viewKey=exit ? key+'>'+gateKey(exit) : null;
       if (slot.viewKey!==viewKey) {
+        forgetView(slot);
         slot.viewKey=viewKey;
-        light.showView.value=0;
-        slot.lastView=-Infinity;
       }
       slot.entrance=gate;
       slot.exit=exit;
@@ -144,13 +164,14 @@ export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CL
       const burst=flares.findLast(effect=>gateKey(effect.gate)===key);
       const age=time-Math.max(slot.flashAt,burst?.time ?? -Infinity);
       light.charge.value=reducedMotion.matches ? 0 : .83*Math.max(0,1-age/.62)**2;
-      light.linked.value=linked ? 1 : 0;
+      light.linked.value=linked;
       light.opacity.value=opacity;
     }
     for (;index<slots.length;index++) {
       const slot=slots[index];
       slot.mesh.visible=false;
-      slot.key=slot.viewKey=slot.exit=null;
+      slot.key=slot.entrance=slot.exit=null;
+      if (slot.viewKey!==null) forgetView(slot);
     }
     for (const bolt of bolts) bolt.visible=false;
     for (const {owner,shot} of active) {
@@ -211,7 +232,16 @@ export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CL
   }
   return {
     sync,draw,pulse,updateViews,
-    clear(){active=[];flares.length=0;draw(0,[]);},
+    clear() {
+      active=[];
+      flares.length=0;
+      lastRender=-Infinity;
+      draw(0,[]);
+      for (const slot of slots) {
+        slot.target?.dispose();
+        slot.target=null;
+      }
+    },
     warm(renderer,camera) {
       const mesh=slots[0].mesh;
       const scene=new THREE.Scene(), clone=mesh.clone();

@@ -130,6 +130,56 @@ test("mobile portal renders use smaller views and leave the main scene settings 
   }
 });
 
+test("closed portals and trail seams cannot show a view from an earlier link or arena",()=>{
+  const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(60,1,.1,120);
+  const effects=createPortalEffects(scene,{matches:false},true);
+  const a={...point(0,0,-4),normal:point(0,0,1),side:0,id:1,owner:0};
+  const b={...point(14,0,3),normal:point(-1,0,0),side:1,id:2,owner:0};
+  const [gate]=scene.getObjectByName("Linked portals").children;
+  const uniforms=gate.material.uniforms;
+  const renderer={
+    current:null,
+    renders:[],
+    getRenderTarget(){return this.current;},
+    setRenderTarget(target){this.current=target;},
+    render(){this.renders.push(this.current);}
+  };
+  function draw(gates,seams=[]) {
+    effects.sync([{owner:0,gates}],0);
+    effects.draw(0,seams);
+  }
+
+  draw([a,b]);
+  effects.updateViews(renderer,scene,camera,1);
+  const [oldTarget]=renderer.renders;
+  assert.equal(uniforms.viewMap.value,oldTarget.texture);
+  assert.equal(uniforms.showView.value,1);
+
+  draw([a,null]);
+  effects.updateViews(renderer,scene,camera,2);
+  assert.equal(renderer.renders.length,1);
+  assert.equal(uniforms.linked.value,0);
+  assert.equal(uniforms.showView.value,0);
+  assert.equal(uniforms.viewMap.value,null);
+  assert.equal(uniforms.viewDepth.value,null);
+
+  draw([null,null],[a,b]);
+  assert.equal(uniforms.linked.value,-1);
+  assert.equal(uniforms.showView.value,0);
+
+  let disposed=false;
+  oldTarget.addEventListener("dispose",()=>{disposed=true;});
+  effects.clear();
+  assert.ok(disposed);
+  assert.equal(gate.visible,false);
+  draw([a,b]);
+  assert.equal(uniforms.showView.value,0);
+  effects.updateViews(renderer,scene,camera,1.01);
+  assert.equal(renderer.renders.length,2);
+  assert.notEqual(renderer.renders[1],oldTarget);
+  assert.equal(uniforms.viewMap.value,renderer.renders[1].texture);
+});
+
 test("a front crossing preserves momentum, skips the gap, and checks the whole exit",()=>{
   const pair=createPortalPair();
   pair.gates=[{...point(0,0,-5),normal:point(0,0,1)},{...point(16,0,-4),normal:point(-1,0,0)}];
@@ -152,6 +202,8 @@ test("a front crossing preserves momentum, skips the gap, and checks the whole e
   const back=portalCrossing([pair],point(b.x-.5,b.y,b.z),point(b.x+.4,b.y,b.z),east,2,"city",[]);
   assert.ok(back);
   assert.deepEqual(back.direction,point(0,0,1));
+  pair.gates[1]=null;
+  assert.equal(portalCrossing([pair],from,to,north,2,"city",[]),null);
 });
 
 test("a split trail keeps its real length and can be hit on both sides but not between portals",()=>{

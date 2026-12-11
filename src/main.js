@@ -284,8 +284,7 @@ function clearMap() {
   sparks.clear();
   enemyDefeats.clear();
   bombEffects.clear();
-  portalEffects.clear();
-  soloPortals=createPortalPair();
+  resetPortals();
   frostEffects=null;
   sidewalkCats?.dispose();
   cityScenery=sidewalkCats=raceCityClock=null;
@@ -351,6 +350,7 @@ function makeCoralGeometry() {
 }
 
 function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
+  clearMap();
   layoutSeed = seed;
   currentMap = key;
   document.querySelector('#app').dataset.habitat=key;
@@ -358,8 +358,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   const {blockers,beds,placements,rim,ridges,stalEntries,vents,props,stems,crowns,rocks,frost} =
     createArenaLayout(key,layoutSeed);
   const opening=race?.joined ? null : soloOpening(key,blockers);
-  const prepareSolo=opening && !runTime;
-  if (prepareSolo) {
+  if (opening) {
     state.position.copy(opening.position);
     state.direction.copy(opening.direction);
     resetTrail();
@@ -397,7 +396,6 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
 
   document.querySelector('#map-tag').textContent = data.tag;
   document.querySelectorAll('.map-option[data-map]').forEach(button => button.classList.toggle('active', button.dataset.map === key));
-  clearMap();
   obstacleMeshes = blockers;
   bubbleVents.setVents(vents);
   const dummy = new THREE.Object3D();
@@ -506,7 +504,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   }
   world.updateMatrixWorld(true);
   cameraGuard.rebuild([...mapVisuals.filter(m=>!m.userData.softFoliage),...habitatSolids]);
-  if (prepareSolo) chase(0);
+  if (opening) chase(0);
   abilityWarmupPending = true;
   showToast(data.title.toUpperCase());
 }
@@ -1082,6 +1080,16 @@ const portalOwnerColor=owner=>skinHex(race?.joined ? skinOf(owner) : soloSkin);
 const portalEffects=createPortalEffects(world,reducedMotion,MOBILE,portalOwnerColor);
 let soloPortals=createPortalPair(), racePortals=[], racePortalCooldown=0;
 const visiblePortalSeams=[];
+
+function resetPortals() {
+  soloPortals=createPortalPair();
+  racePortals=[];
+  racePortalCooldown=0;
+  if (state.portalSeams) state.portalSeams.length=0;
+  visiblePortalSeams.length=0;
+  portalEffects.clear();
+}
+
 let soloBomb = null, queuedSoloBomb = null, soloBombCooldown = 0;
 let raceBombCooldown = 0, raceBombQueued = false, raceBlastRespawn = false;
 const blastCenter = new THREE.Vector3(), blastPush = new THREE.Vector3();
@@ -1705,6 +1713,7 @@ document.querySelectorAll('.map-option').forEach(button => button.addEventListen
   if (paused && !gameOver && !fruitEaten && !score) {
     // Start screen or fresh pause: swap the arena in place and keep the card
     // up, so you can pick your level before ever moving.
+    runTime=0;
     buildMap(currentMap);
     document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
     document.querySelector('.message-card p').textContent = habitatIntro();
@@ -1947,9 +1956,7 @@ function removePeer(peer) {
 function clearRace() {
   sparks.clear();
   bombEffects.clear();
-  portalEffects.clear();
-  racePortals=[];
-  racePortalCooldown=0;
+  resetPortals();
   frostEffects?.clear();
   raceFrostClock=null;
   raceCityClock=null;
