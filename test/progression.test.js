@@ -116,6 +116,11 @@ test("timed letter hunts unlock the map's pet and save best times independently 
   assert.equal(progress.equipPet("invalid-pet"),false);
   assert.equal(progress.recordLetterHunt("ice",25001),null);
   assert.equal(progress.recordLetterHunt("unknown",38001),null);
+  assert.equal(progress.isPetUnlocked("octopus"),false);
+  assert.deepEqual(progress.recordLetterHunt("reef",21000),{pet:"octopus"});
+  assert.equal(progress.isPetUnlocked("seal-pup"),false);
+  assert.deepEqual(progress.recordLetterHunt("crystal",28200),{pet:"bat-pup"});
+  assert.equal(progress.isPetUnlocked("kitten"),false);
   assert.equal(progress.letterTime("ice"),0);
   assert.deepEqual(progress.recordLetterHunt("ice",18200),{pet:"seal-pup"});
   assert.equal(progress.equipPet("kitten"),false);
@@ -124,7 +129,8 @@ test("timed letter hunts unlock the map's pet and save best times independently 
   const reloaded=createProgression(storage);
   assert.equal(reloaded.letterTime("ice"),18200);
   assert.deepEqual(reloaded.recordLetterHunt("ice",17000),{pet:null});
-  assert.deepEqual(reloaded.recordLetterHunt("reef",21000),{pet:null});
+  assert.equal(reloaded.recordLetterHunt("reef",21000),null);
+  assert.deepEqual(reloaded.recordLetterHunt("reef",20000),{pet:null});
   assert.deepEqual(reloaded.recordLetterHunt("garden",24000),{pet:"kitten"});
   assert.equal(reloaded.equipPet("seal-pup"),true);
   assert.equal(reloaded.equip(null),true);
@@ -136,6 +142,22 @@ test("timed letter hunts unlock the map's pet and save best times independently 
   assert.equal(saved.equippedPet,"kitten");
   assert.equal(saved.equipPet(null),true);
   assert.equal(saved.equipped,"dive-kit");
+});
+
+test("earlier Reef and Cavern completions grant the new pets and keep the original unlocks",()=>{
+  for (const [map,time,previous,current] of [
+    ["reef",34000,"seal-pup","octopus"], ["crystal",43000,"kitten","bat-pup"],
+  ]) {
+    const storage=memoryStorage([[PROGRESS_KEY,JSON.stringify({letterTimes:{[map]:time},equippedPet:previous})]]);
+    const progress=createProgression(storage);
+    assert.equal(progress.equippedPet,previous);
+    assert.equal(progress.isPetUnlocked(current),true);
+    assert.equal(progress.equipPet(current),true);
+    const saved=createProgression(storage);
+    assert.equal(saved.equippedPet,current);
+    assert.equal(saved.letterTime(map),time);
+    assert.equal(saved.isPetUnlocked(previous),true);
+  }
 });
 
 test("saved hunt completions and equipped pets survive shorter timers",()=>{
@@ -151,21 +173,21 @@ test("saved hunt completions and equipped pets survive shorter timers",()=>{
 test("multiplayer relays gear and pet slots and preserves the round's equipment on reconnect",()=>{
   const messages=[];
   const room=createRace("BEEF42","reef",(_,message)=>messages.push(message));
-  room.add(0,undefined,3,undefined,{ cosmetic:"dive-kit",pet:"kitten" });
+  room.add(0,undefined,3,undefined,{ cosmetic:"dive-kit",pet:"octopus" });
   const playerId="a".repeat(32);
   room.add(1,undefined,3,playerId,{ cosmetic:"unknown",pet:"unknown" });
   const profiles=messages.findLast(message=>message.type==="lobby").profiles;
   assert.deepEqual(profiles.map(player=>player.cosmetic),["dive-kit",null]);
-  assert.deepEqual(profiles.map(player=>player.pet),["kitten",null]);
+  assert.deepEqual(profiles.map(player=>player.pet),["octopus",null]);
   const latestProfile=()=>messages.findLast(message=>message.type==="lobby").profiles[1];
-  room.input(1,{ type:"profile",cosmetic:"arctic-hood",pet:"seal-pup" });
+  room.input(1,{ type:"profile",cosmetic:"arctic-hood",pet:"bat-pup" });
   assert.equal(latestProfile().cosmetic,"arctic-hood");
-  assert.equal(latestProfile().pet,"seal-pup");
+  assert.equal(latestProfile().pet,"bat-pup");
   room.input(0,{ type:"start" });
   room.input(1,{ type:"profile",cosmetic:"pirate-hat",pet:"kitten" });
   assert.equal(latestProfile().cosmetic,"arctic-hood");
-  assert.equal(latestProfile().pet,"seal-pup");
+  assert.equal(latestProfile().pet,"bat-pup");
   room.add(2,undefined,3,playerId,{ cosmetic:"pirate-hat",pet:"kitten" });
   assert.equal(latestProfile().cosmetic,"arctic-hood");
-  assert.equal(latestProfile().pet,"seal-pup");
+  assert.equal(latestProfile().pet,"bat-pup");
 });

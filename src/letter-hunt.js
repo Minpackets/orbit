@@ -3,8 +3,8 @@ import { terrainHit } from './arena-layout.js';
 
 export const SNAKE_LETTERS = 'SNAKE';
 export const LETTER_HUNTS = {
-  reef: { name:'Reef Letter Hunt', time:23, pet:'seal-pup' },
-  crystal: { name:'Cavern Letter Hunt', time:33, pet:'kitten' },
+  reef: { name:'Reef Letter Hunt', time:23, pet:'octopus' },
+  crystal: { name:'Cavern Letter Hunt', time:33, pet:'bat-pup' },
   garden: { name:'Garden Letter Hunt', time:27, pet:'kitten' },
   ice: { name:'Igloo Letter Hunt', time:25, pet:'seal-pup' },
 };

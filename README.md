@@ -27,7 +27,16 @@ Open **Progress & gear** from the main menu or a paused solo run. Each habitat a
 
 **Pirate Captain** is a separate multiplayer achievement. Score ten rival knockouts with your Beam, Bomb, or body to unlock the Pirate Tricorn & Patch.
 
-Each solo habitat has a timed **SNAKE** letter hunt. Collect S to start the timer, then collect N, A, K, and E in order. When time runs out, all five letters respawn and your attempt starts over at S. Complete the hunt to remove the letters from that habitat in future runs. Finish the Neon Reef or Frost Igloo hunt to unlock Snowdrop the baby seal. Finish the Crystal Cavern or Cloud Garden hunt to unlock Marmalade the kitten. Equip a rider in **Progress & gear → Pets**. Pets ride behind the head alongside your equipped gear in solo and multiplayer.
+Each solo habitat has a timed **SNAKE** letter hunt. Collect S to start the timer, then collect N, A, K, and E in order. When time runs out, all five letters respawn and your attempt starts over at S. Complete the hunt to remove the letters from that habitat and unlock its pet.
+
+| Habitat | Pet |
+| --- | --- |
+| Neon Reef | Inky, a baby octopus |
+| Crystal Cavern | Echo, a bat pup |
+| Cloud Garden | Marmalade, a ginger kitten |
+| Frost Igloo | Snowdrop, a baby seal |
+
+Equip a rider in **Progress & gear → Pets**. Pets ride behind the head alongside your equipped gear in solo and multiplayer.
 
 ## Controls
 

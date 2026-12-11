@@ -32,9 +32,12 @@ export const ACHIEVEMENTS = [
 export const MULTIPLAYER_ACHIEVEMENT = { id:"pirate-captain", name:"Pirate Captain", target:10, reward:"pirate-hat" };
 
 export const PETS = {
-  "seal-pup": { name:"Snowdrop", species:"Baby seal", theme:"ice" },
+  octopus: { name:"Inky", species:"Baby octopus", theme:"reef" },
+  "bat-pup": { name:"Echo", species:"Bat pup", theme:"crystal" },
   kitten: { name:"Marmalade", species:"Ginger kitten", theme:"garden" },
+  "seal-pup": { name:"Snowdrop", species:"Baby seal", theme:"ice" },
 };
+const previousHuntPets = { reef:"seal-pup", crystal:"kitten" };
 
 const weapons = [...new Set(ACHIEVEMENTS.map(entry=>entry.weapon))];
 const maps = Object.keys(ARENA_RATINGS);
@@ -56,7 +59,7 @@ function unlocked(data, id) {
 }
 
 function petUnlocked(data, id) {
-  return id===null || maps.some(map=>LETTER_HUNTS[map].pet===id && data.letterTimes[map]>0);
+  return id===null || data.legacyHuntPets.includes(id) || maps.some(map=>LETTER_HUNTS[map].pet===id && data.letterTimes[map]>0);
 }
 
 function normalize(raw) {
@@ -65,6 +68,16 @@ function normalize(raw) {
   // Older saves tracked earned gear through their personal bests alone.
   const legacyHabitatRewards=maps.filter(map=>Array.isArray(savedRewards)
     ? savedRewards.includes(map) : best[map]>=previousThreeStarScores[map]);
+  const letterTimes=Object.fromEntries(maps.map(map=>{
+    const time=count(raw?.letterTimes?.[map]);
+    const limit=Math.max(previousLetterLimits[map],LETTER_HUNTS[map].time);
+    return [map,time<=limit*1000 ? time : 0];
+  }));
+  // Earlier Reef and Cavern clears keep the pets awarded at the time.
+  const savedPets=raw?.legacyHuntPets;
+  const legacyHuntPets=Object.entries(previousHuntPets)
+    .filter(([map,pet])=>Array.isArray(savedPets) ? savedPets.includes(pet) : letterTimes[map]>0)
+    .map(([,pet])=>pet);
   const data = {
     best,
     legacyHabitatRewards,
@@ -72,11 +85,8 @@ function normalize(raw) {
     knockouts:count(raw?.knockouts),
     knockoutClaims:Object.fromEntries(Object.entries(raw?.knockoutClaims ?? {})
       .filter(([series,total])=>validSeries(series) && count(total)).slice(-64)),
-    letterTimes:Object.fromEntries(maps.map(map=>{
-      const time=count(raw?.letterTimes?.[map]);
-      const limit=Math.max(previousLetterLimits[map],LETTER_HUNTS[map].time);
-      return [map,time<=limit*1000 ? time : 0];
-    })),
+    letterTimes,
+    legacyHuntPets,
     equipped:validCosmetic(raw?.equipped),
     equippedPet:validPet(raw?.equippedPet),
   };
