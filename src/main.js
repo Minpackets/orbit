@@ -1179,7 +1179,7 @@ function warmAbilityPrograms() {
   const target = renderer.getRenderTarget();
   renderer.setRenderTarget(composer?.readBuffer ?? null);
   try {
-    if (portals) portalEffects.warm(renderer,camera);
+    if (portals) portalEffects.warm(renderer,scene,camera,renderQuality,sparks.object);
     if (abilities.includes('beam') || abilities.includes('bomb')) beamLighting.warm(() => renderer.compile(scene,camera));
   }
   finally { renderer.setRenderTarget(target); }
@@ -1197,13 +1197,13 @@ const portalEffects=createPortalEffects(world,reducedMotion,MOBILE,portalOwnerCo
 let soloPortals=createPortalPair(), racePortals=[], racePortalCooldown=0;
 const visiblePortalSeams=[];
 
-function resetPortals() {
+function resetPortals(newArena=true) {
   soloPortals=createPortalPair();
   racePortals=[];
   racePortalCooldown=0;
   if (state.portalSeams) state.portalSeams.length=0;
   visiblePortalSeams.length=0;
-  portalEffects.clear();
+  portalEffects.clear(newArena);
 }
 
 let soloBomb = null, queuedSoloBomb = null, soloBombCooldown = 0;
@@ -2114,7 +2114,7 @@ function removePeer(peer) {
 function clearRace() {
   sparks.clear();
   bombEffects.clear();
-  resetPortals();
+  resetPortals(false);
   frostEffects?.clear();
   raceFrostClock=null;
   raceCityClock=null;

@@ -77,6 +77,7 @@ export function createPickupEffects(scene, mobile) {
   const accent = new THREE.Color(), accentLight = new THREE.Color();
   const pale = new THREE.Color(0xfff5fa);
   return {
+    object: cloud,
     burst(point, kind, spread = 1, customHex) {
       const palette = palettes[kind] || palettes.apple;
       if (customHex!==undefined) {

@@ -225,6 +225,62 @@ test("closed portals and trail seams cannot show a view from an earlier link or 
   assert.equal(uniforms.viewMap.value,renderer.renders[1].texture);
 });
 
+test("portal warmup prepares the cast and both targets before a view can be shown",()=>{
+  const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera();
+  const effects=createPortalEffects(scene,{matches:false},true);
+  const group=scene.getObjectByName("Linked portals");
+  const gate=group.children[0], bolt=group.getObjectByName("Portal projectile");
+  const sparks=new THREE.Points(), scenery=new THREE.Mesh();
+  sparks.visible=false;
+  scenery.layers.set(PORTAL_PREVIEW_LAYER);
+  scene.add(sparks,scenery);
+  const viewport=new THREE.Vector4(1,2,3,4), screen={id:"screen"};
+  const renders=[], prepared=[];
+  const renderer={
+    target:screen, scissor:viewport.clone(), scissorTest:false,
+    shadowMap:{autoUpdate:true,needsUpdate:true},
+    getRenderTarget(){return this.target;},
+    setRenderTarget(target){this.target=target;},
+    getScissor(value){return value.copy(this.scissor);},
+    setScissor(...args){if (args.length===1) this.scissor.copy(args[0]); else this.scissor.set(...args);},
+    getScissorTest(){return this.scissorTest;},
+    setScissorTest(enabled){this.scissorTest=enabled;},
+    initRenderTarget(target){prepared.push(target);},
+    render(scene,view){
+      if (this.target===screen) {
+        assert.equal(this.scissorTest,true);
+        assert.equal(this.scissor.z,0);
+        assert.ok(gate.visible && bolt.visible && sparks.visible);
+      } else {
+        assert.equal(group.visible,false);
+        assert.equal(scenery.frustumCulled,false);
+        assert.ok(view.layers.isEnabled(PORTAL_PREVIEW_LAYER));
+      }
+      renders.push(this.target);
+    },
+  };
+
+  effects.warm(renderer,scene,camera,1,sparks);
+  assert.deepEqual(renders.map(target=>target.width),[undefined,80]);
+  assert.equal(prepared[0].width,80);
+  assert.notEqual(prepared[0],renders[1]);
+  assert.ok(!gate.visible && !bolt.visible && !sparks.visible);
+  assert.equal(gate.material.uniforms.viewMap.value,null);
+  assert.equal(gate.material.uniforms.showView.value,0);
+  assert.equal(scenery.frustumCulled,true);
+  assert.equal(renderer.target,screen);
+  assert.deepEqual(renderer.scissor,viewport);
+  assert.equal(renderer.scissorTest,false);
+  assert.deepEqual(renderer.shadowMap,{autoUpdate:true,needsUpdate:true});
+
+  effects.clear(false);
+  effects.warm(renderer,scene,camera,1,sparks);
+  assert.equal(renders.length,2);
+  effects.clear();
+  effects.warm(renderer,scene,camera,1,sparks);
+  assert.notEqual(renders[3],renders[1]);
+});
+
 test("a front crossing preserves momentum, skips the gap, and checks the whole exit",()=>{
   const pair=createPortalPair();
   pair.gates=[{...point(0,0,-5),normal:point(0,0,1)},{...point(16,0,-4),normal:point(-1,0,0)}];

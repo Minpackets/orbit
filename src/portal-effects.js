@@ -111,6 +111,7 @@ export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CL
   const frustum=new THREE.Frustum(), bounds=new THREE.Sphere(new THREE.Vector3(),PORTAL_VIEW_EXTENT);
   const screenEye=new THREE.Vector3();
   let lastRender=-Infinity;
+  let warmed=false;
   let active=[];
   const flares=[];
   function pulse(gate,time) {
@@ -184,8 +185,42 @@ export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CL
     }
   }
 
+  const viewQuality=quality=>mobile ? mobileViews[quality] ?? mobileViews[0] : desktopView;
+  function viewTarget(slot,{size}) {
+    if (!slot.target) {
+      const depthTexture=mobile ? new THREE.DepthTexture(size,size,THREE.UnsignedShortType) : null;
+      slot.target=new THREE.WebGLRenderTarget(size,size,{depthTexture});
+    } else if (slot.target.width!==size) {
+      slot.target.setSize(size,size);
+    }
+    return slot.target;
+  }
+
+  function renderView(renderer,scene,camera,viewTarget) {
+    const target=renderer.getRenderTarget();
+    const background=scene.background, haze=mobile ? scene.fog?.color : null;
+    const shadows=renderer.shadowMap;
+    const {autoUpdate,needsUpdate}=shadows;
+    const visible=group.visible;
+    group.visible=false; // Keep the render targets free of feedback and nested portal passes.
+    try {
+      if (mobile) shadows.autoUpdate=shadows.needsUpdate=false;
+      if (haze && background?.isColor) scene.background=haze;
+      renderer.setRenderTarget(viewTarget);
+      renderer.render(scene,camera);
+    } finally {
+      if (mobile) {
+        shadows.autoUpdate=autoUpdate;
+        shadows.needsUpdate=needsUpdate;
+      }
+      scene.background=background;
+      renderer.setRenderTarget(target);
+      group.visible=visible;
+    }
+  }
+
   function updateViews(renderer,scene,camera,now,quality=0) {
-    const view=mobile ? mobileViews[quality] ?? mobileViews[0] : desktopView;
+    const view=viewQuality(quality);
     if (now-lastRender<view.interval || !slots.some(slot=>slot.exit)) return;
     camera.updateMatrixWorld();
     screenEye.setFromMatrixPosition(camera.matrixWorld);
@@ -205,33 +240,12 @@ export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CL
       } else if (!chosen || slot.lastView<chosen.lastView) chosen=slot;
     }
     if (!chosen || !portalCamera.frame(screenEye,chosen.entrance,chosen.exit,view.distance)) return;
-    if (!chosen.target) {
-      const depthTexture=mobile ? new THREE.DepthTexture(view.size,view.size,THREE.UnsignedShortType) : null;
-      chosen.target=new THREE.WebGLRenderTarget(view.size,view.size,{depthTexture});
-    }
-    else if (chosen.target.width!==view.size) chosen.target.setSize(view.size,view.size);
-    const target=renderer.getRenderTarget();
-    const background=scene.background, haze=mobile ? scene.fog?.color : null;
-    const shadows=renderer.shadowMap;
-    const {autoUpdate,needsUpdate}=shadows;
-    group.visible=false; // Keep the render targets free of feedback and nested portal passes.
-    try {
-      if (mobile) shadows.autoUpdate=shadows.needsUpdate=false;
-      if (haze && background?.isColor) scene.background=haze;
-      renderer.setRenderTarget(chosen.target);
-      renderer.render(scene,portalCamera.camera);
-    } finally {
-      if (mobile) {
-        shadows.autoUpdate=autoUpdate;
-        shadows.needsUpdate=needsUpdate;
-      }
-      scene.background=background;
-      renderer.setRenderTarget(target);
-      group.visible=true;
-    }
+    const target=viewTarget(chosen,view);
+    renderView(renderer,scene,portalCamera.camera,target);
+    const haze=mobile ? scene.fog?.color : null;
     const uniforms=chosen.mesh.material.uniforms;
-    uniforms.viewMap.value=chosen.target.texture;
-    uniforms.viewDepth.value=chosen.target.depthTexture;
+    uniforms.viewMap.value=target.texture;
+    uniforms.viewDepth.value=target.depthTexture;
     uniforms.viewNear.value=portalCamera.camera.near;
     uniforms.viewFar.value=haze ? portalCamera.camera.far : 0;
     if (haze) uniforms.viewHaze.value.copy(haze);
@@ -243,22 +257,67 @@ export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CL
   }
   return {
     sync,draw,pulse,updateViews,
-    clear() {
+    clear(newArena=true) {
       active=[];
       flares.length=0;
       lastRender=-Infinity;
       draw(0,[]);
-      for (const slot of slots) {
-        slot.target?.dispose();
-        slot.target=null;
+      if (newArena) {
+        warmed=false;
+        for (const slot of slots) {
+          slot.target?.dispose();
+          slot.target=null;
+        }
       }
     },
-    warm(renderer,camera) {
-      const mesh=slots[0].mesh;
-      const scene=new THREE.Scene(), clone=mesh.clone();
-      clone.visible=true;
-      scene.add(clone);
-      renderer.compile(scene,camera);
+    warm(renderer,scene,camera,quality,sparkCloud) {
+      if (warmed) return;
+      const effects=[slots[0].mesh,bolts[0],sparkCloud];
+      const previous=effects.map(({visible,frustumCulled})=>({visible,frustumCulled}));
+      const scissor=renderer.getScissor(new THREE.Vector4());
+      const scissorTest=renderer.getScissorTest();
+      const shadows=renderer.shadowMap;
+      const {autoUpdate,needsUpdate}=shadows;
+      try {
+        for (const effect of effects) {
+          effect.visible=true;
+          effect.frustumCulled=false;
+        }
+        // Submit the real draw calls with the arena's lighting and output
+        // format. The empty scissor keeps the current frame intact.
+        shadows.autoUpdate=shadows.needsUpdate=false;
+        renderer.setScissor(0,0,0,0);
+        renderer.setScissorTest(true);
+        renderer.render(scene,camera);
+        renderer.setScissor(scissor);
+        renderer.setScissorTest(scissorTest);
+
+        // The linked view uses a different render target and, on phones,
+        // simpler scenery. Warm both slots before they contain a live image.
+        const view=viewQuality(quality);
+        renderer.initRenderTarget(viewTarget(slots[1],view));
+        const previewCamera=camera.clone();
+        previewCamera.layers.mask=portalCamera.camera.layers.mask;
+        const culled=[];
+        scene.traverseVisible(object=>{
+          if (object.geometry && object.frustumCulled && object.layers.test(previewCamera.layers)) {
+            object.frustumCulled=false;
+            culled.push(object);
+          }
+        });
+        try {
+          renderView(renderer,scene,previewCamera,viewTarget(slots[0],view));
+        } finally {
+          for (const object of culled) object.frustumCulled=true;
+        }
+        warmed=true;
+      } finally {
+        for (const [index,effect] of effects.entries()) Object.assign(effect,previous[index]);
+        renderer.setScissor(scissor);
+        renderer.setScissorTest(scissorTest);
+        shadows.autoUpdate=autoUpdate;
+        shadows.needsUpdate=needsUpdate;
+      }
     },
   };
 }
