@@ -196,7 +196,7 @@ function glasshouse(preview=false) {
   );
 }
 
-export function createHabitat(scene, world, surface, mobile) {
+export function createHabitat(scene, world, surface, mobile, textureLoader) {
   const clock = { value: 0 };
   let current, panorama, activeLayout, grass, seals;
   function rebuild(key, data) {
@@ -219,7 +219,7 @@ export function createHabitat(scene, world, surface, mobile) {
     scene.background = new THREE.Color(data.color);
     if (key === "city") return;
     if ((key === "garden" || key === "reef") && !panorama) {
-      panorama = new THREE.TextureLoader().load(
+      panorama = textureLoader.load(
         import.meta.env.BASE_URL + "textures/garden-sky.webp",
       );
       panorama.colorSpace = THREE.SRGBColorSpace;

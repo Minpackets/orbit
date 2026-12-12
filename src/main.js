@@ -76,6 +76,9 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 const app = document.querySelector('#app');
 const canvas = document.querySelector('#game');
+const arenaLoading = document.querySelector('#arena-loading');
+const arenaLoadingHabitat = document.querySelector('#arena-loading-habitat');
+arenaLoading.addEventListener('cancel', event => event.preventDefault());
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(63, innerWidth / innerHeight, 0.1, 180);
 camera.layers.enable(PORTAL_DETAIL_LAYER);
@@ -124,7 +127,21 @@ const keyLight = new THREE.DirectionalLight(0xc3f5dc, 1.9);
 keyLight.position.set(-12, 20, 10);
 scene.add(keyLight);
 
-const textureLoader = new THREE.TextureLoader();
+const arenaTextures = new THREE.LoadingManager();
+let arenaTexturesReady = Promise.resolve();
+arenaTextures.onStart = () => {
+  arenaTexturesReady = new Promise(resolve => { arenaTextures.onLoad = resolve; });
+};
+const textureLoader = new THREE.TextureLoader(arenaTextures);
+async function waitForArenaTextures() {
+  let timeout;
+  try {
+    // A stalled image must not keep the run locked. Late textures still load normally.
+    await Promise.race([arenaTexturesReady, new Promise(resolve => { timeout = setTimeout(resolve, 1800); })]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 const surfaces = new Map();
 function surface(name, repeatX, repeatY) {
   const key = [name, repeatX, repeatY].join('/');
@@ -139,7 +156,7 @@ function surface(name, repeatX, repeatY) {
   return surfaces.get(key);
 }
 
-const habitat=createHabitat(scene,world,surface,MOBILE);
+const habitat=createHabitat(scene,world,surface,MOBILE,textureLoader);
 const cameraGuard=createCameraGuard();
 
 const snakeRoot = new THREE.Group();
@@ -282,14 +299,14 @@ function setScore(value) {
 }
 document.querySelector('#best').textContent = String(best).padStart(3, '0');
 
-function clearLetterHunt() {
-  if (letterPickups) disposeObject(letterPickups.root);
+function clearLetterHunt(retiredMaterials) {
+  if (letterPickups) disposeObject(letterPickups.root,retiredMaterials);
   letterHunt=letterPickups=null;
   letterHud.hidden=true;
   letterHudAt=0;letterShownIndex=-1;
 }
 
-function clearMap() {
+function clearMap(retiredMaterials) {
   sparks.clear();
   enemyDefeats.clear();
   bombEffects.clear();
@@ -297,7 +314,7 @@ function clearMap() {
   frostEffects=null;
   sidewalkCats?.dispose();
   cityScenery=sidewalkCats=raceCityClock=null;
-  clearLetterHunt();
+  clearLetterHunt(retiredMaterials);
   soloFrostTime=frostPlayer.frostUntil=0;
   raceFrostClock=null;
   soloFrost.reset();
@@ -313,7 +330,7 @@ function clearMap() {
   }
   hazards.length = 0;
   for (const obj of mapVisuals) {
-    disposeObject(obj);
+    disposeObject(obj,retiredMaterials);
   }
   mapVisuals = [];
   obstacleMeshes = [];
@@ -321,13 +338,18 @@ function clearMap() {
   markedFruit = null;
 }
 
-function disposeObject(obj) {
+function disposeObject(obj,retiredMaterials) {
   world.remove(obj);
   obj.traverse(child => {
     if (child.isInstancedMesh) child.dispose();
     if (!child.isSprite) child.geometry?.dispose(); // Sprites share Three's billboard geometry.
-    if (child.material?.userData.ownsMap) child.material.map.dispose();
-    if (Array.isArray(child.material)) child.material.forEach(m => m.dispose()); else child.material?.dispose();
+    const materials = Array.isArray(child.material) ? child.material : [child.material];
+    for (const material of materials) {
+      if (!material) continue;
+      if (material.userData.ownsMap) material.map.dispose();
+      if (retiredMaterials) retiredMaterials.add(material);
+      else material.dispose();
+    }
   });
 }
 
@@ -373,8 +395,8 @@ function selectHabitat(key,seed=Math.floor(Math.random()*0x100000000)) {
   }
 }
 
-function buildMap(key,seed) {
-  clearMap();
+function buildMap(key,seed,retiredMaterials) {
+  clearMap(retiredMaterials);
   selectHabitat(key,seed);
   const data=MAPS[key];
   const {blockers,beds,placements,rim,ridges,stalEntries,vents,props,stems,crowns,rocks,frost} =
@@ -546,7 +568,7 @@ function buildMap(key,seed) {
   showToast(data.title.toUpperCase());
 }
 
-const { produce, starfruit } = createHarvestModels();
+const { produce, starfruit } = createHarvestModels(textureLoader);
 let produceIndex = 0;
 const hazards = [];
 const boosts = boostModels();
@@ -815,7 +837,7 @@ function harvestFeedback(position,kind,snake,local,chainStep=0) {
 function setPaused(value) {
   if (gameOver) return;
   if (!value && app.dataset.screen==='title') {
-    resetGame(layoutSeed);
+    startSoloRun(currentMap,layoutSeed);
     return;
   }
   paused = value;
@@ -861,7 +883,7 @@ function endRun(reason) {
   document.querySelector('.status-pill').classList.add('paused');
 }
 
-function resetGame(seed) {
+function resetGame(seed,retiredMaterials) {
   delete app.dataset.screen;
   runPeak=0;
   progressMenu.clearRating();
@@ -878,11 +900,54 @@ function resetGame(seed) {
   document.querySelector('#message').classList.remove('show');
   document.querySelector('#status-text').textContent = 'IN MOTION';
   document.querySelector('.status-pill').classList.remove('paused');
-  buildMap(currentMap,Number.isInteger(seed)?seed:undefined);
+  buildMap(currentMap,Number.isInteger(seed)?seed:undefined,retiredMaterials);
   applySoloSkin();
   if (firstSoloRun) {
     firstSoloRun=false;
     applySoloPreview();
+  }
+}
+
+const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+async function startSoloRun(map=currentMap,seed) {
+  if (arenaLoading.open || race?.joined) return;
+  arenaLoadingHabitat.textContent = MAPS[map].title;
+  app.dataset.habitat = map;
+  arenaLoading.showModal();
+  keyboard.clear();
+  releaseJoy();
+  releaseAbility();
+  // Keep shader references from the old arena until the next one has rendered.
+  // Three drops a cached program as soon as its last material is disposed.
+  const retiredMaterials = new Set();
+  try {
+    await nextFrame();
+    await nextFrame(); // Give the loading screen a paint before building geometry.
+    currentMap = map;
+    resetGame(seed,retiredMaterials);
+    await waitForArenaTextures();
+    const time = await nextFrame();
+    bearingTime = 1;
+    updateBearing(0);
+    drawArena(time,0,true,false);
+    await nextFrame();
+    warmAbilityPrograms();
+    if (MAPS[map].dark) {
+      // The first render creates the flashlight shadow map. Draw again with
+      // that target available so its materials are ready before movement.
+      const shadowFrame = await nextFrame();
+      chase(0);
+      drawArena(shadowFrame,0,true,false);
+    }
+    await nextFrame();
+  } catch (error) {
+    console.error('Could not prepare the arena',error);
+    showTitle(map,layoutSeed);
+    document.querySelector('.message-card p').textContent = 'The arena couldn’t load. Try starting a new run.';
+  } finally {
+    for (const material of retiredMaterials) material.dispose();
+    animate.last = undefined; // Simulation time begins after the loading screen.
+    arenaLoading.close();
   }
 }
 
@@ -1551,10 +1616,51 @@ const flashlightReveals = fruit => flashlight.strength(fruit.position) > .26
 const letterRevealed = point => (state.position.distanceToSquared(point)<5.5**2 || flashlight.strength(point)>.23)
   && !cameraGuard.blocksSight(flashlight.origin,point);
 
+function drawArena(time,dt,inPlay,moving) {
+  const dark = MAPS[currentMap].dark;
+  beamLighting.update(dark,bombEffects.flash);
+  // One drawing, two clocks: solo counts its own wall time, a room is told how
+  // much chain the engine has left. The meshes are shared already - raceItem
+  // pushes room fruit into the same list solo uses.
+  const chained = race?.joined ? raceChainLeft : Math.max(0, chainExpires - runTime);
+  drawHarvestMarkers(inPlay ? fruitMeshes : [], dark ? null : markedFruit,
+    clamp(chained / chainWindow, 0, 1), dark ? flashlightReveals : undefined);
+  if (letterPickups) {
+    letterPickups.root.visible=inPlay;
+    if (inPlay) letterPickups.update(letterHunt.index,runTime,reducedMotion.matches,dark ? letterRevealed : undefined);
+  }
+  if (cityScenery) {
+    const trafficTime=cityTime();
+    cityScenery.update(trafficTime);
+    sidewalkCats.update(trafficTime,reducedMotion,hazards);
+  }
+  habitat.update(time/1000,camera.position);
+  ambience.update(dt,dark ? flashlight.origin : state.position,state.direction,flashlight.glowOrigin);
+  schools.update(dt,state.position);
+  bubbleVents.update(dt);
+  breath.update(dt, breathOrigin.copy(state.position).addScaledVector(state.direction, .7), inPlay && !race?.joined);
+  if (inPlay) fxTime += dt;
+  powerFx.update(fxTime, state.position, state.direction, soloEffect, boostOn || !!raceBoost);
+  const localPortal=!gameOver && !race?.joined ? portalView(soloPortals,runTime) : null;
+  portalEffects.sync(race?.joined ? racePortals : localPortal ? [localPortal] : [],fxTime);
+  visiblePortalSeams.length=0;
+  if (race?.joined) {
+    for (const {snake} of peers.values()) visiblePortalSeams.push(...(snake.portalSeams ?? []));
+  } else visiblePortalSeams.push(...(state.portalSeams ?? []));
+  portalEffects.draw(fxTime,visiblePortalSeams);
+  if (moving || !MOBILE) portalEffects.updateViews(renderer,scene,camera,time/1000,renderQuality);
+
+  if (waterPass) waterPass.update(time / 1000);
+  if (composer) composer.render();
+  else renderer.render(scene,camera);
+  animate.lastDraw=time;
+}
+
 function animate(time) {
   requestAnimationFrame(animate);
   const rawDt = Math.max(0, (time - (animate.last ?? time)) / 1000);
   animate.last = time;
+  if (arenaLoading.open) return;
   if (app.dataset.screen==='title') {
     sampleRenderQuality(rawDt,false);
     sound.scene(mixer.open,currentMap,0);
@@ -1601,43 +1707,7 @@ function animate(time) {
       sound.cue('snow-bell');
   }
   if (moving || blasting || ((animating || defeating) && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
-    const dark = MAPS[currentMap].dark;
-    beamLighting.update(dark,bombEffects.flash);
-    // One drawing, two clocks: solo counts its own wall time, a room is told how
-    // much chain the engine has left. The meshes are shared already - raceItem
-    // pushes room fruit into the same list solo uses.
-    const chained = race?.joined ? raceChainLeft : Math.max(0, chainExpires - runTime);
-    drawHarvestMarkers(inPlay ? fruitMeshes : [], dark ? null : markedFruit,
-      clamp(chained / chainWindow, 0, 1), dark ? flashlightReveals : undefined);
-    if (letterPickups) {
-      letterPickups.root.visible=inPlay;
-      if (inPlay) letterPickups.update(letterHunt.index,runTime,reducedMotion.matches,dark ? letterRevealed : undefined);
-    }
-    if (cityScenery) {
-      const trafficTime=cityTime();
-      cityScenery.update(trafficTime);
-      sidewalkCats.update(trafficTime,reducedMotion,hazards);
-    }
-    habitat.update(time/1000,camera.position);
-    ambience.update(dt,dark ? flashlight.origin : state.position,state.direction,flashlight.glowOrigin);
-    schools.update(dt,state.position);
-    bubbleVents.update(dt);
-    breath.update(dt, breathOrigin.copy(state.position).addScaledVector(state.direction, .7), inPlay && !race?.joined);
-    if (inPlay) fxTime += dt;
-    powerFx.update(fxTime, state.position, state.direction, soloEffect, boostOn || !!raceBoost);
-    const localPortal=!gameOver && !race?.joined ? portalView(soloPortals,runTime) : null;
-    portalEffects.sync(race?.joined ? racePortals : localPortal ? [localPortal] : [],fxTime);
-    visiblePortalSeams.length=0;
-    if (race?.joined) {
-      for (const {snake} of peers.values()) visiblePortalSeams.push(...(snake.portalSeams ?? []));
-    } else visiblePortalSeams.push(...(state.portalSeams ?? []));
-    portalEffects.draw(fxTime,visiblePortalSeams);
-    if (moving || !MOBILE) portalEffects.updateViews(renderer,scene,camera,time/1000,renderQuality);
-
-    if (waterPass) waterPass.update(time / 1000);
-    if (composer) composer.render();
-    else renderer.render(scene,camera);
-    animate.lastDraw=time;
+    drawArena(time,dt,inPlay,moving);
     warmAbilityPrograms();
   }
 }
@@ -1657,7 +1727,7 @@ window.addEventListener('keydown', e => {
   }
   if (!race?.joined && key === 'escape') setPaused(!paused); // Escape only: the ability keys are spoken for
   if (!race?.joined && key === 'p') setPaused(!paused);
-  if (!race?.joined && key === 'r' && (gameOver || !paused)) resetGame();
+  if (!race?.joined && key === 'r' && !e.repeat && (gameOver || !paused)) startSoloRun();
 });
 window.addEventListener('keyup', e => { const key = e.key.toLowerCase(); keyboard.delete(key); if (key === classAt(soloClass).ability.key) abilityKeyHeld = false; });
 // A tab that loses focus never sees the keyup: drop the held ability on blur.
@@ -1689,9 +1759,9 @@ for (const ev of ['pointerup','pointercancel','lostpointercapture'])
   window.addEventListener(ev,e=>{ if (joyPointer === e.pointerId) releaseJoy(); },true);
 
 document.querySelector('#pause-button').addEventListener('click', () => setPaused(!paused));
-document.querySelector('#resume-button').addEventListener('click', () => {sound.unlock(); sound.cue('start');gameOver ? resetGame() : setPaused(false);});
+document.querySelector('#resume-button').addEventListener('click', () => {sound.unlock(); sound.cue('start');gameOver ? startSoloRun() : setPaused(false);});
 document.querySelector('#menu-button').addEventListener('click',()=>showTitle(currentMap,layoutSeed));
-document.querySelector('#restart-button').addEventListener('click', resetGame);
+document.querySelector('#restart-button').addEventListener('click', () => startSoloRun());
 
 // Fullscreen with the game surface locked down: while in (or entering)
 // fullscreen the browser keeps the pointer inside the page and the
@@ -1781,8 +1851,7 @@ document.querySelectorAll('.map-option[data-map]').forEach(button => button.addE
     document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
     document.querySelector('.message-card p').textContent = habitatIntro();
   } else {
-    currentMap=map;
-    resetGame();
+    startSoloRun(map);
   }
 }));
 window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); setRenderScale(); renderer.setSize(innerWidth, innerHeight); composer?.setSize(innerWidth, innerHeight); });
@@ -2358,7 +2427,6 @@ function applySoloPreview() {
 const requestedMap=params.get('map');
 const initialMap=Object.hasOwn(MAPS,requestedMap) ? requestedMap : 'reef';
 if (params.get('run')) {
-  currentMap=initialMap;
-  resetGame();
+  startSoloRun(initialMap);
 } else showTitle(initialMap);
 animate(0);

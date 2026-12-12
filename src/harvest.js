@@ -69,8 +69,7 @@ function crown(top, index) {
   return merged;
 }
 
-export function createHarvestModels() {
-  const loader = new THREE.TextureLoader();
+export function createHarvestModels(loader) {
   const trim = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: .64 });
   const textures = new Map();
   for (const { name } of varieties) {
