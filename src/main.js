@@ -90,6 +90,7 @@ const pixelScale=limit=>Math.min(devicePixelRatio||1,limit)*renderScales[renderQ
 const setRenderScale=()=>{
   renderer.setPixelRatio(pixelScale(MOBILE ? 1.15 : 1.5));
   composer?.setPixelRatio(pixelScale(1.15));
+  animate.lastDraw=undefined;
 };
 let composer=null;
 setRenderScale();
@@ -862,12 +863,14 @@ function setPaused(value) {
 }
 
 function endRun(reason) {
-  sound.cue('collision');sparks.burst(state.position,'collision');
+  sound.cue('collision');
+  app.dataset.screen = 'results';
   gameOver = true;
   paused = true;
   soloBomb=null;
   queuedSoloBomb=null;
-  bombEffects.charges([],state.position);
+  sparks.clear();
+  bombEffects.clear();
   portalEffects.sync([],fxTime);
   frostEffects?.clear();
   releaseAbility();
@@ -1661,9 +1664,13 @@ function animate(time) {
   const rawDt = Math.max(0, (time - (animate.last ?? time)) / 1000);
   animate.last = time;
   if (arenaLoading.open) return;
-  if (app.dataset.screen==='title') {
+  const screen=app.dataset.screen;
+  if (screen==='title' || screen==='results') {
     sampleRenderQuality(rawDt,false);
-    sound.scene(mixer.open,currentMap,0);
+    sound.scene(mixer.open,currentMap,screen==='title' ? 0 : Math.min(2,stageIndex(fruitEaten)));
+    // Keep the last presented frame behind the menu. Resizing the drawing
+    // buffer clears it, so paint a still frame again after a resize.
+    if (screen==='results' && animate.lastDraw===undefined) drawArena(time,0,false,false);
     return;
   }
   const playing=race?.joined ? race.playing : !paused && !gameOver && !mixer.open;
@@ -1676,8 +1683,10 @@ function animate(time) {
   const dt = Math.min(rawDt, 0.12);
   if (race?.joined) {
     if(race.playing) { const [x,y]=mixer.open?[0,0]:axes();race.tick(time,x,y);drawRace(dt); }
-  } else if (!paused && !gameOver && !mixer.open) updateSnake(dt, time / 1000);
-  else {
+  } else if (!paused && !gameOver && !mixer.open) {
+    updateSnake(dt, time / 1000);
+    if (gameOver) return;
+  } else {
     camera.lookAt(aim.copy(state.position).addScaledVector(state.direction, 5));
   }
   updateAbilityHud();
@@ -1695,18 +1704,16 @@ function animate(time) {
     b.classList.toggle('is-muted', !audioLive);
     b.title = audioLive ? 'Audio settings' : 'Audio paused by the browser — click or press any key once';
   }
-  // During a finished race nothing sets moving or gameOver, and the collision
-  // sprites froze mid-burst - driftless orbs hanging where a snake died.
-  const animating=sparks.tick(moving || gameOver || race?.joined ? dt : 0,canvas.height);
-  const defeating=enemyDefeats.update(moving || gameOver ? dt : 0);
-  const blasting=bombEffects.tick(moving || gameOver || race?.joined ? dt : 0,fxTime);
+  sparks.tick(moving || race?.joined ? dt : 0,canvas.height);
+  enemyDefeats.update(moving ? dt : 0);
+  const blasting=bombEffects.tick(moving || race?.joined ? dt : 0,fxTime);
   if (frostEffects && moving && (!race?.joined || raceFrostClock)) {
     const t=race?.joined ? raceFrostClock.time+Math.min(.07,(time-raceFrostClock.arrived)/1000) : soloFrostTime;
     const spent=race?.joined ? raceFrostClock.spent : soloFrost.spent;
     if (frostEffects.update(t,spent,dt) && Math.abs(state.position.x)<23 && Math.abs(state.position.z)<21)
       sound.cue('snow-bell');
   }
-  if (moving || blasting || ((animating || defeating) && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
+  if (moving || blasting || time-(animate.lastDraw ?? -1000)>=250) {
     drawArena(time,dt,inPlay,moving);
     warmAbilityPrograms();
   }
@@ -1854,7 +1861,13 @@ document.querySelectorAll('.map-option[data-map]').forEach(button => button.addE
     startSoloRun(map);
   }
 }));
-window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); setRenderScale(); renderer.setSize(innerWidth, innerHeight); composer?.setSize(innerWidth, innerHeight); });
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  setRenderScale();
+  renderer.setSize(innerWidth, innerHeight);
+  composer?.setSize(innerWidth, innerHeight);
+});
 
 const peers=new Map();
 const rivalLamps=[];
@@ -2244,7 +2257,10 @@ race=setupRooms({
     buildMap(map,seed);
   },
   finish(won){
+    app.dataset.screen = 'results';
     sound.cue(won?'win':'finish');
+    sparks.clear();
+    bombEffects.clear();
     releaseAbility();
     frostEffects?.clear();
     soloEffect=null;effectHud(null,0);
@@ -2255,7 +2271,12 @@ race=setupRooms({
     }
     raceBeam=0;
   },
-  start(mode){wardrobe.close();sound.cue('start');clearRace();soloEffect=null;setScore(0);runTime=0;effectHud(null,0);reskinRace();raceBoost=0;raceBeam=0;boostOn=false;beamOn=false;soloBeam.reset();showToast((mode==='deathsnake'?'Survive the first crash':'First to 100')+' · '+nameOf(mySlot));},
+  start(mode){
+    delete app.dataset.screen;
+    wardrobe.close();sound.cue('start');clearRace();soloEffect=null;setScore(0);runTime=0;effectHud(null,0);reskinRace();
+    raceBoost=0;raceBeam=0;boostOn=false;beamOn=false;soloBeam.reset();
+    showToast((mode==='deathsnake'?'Survive the first crash':'First to 100')+' · '+nameOf(mySlot));
+  },
   members(slots){ for(const [slot,peer] of peers)if(!slots.includes(slot)){removePeer(peer);peers.delete(slot);}},
   profiles(entries,apply){
     for(const entry of entries)if(Number.isInteger(entry?.slot))raceProfiles.set(entry.slot,entry);

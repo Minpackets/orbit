@@ -49,6 +49,18 @@ button:disabled { cursor:default; opacity:.48 }
     linear-gradient(180deg,rgb(3 15 18 / 45%),transparent 19%);
 }
 
+#app[data-screen="results"] :is(#pause-button,#ability-pill,#bearing,#active-power,#letter-hunt,.touch-controls,.arena-hold) {
+  display:none;
+}
+@media (prefers-reduced-motion:no-preference) {
+  body:not(.racing) #app[data-screen="results"] .vignette::after {
+    content:""; position:absolute; inset:0;
+    background:radial-gradient(ellipse at center,transparent 42%,rgb(237 103 83 / 36%));
+    animation:collision-fade .32s ease-out both;
+  }
+  @keyframes collision-fade { to { opacity:0 } }
+}
+
 .topbar {
   position:absolute; inset:0 0 auto; z-index:31;
   display:flex; align-items:center; justify-content:space-between; gap:12px;
