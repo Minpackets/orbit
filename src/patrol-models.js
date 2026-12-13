@@ -556,6 +556,11 @@ export function createPatrolModel(species,variant=0) {
         material.emissiveIntensity=original.emissiveIntensity*(1-level)+1.25*level;
       }
     },
-    releaseMaterials() { for (const material of materials.values()) material.dispose(); },
+    releaseMaterials(retiredMaterials) {
+      for (const material of materials.values()) {
+        if (retiredMaterials) retiredMaterials.add(material);
+        else material.dispose();
+      }
+    },
   };
 }

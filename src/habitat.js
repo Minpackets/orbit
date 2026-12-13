@@ -199,7 +199,7 @@ function glasshouse(preview=false) {
 export function createHabitat(scene, world, surface, mobile, textureLoader) {
   const clock = { value: 0 };
   let current, panorama, activeLayout, grass, seals;
-  function rebuild(key, data) {
+  function rebuild(key, data, retiredMaterials) {
     const layout = key;
     if (activeLayout === layout) return;
     activeLayout = layout;
@@ -211,7 +211,10 @@ export function createHabitat(scene, world, surface, mobile, textureLoader) {
         o.geometry?.dispose();
         if (o.material) materials.add(o.material);
       });
-      for (const material of materials) material.dispose();
+      for (const material of materials) {
+        if (retiredMaterials) retiredMaterials.add(material);
+        else material.dispose();
+      }
     }
     current = new THREE.Group();
     grass = seals = null;

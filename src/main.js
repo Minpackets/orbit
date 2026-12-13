@@ -50,7 +50,7 @@ import { createWardrobe, skinName, skinSwatch } from './wardrobe.js';
 import { createLetterHunt, createLetterRoute, LETTER_HUNTS, SNAKE_LETTERS } from './letter-hunt.js';
 import { createLetterPickups } from './letter-pickups.js';
 import { createRenderQuality } from './render-quality.js';
-import './style.css';
+import { createImageAssets, textureURL } from './image-assets.js';
 
 // World state and map definitions are independent of the renderer so a remote
 // player can later use the same SnakeState shape and spawn rules.
@@ -80,13 +80,32 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 const app = document.querySelector('#app');
 const canvas = document.querySelector('#game');
+const startupLoading = document.querySelector('#startup-loading');
+const startupProgress = document.querySelector('#startup-progress');
+const startupStatus = document.querySelector('#startup-status');
+const preparedHabitats = new Set();
+// Three drops a program when its last material is disposed. Keep a starter
+// set of materials for this WebGL context, while retiring their old geometry.
+const startupMaterials = new Set();
+canvas.addEventListener('webglcontextlost',()=>{
+  preparedHabitats.clear();
+  for (const material of startupMaterials) material.dispose();
+  startupMaterials.clear();
+});
 const arenaLoading = document.querySelector('#arena-loading');
 const arenaLoadingHabitat = document.querySelector('#arena-loading-habitat');
 arenaLoading.addEventListener('cancel', event => event.preventDefault());
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(63, innerWidth / innerHeight, 0.1, 180);
 camera.layers.enable(PORTAL_DETAIL_LAYER);
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE, alpha: false, powerPreference: 'high-performance' });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE, alpha: false, powerPreference: 'high-performance' });
+} catch (error) {
+  startupStatus.textContent = 'Orbit Snake needs WebGL 2 to run.';
+  startupProgress.hidden = true;
+  throw error;
+}
 const renderScales=[1,.83,.68];
 const sampleRenderQuality=createRenderQuality(renderScales.length);
 let renderQuality=0;
@@ -132,26 +151,12 @@ const keyLight = new THREE.DirectionalLight(0xc3f5dc, 1.9);
 keyLight.position.set(-12, 20, 10);
 scene.add(keyLight);
 
-const arenaTextures = new THREE.LoadingManager();
-let arenaTexturesReady = Promise.resolve();
-arenaTextures.onStart = () => {
-  arenaTexturesReady = new Promise(resolve => { arenaTextures.onLoad = resolve; });
-};
-const textureLoader = new THREE.TextureLoader(arenaTextures);
-async function waitForArenaTextures() {
-  let timeout;
-  try {
-    // A stalled image must not keep the run locked. Late textures still load normally.
-    await Promise.race([arenaTexturesReady, new Promise(resolve => { timeout = setTimeout(resolve, 1800); })]);
-  } finally {
-    clearTimeout(timeout);
-  }
-}
+const textureLoader = createImageAssets();
 const surfaces = new Map();
 function surface(name, repeatX, repeatY) {
   const key = [name, repeatX, repeatY].join('/');
   if (!surfaces.has(key)) {
-    const texture = textureLoader.load(import.meta.env.BASE_URL + 'textures/' + name + '.webp');
+    const texture = textureLoader.load(textureURL(name));
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(repeatX, repeatY);
@@ -317,7 +322,7 @@ function clearMap(retiredMaterials) {
   bombEffects.clear();
   resetPortals();
   frostEffects=null;
-  sidewalkCats?.dispose();
+  sidewalkCats?.dispose(retiredMaterials);
   cityScenery=sidewalkCats=tombScenery=raceArenaClock=null;
   clearLetterHunt(retiredMaterials);
   soloFrostTime=frostPlayer.frostUntil=0;
@@ -331,7 +336,7 @@ function clearMap(retiredMaterials) {
   for (const fruit of fruitMeshes) world.remove(fruit);
   for (const hazard of hazards) {
     world.remove(hazard);
-    hazard.userData.rig.releaseMaterials();
+    hazard.userData.rig.releaseMaterials(retiredMaterials);
   }
   hazards.length = 0;
   for (const obj of mapVisuals) {
@@ -403,7 +408,7 @@ function syncHabitatPicker(key) {
   }
 }
 
-function buildMap(key,seed,retiredMaterials) {
+function buildMap(key,seed,retiredMaterials,preloading=false) {
   clearMap(retiredMaterials);
   selectHabitat(key,seed);
   const data=MAPS[key];
@@ -421,7 +426,7 @@ function buildMap(key,seed,retiredMaterials) {
     camera.position.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
     camera.position.y += 2.9;
   }
-  habitat.rebuild(key,data);
+  habitat.rebuild(key,data,retiredMaterials);
   scene.fog.color.setHex(data.fog);
   keyLight.position.set(-23,30,-17);
   keyLight.color.setHex(key==='garden'?0xffdfa3:data.light);
@@ -570,7 +575,7 @@ function buildMap(key,seed,retiredMaterials) {
   if (!race?.joined) {
     for (let i = 0; i < SOLO_FRUIT_COUNT; i++) spawnFruit(i===0,key==='tomb' && i===1);
     placeSoloBoost();
-    const route=!PREVIEW_RUN && !progression.letterTime(key) && createLetterRoute(key,blockers,opening);
+    const route=(preloading || (!PREVIEW_RUN && !progression.letterTime(key))) && createLetterRoute(key,blockers,opening);
     if (route) {
       letterHunt=createLetterHunt(key,route);
       letterPickups=createLetterPickups(route);
@@ -581,7 +586,7 @@ function buildMap(key,seed,retiredMaterials) {
   cameraGuard.rebuild([...mapVisuals.filter(m=>!m.userData.softFoliage && !m.layers.isEnabled(PORTAL_PREVIEW_LAYER)),...habitatSolids]);
   if (opening) chase(0);
   abilityWarmupPending = true;
-  showToast(data.title.toUpperCase());
+  if (!preloading) showToast(data.title.toUpperCase());
 }
 
 const { produce, starfruit, superfruit } = createHarvestModels(textureLoader);
@@ -643,9 +648,16 @@ const HARVEST_BOARD = 16;
 const drawHarvestMarkers = createHarvestMarkers(world, HARVEST_BOARD);
 // Public textures live under the deploy base (Pages serves /orbit/), so CSS
 // can't hard-code '/textures/...' — the app injects the URLs as variables.
-const titleTextures=Object.keys(MAPS).map(map=>[`--tex-title-${map}`,`title-${map}`]);
-for (const [variable, file] of [...titleTextures,["--tex-reef-thumb","title-reef"],["--tex-crystal-thumb","crystal"],["--tex-garden-thumb","garden-sky"],["--tex-ice-thumb","ice-thumb"],["--tex-city-thumb","city-thumb"]])
-  document.documentElement.style.setProperty(variable, `url("${new URL(import.meta.env.BASE_URL + "textures/" + file + ".webp", document.baseURI).href}")`);
+const uiTextures=[
+  ...Object.keys(MAPS).map(map=>[`--tex-title-${map}`,`title-${map}`]),
+  ["--tex-reef-thumb","title-reef"],["--tex-crystal-thumb","crystal"],["--tex-garden-thumb","garden-sky"],
+  ["--tex-ice-thumb","ice-thumb"],["--tex-city-thumb","city-thumb"],
+];
+for (const [variable,file] of uiTextures)
+  document.documentElement.style.setProperty(variable,`url("${textureURL(file)}")`);
+const imageURLs=[...uiTextures.map(([,file])=>file),'reef','garden','garden-lawn','ice-frost','scales',
+  ...produce.map(model=>model.userData.name.toLowerCase()),
+].map(textureURL);
 const levelText = document.querySelector('#level');
 const progressText = document.querySelector('#progress');
 
@@ -937,7 +949,21 @@ function resetGame(seed,retiredMaterials) {
 
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
 async function startSoloRun(map=currentMap,seed) {
-  if (arenaLoading.open || race?.joined) return;
+  if (!startupLoading.hidden || arenaLoading.open || race?.joined) return;
+  if (preparedHabitats.has(map)) {
+    try {
+      currentMap = map;
+      resetGame(seed);
+      bearingTime=1;
+      updateBearing(0);
+      warmAbilityPrograms();
+      animate.last = undefined;
+      return;
+    } catch (error) {
+      preparedHabitats.delete(map);
+      console.warn('Rebuilding the arena after a cached start failed',error);
+    }
+  }
   arenaLoadingHabitat.textContent = MAPS[map].title;
   app.dataset.habitat = map;
   arenaLoading.showModal();
@@ -952,7 +978,7 @@ async function startSoloRun(map=currentMap,seed) {
     await nextFrame(); // Give the loading screen a paint before building geometry.
     currentMap = map;
     resetGame(seed,retiredMaterials);
-    await waitForArenaTextures();
+    await textureLoader.settled(1800);
     const time = await nextFrame();
     bearingTime = 1;
     updateBearing(0);
@@ -1195,25 +1221,43 @@ const BEAM = CLASSES.find(c => c.ability.id === 'beam')?.ability ?? {};
 const BEAM_RANGE = BEAM.range ?? 14;
 const beamLighting = createBeamLighting(world,MOBILE);
 let abilityWarmupPending = false;
-function warmAbilityPrograms() {
+function warmAbilityPrograms(allClasses=false) {
   if (!abilityWarmupPending) return;
   abilityWarmupPending = false;
-  const abilities = race?.joined
+  const abilities = allClasses ? CLASSES.map(c=>c.ability.id) : race?.joined
     ? [...raceProfiles.values()].map(profile=>classAt(profile.cls).ability.id)
     : [classAt(soloClass).ability.id];
   const portals=abilities.includes('portal');
+  if (!allClasses && preparedHabitats.has(currentMap) && (!race?.joined || currentMap!=='crystal')) {
+    if (portals) portalEffects.prepareTargets(renderer,renderQuality);
+    return;
+  }
   if (!tombScenery && !portals && !abilities.includes('beam') && !abilities.includes('bomb')) return;
   if (abilities.includes('bomb')) bombEffects.warm(renderer);
   // Three keys lit materials by light count. Prepare the arena with the spill
   // lights in place, and compile the hidden ribbon, sparks and defeat effects.
   const target = renderer.getRenderTarget();
-  renderer.setRenderTarget(composer?.readBuffer ?? null);
+  const output = composer?.readBuffer ?? null;
+  const shadowWarmTarget = allClasses && MAPS[currentMap].dark ? new THREE.WebGLRenderTarget(1,1) : null;
+  renderer.setRenderTarget(output);
   try {
     tombScenery?.warm(renderer,camera,scene);
     if (portals) portalEffects.warm(renderer,scene,camera,renderQuality,sparks.object);
-    if (abilities.includes('beam') || abilities.includes('bomb')) beamLighting.warm(() => renderer.compile(scene,camera));
+    if (abilities.includes('beam') || abilities.includes('bomb')) beamLighting.warm(()=>{
+      renderer.compile(scene,camera);
+      if (shadowWarmTarget) {
+        // Render after compiling with the current lights. This also exercises
+        // the separate flashlight depth pass, which compile() alone skips.
+        flashlight.aim(state.position,state.direction);
+        renderer.setRenderTarget(shadowWarmTarget);
+        renderer.render(scene,camera);
+        renderer.setRenderTarget(output);
+      }
+    });
+  } finally {
+    renderer.setRenderTarget(target);
+    shadowWarmTarget?.dispose();
   }
-  finally { renderer.setRenderTarget(target); }
 }
 function makeBeam() {
   const beam = createBeam(BEAM_RANGE,{ mobile:MOBILE, reducedMotion:reducedMotion.matches });
@@ -1693,7 +1737,7 @@ function animate(time) {
   requestAnimationFrame(animate);
   const rawDt = Math.max(0, (time - (animate.last ?? time)) / 1000);
   animate.last = time;
-  if (arenaLoading.open) return;
+  if (!startupLoading.hidden || arenaLoading.open) return;
   const screen=app.dataset.screen;
   const countingDown=race?.countingDown;
   if (screen==='title' || screen==='results' || countingDown) {
@@ -1756,7 +1800,7 @@ function animate(time) {
 // Steering is keyboard (WASD/arrows) and touch joystick only: mouse aiming
 // drifted with incidental pointer moves and fought the keys on hybrids.
 window.addEventListener('keydown', e => {
-  if(document.querySelector('dialog[open]') || e.target.tagName==='INPUT')return;
+  if(!startupLoading.hidden || document.querySelector('dialog[open]') || e.target.tagName==='INPUT')return;
   const key = e.key.toLowerCase();
   if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)) e.preventDefault();
   if (race?.countingDown) return;
@@ -2357,7 +2401,7 @@ race=setupRooms({
     if (map!==currentMap || seed!==layoutSeed) {
       equipLocalCollar(map);
       buildMap(map,seed);
-      arenaTexturesReady.then(()=>{
+      textureLoader.settled(1800).then(()=>{
         if (race?.countingDown && currentMap===map && layoutSeed===seed) animate.lastDraw=undefined;
       });
     }
@@ -2564,9 +2608,101 @@ function applySoloPreview() {
   updateSnake(0,0);
 }
 
+async function prepareGame(initialMap) {
+  const habitats = Object.keys(MAPS).filter(map=>map!==initialMap);
+  habitats.push(initialMap);
+  startupProgress.max = 1+habitats.length;
+  startupProgress.value = 0;
+  startupStatus.textContent = 'Loading images…';
+
+  // Start every request together and let a slow or failed image finish on its
+  // own if the startup window expires.
+  let showDownload = true;
+  void textureLoader.preload(imageURLs,(done,total)=>{
+    if (showDownload) startupProgress.value = done/total;
+  });
+  try {
+    await textureLoader.settled(8000);
+    showDownload = false;
+    startupProgress.value = 1;
+    // A new arena can render with standard, spill-light and portal-preview
+    // lighting. Compile those variants on the same renderer used by gameplay.
+    const samples = new THREE.Group();
+    const coloredBody = bodyMesh.clone();
+    coloredBody.material=racerSkin(bodyMaterial,1,false,false);
+    const classicHead = new THREE.Group();
+    buildSnakeHead(classicHead,headMaterial);
+    const coloredHead = classicHead.clone();
+    const tintedHead = racerSkin(headMaterial,1,true,false);
+    swapHeadSkin(coloredHead,headMaterial,tintedHead);
+    samples.add(classicHead,coloredBody,coloredHead,...Object.values(raceFruitModels).map(model=>model.clone()));
+    samples.visible = false;
+    samples.name = 'Startup render samples';
+    world.add(samples);
+    startupMaterials.add(coloredBody.material);
+    startupMaterials.add(tintedHead);
+    try {
+      for (const [index,map] of habitats.entries()) {
+        startupStatus.textContent = `Preparing ${MAPS[map].title}…`;
+        await nextFrame();
+        await nextFrame(); // Paint the updated status before building geometry.
+        buildMap(map,0,startupMaterials,true);
+        samples.traverse(part=>{if (part.isMesh) part.receiveShadow = !!MAPS[map].dark;});
+        addPatrol(fruitMeshes.at(-1));
+        if (MAPS[map].dark || map===initialMap || (map==='reef' && waterPass)) {
+          const culledCasters = [];
+          world.traverse(object=>{
+            if (object.castShadow && object.frustumCulled) {
+              object.frustumCulled = false;
+              culledCasters.push(object);
+            }
+          });
+          try { drawArena(performance.now(),0,true,false); }
+          finally { for (const caster of culledCasters) caster.frustumCulled = true; }
+        }
+        const target = renderer.getRenderTarget();
+        try {
+          renderer.setRenderTarget(composer?.readBuffer ?? null);
+          if (renderer.extensions.has('KHR_parallel_shader_compile')) await renderer.compileAsync(scene,camera);
+          else renderer.compile(scene,camera);
+        } finally {
+          renderer.setRenderTarget(target);
+        }
+        warmAbilityPrograms(true);
+        // Upload shared fruit and glyph images that may be outside the
+        // opening camera or hidden from the cavern flashlight.
+        for (const group of [samples,letterPickups?.root]) group?.traverse(part=>{
+          const texture=part.material?.map;
+          if (texture?.image) renderer.initTexture(texture);
+        });
+        preparedHabitats.add(map);
+        startupProgress.value = 2+index;
+      }
+    } finally {
+      samples.removeFromParent();
+      const sampleGeometries = new Set();
+      classicHead.traverse(part=>{if (part.isMesh) sampleGeometries.add(part.geometry);});
+      for (const geometry of sampleGeometries) geometry.dispose();
+      clearMap(startupMaterials);
+    }
+  } catch (error) {
+    console.warn('Some startup shaders could not be prepared',error);
+  } finally {
+    showDownload = false;
+    keyboard.clear();
+    releaseJoy();
+    releaseAbility();
+    showTitle(initialMap);
+    animate.last = undefined;
+    startupLoading.hidden = true;
+    app.inert = false;
+    race.openInvite();
+    if (params.get('run') && !params.get('room')) startSoloRun(initialMap);
+  }
+}
+
 const requestedMap=params.get('map');
 const initialMap=Object.hasOwn(MAPS,requestedMap) ? requestedMap : 'reef';
-if (params.get('run')) {
-  startSoloRun(initialMap);
-} else showTitle(initialMap);
+showTitle(initialMap);
 animate(0);
+prepareGame(initialMap);

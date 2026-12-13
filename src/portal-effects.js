@@ -257,6 +257,10 @@ export function createPortalEffects(world,reducedMotion,mobile,ownerColor=()=>CL
   }
   return {
     sync,draw,pulse,updateViews,
+    prepareTargets(renderer,quality) {
+      const view = viewQuality(quality);
+      for (const slot of slots.slice(0,2)) renderer.initRenderTarget(viewTarget(slot,view));
+    },
     clear(newArena=true) {
       active=[];
       flares.length=0;

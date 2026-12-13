@@ -154,12 +154,13 @@ export function createSidewalkCats(world,mobile,maxPatrols) {
       pawShadows.instanceMatrix.needsUpdate=true;
       pawShadows.instanceColor.needsUpdate=true;
     },
-    dispose() {
+    dispose(retiredMaterials) {
       world.remove(root);
       pawShadows.geometry.dispose();
-      pawShadows.material.dispose();
+      if (retiredMaterials) retiredMaterials.add(pawShadows.material);
+      else pawShadows.material.dispose();
       pawShadows.dispose();
-      for (const {cat} of cats) cat.releaseMaterials();
+      for (const {cat} of cats) cat.releaseMaterials(retiredMaterials);
     },
   };
 }

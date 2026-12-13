@@ -310,10 +310,7 @@ export function setupRooms(game) {
   });
   start.onclick = () => socket?.send({ type: "start" });
   const invite = new URLSearchParams(location.search).get("room");
-  if (invite) {
-    field.value = invite.toUpperCase().slice(0, 6);
-    open();
-  }
+  if (invite) field.value = invite.toUpperCase().slice(0, 6);
   document.querySelector("#copy-invite").onclick = async () => {
     const url = new URL(location.href);
     if (inviteHost && !raceUrl) url.hostname = inviteHost;
@@ -351,6 +348,7 @@ export function setupRooms(game) {
     }
   }
   return {
+    openInvite() { if (invite) open(); },
     activate() { if (phase === "playing" && !countdown && !dialog.open) socket?.send({ type:"act" }); },
     get mode() { return mode; },
     get joined() {
