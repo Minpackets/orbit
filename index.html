@@ -179,10 +179,16 @@
         <section class="progress-grid" id="progress-achievements" aria-label="Achievements" hidden></section>
       </dialog>
       <div id="standings" hidden aria-label="Live standings"></div>
-      <div id="race-countdown" role="status" aria-atomic="true" hidden>
+      <div id="race-countdown" class="race-display" role="status" aria-atomic="true" hidden>
         <span>Round starts in</span>
-        <strong></strong>
+        <strong class="race-display-title"></strong>
       </div>
+      <dialog id="race-outcome" class="race-display" aria-labelledby="race-outcome-title">
+        <div class="race-outcome-content">
+          <h2 id="race-outcome-title" class="race-display-title"></h2>
+          <button type="button" class="primary-button" autofocus>Continue <span aria-hidden="true">→</span></button>
+        </div>
+      </dialog>
       <div id="active-power" hidden></div>
       <dialog id="race-dialog" aria-labelledby="room-title">
         <div class="message-eyebrow">MULTIPLAYER</div><h2 id="room-title">Harvest Race</h2>

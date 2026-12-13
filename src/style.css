@@ -207,18 +207,29 @@ button:disabled { cursor:default; opacity:.48 }
 #bearing { bottom:max(24px,env(safe-area-inset-bottom)); border:1px solid rgb(224 190 110 / 46%); color:#ffe7af; font:600 12px var(--mono); white-space:nowrap }
 #active-power { bottom:65px; color:#ffe7af; font:12px var(--mono) }
 #standings { top:calc(var(--top) + 8px + env(safe-area-inset-top)); color:#e0f3e5; font:12px var(--mono) }
-#race-countdown {
-  position:absolute; z-index:30; inset:0; display:grid; align-content:center; justify-items:center; gap:7px;
-  pointer-events:none; color:#f4fff9; text-align:center;
+.race-display {
+  inset:0; color:#f4fff9; text-align:center;
   background:radial-gradient(ellipse at center,rgb(4 16 20 / 75%) 0%,rgb(4 16 20 / 54%) 25%,transparent 68%);
 }
+#race-countdown {
+  position:absolute; z-index:30; display:grid; align-content:center; justify-items:center; gap:7px;
+  pointer-events:none;
+}
 #race-countdown span { font:700 12px var(--mono); letter-spacing:.15em; text-transform:uppercase }
-#race-countdown strong {
+.race-display-title {
   color:var(--accent); font-size:clamp(88px,min(24vw,32dvh),180px); font-weight:800; line-height:.86;
   letter-spacing:-.07em; font-variant-numeric:tabular-nums; text-shadow:0 5px 22px #07171a;
 }
 #race-countdown.go { background:none }
 #race-countdown:not([hidden]):not(.go) ~ :is(.touch-controls,.arena-hold,.toast) { visibility:hidden }
+#race-outcome {
+  position:fixed; width:100%; height:100%; max-width:none; max-height:none; margin:0; padding:24px;
+  border:0; border-radius:0; box-shadow:none;
+}
+#race-outcome[open] { display:grid; place-items:center }
+#race-outcome::backdrop { background:rgb(3 16 20 / 48%) }
+.race-outcome-content { display:grid; justify-items:center; gap:27px }
+#race-outcome .race-display-title { margin:0; font-size:clamp(44px,min(15vw,22dvh),148px) }
 .toast { top:31%; color:#f1ffec; opacity:0; transition:opacity .14s; font:600 13px var(--mono) }
 .toast.show { opacity:1 }
 .racing :is(.top-map,#pause-button,#restart-button,.stage-display,.speed-label) { display:none }

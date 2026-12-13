@@ -21,6 +21,8 @@ export function setupRooms(game) {
   const peerRooms = import.meta.env.VITE_PAGES_BUILD === "true" && !raceUrl;
   let attempt = 0;
   const dialog = document.querySelector("#race-dialog");
+  const outcome = document.querySelector("#race-outcome");
+  const outcomeTitle = document.querySelector("#race-outcome-title");
   const joinPanel = document.querySelector("#race-entry");
   const lobby = document.querySelector("#race-lobby");
   const info = document.querySelector("#room-info");
@@ -71,6 +73,10 @@ export function setupRooms(game) {
     game.pause();
     if (!dialog.open) dialog.showModal();
   }
+  outcome.addEventListener("click", () => outcome.close());
+  outcome.addEventListener("close", () => {
+    if (joined && phase === "finished" && !outcome.open) open();
+  });
   function close() {
     attempt++;
     steerTimer(false);
@@ -91,6 +97,7 @@ export function setupRooms(game) {
     identity.hidden = false;
     lobby.hidden = true;
     info.textContent = "";
+    outcome.close();
     dialog.close();
     displayMode(selectedMode());
   }
@@ -147,7 +154,13 @@ export function setupRooms(game) {
       if (m.type === "lobby") {
         const before = phase;
         phase = m.phase;
-        if (phase === "finished" && before === "playing") game.finish(m.result ? m.result.survivors.includes(slot) : m.winner === slot);
+        if (phase === "finished" && before === "playing") {
+          const won = m.result ? m.result.survivors.includes(slot) : m.winner === slot;
+          game.finish(won);
+          outcomeTitle.textContent = m.result?.survivors.length === 0 ? "Draw" : won ? "You win" : "You lose";
+          dialog.close();
+          outcome.showModal();
+        }
         if (phase === "playing" && before !== phase) scores.clear();
         document.querySelector("#back-race").hidden = phase !== "playing";
         identity.hidden = phase === "playing"; // identity is lobby-only: locked mid-match
@@ -175,6 +188,7 @@ export function setupRooms(game) {
         if (phase === "playing") {
           showCountdown(m.countdown ?? 0);
           if (before !== "playing") {
+            outcome.close();
             boardText = "";
             game.start();
             if (!countdown) game.go(mode);
@@ -188,7 +202,7 @@ export function setupRooms(game) {
           game.bombs([]);
           game.portals([]);
           board.hidden = phase !== "finished";
-          if (!dialog.open) dialog.showModal(); // re-showing an open modal throws
+          if (!outcome.open && !dialog.open) dialog.showModal();
         }
       }
       if (m.type === "countdown" && phase === "playing") showCountdown(m.seconds);
