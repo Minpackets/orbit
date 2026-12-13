@@ -6,7 +6,7 @@ export const RACE_COUNTDOWN_SECONDS = 5;
 export const STAR = "star";
 export const STAR_BONUS = 25;
 export const SUPERFRUIT = "superfruit";
-export const SUPERFRUIT_SPAWN_SECONDS = 5 * 60;
+export const SUPERFRUIT_INTERVAL_SECONDS = 2 * 60;
 export const EFFECTS = {
   magnet: { name: "Fruit magnet", duration: 10, color: 0x64e0ff },
   double: { name: "Double harvest", duration: 8, color: 0xffbf52 },

@@ -12,7 +12,7 @@ import {
   STAR,
   STAR_BONUS,
   SUPERFRUIT,
-  SUPERFRUIT_SPAWN_SECONDS,
+  SUPERFRUIT_INTERVAL_SECONDS,
   BOMB,
   reward,
   roundLength,
@@ -28,7 +28,7 @@ import { CITY_ROOM_PROTOCOL, cityFruit, cityTrafficHit } from "./city-rules.js";
 import { PORTAL_ROOM_PROTOCOL, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView } from "./portal-rules.js";
 
 const dt = 1 / 30;
-const superfruitSpawnTick = Math.round(SUPERFRUIT_SPAWN_SECONDS / dt);
+const superfruitIntervalTicks = Math.round(SUPERFRUIT_INTERVAL_SECONDS / dt);
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const portalTraffic=(point,time)=>cityTrafficHit(point,time,.12);
@@ -520,9 +520,15 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       finishDeathsnake(hits);
       return;
     }
-    if (mode === "deathsnake" && room.elapsed === superfruitSpawnTick) {
-      const item = { id: nextFruitId++, kind: SUPERFRUIT, ...randomSpot(room,undefined,SUPERFRUIT) };
-      room.items.push(item);
+    if (mode === "deathsnake" && room.elapsed % superfruitIntervalTicks === 0) {
+      const position = randomSpot(room,undefined,SUPERFRUIT);
+      let item = room.items.find(fruit=>fruit.kind===SUPERFRUIT);
+      if (item) {
+        Object.assign(item,position);
+      } else {
+        item = { id: nextFruitId++, kind: SUPERFRUIT, ...position };
+        room.items.push(item);
+      }
       publish(room, "drop", { item: { ...item } });
     }
     pullFruit(players,hits);

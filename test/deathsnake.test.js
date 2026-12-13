@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
 import { snakeContacts, seedTrail } from "../src/snake-contact.js";
-import { roundLength, MAX_LENGTH, STAR_BONUS, RACE_COUNTDOWN_SECONDS, SUPERFRUIT, SUPERFRUIT_SPAWN_SECONDS } from "../src/race-rules.js";
+import { roundLength, MAX_LENGTH, STAR_BONUS, RACE_COUNTDOWN_SECONDS, SUPERFRUIT, SUPERFRUIT_INTERVAL_SECONDS } from "../src/race-rules.js";
 
 function snake(slot, x, y, z) {
   const p = { slot, length: 5, x, y, z, pitch: 0, yaw: 0 };
@@ -99,9 +99,9 @@ test("Harvest keeps its respawn and score rules after player contact", t => {
   assert.equal(roundLength("deathsnake", 100, 12000), MAX_LENGTH);
 });
 
-test("the five-minute Superfruit is shared and consumed once, growing only its collector", t => {
-  const spawnTick = SUPERFRUIT_SPAWN_SECONDS * 30;
-  for (const catches of [3,20]) {
+test("Superfruit is shared and consumed once, growing only its collector", t => {
+  const spawnTick = 2 * 60 * 30;
+  for (const catches of [3,25]) {
     const { room, advance, last, messages } = startRoom(t, "deathsnake", 2);
     const [collector,rival] = room.state.players.values();
     Object.assign(collector, { score:73, catches, extra:5, burned:7, chain:4, chainUntil:spawnTick+90, effect:"double", time:4 });
@@ -148,9 +148,39 @@ test("the five-minute Superfruit is shared and consumed once, growing only its c
   }
 });
 
+test("Deathsnake spawns Superfruit at each two-minute mark and relocates an unclaimed one", t => {
+  const { room, advance, last } = startRoom(t, "deathsnake", 2);
+  const interval = SUPERFRUIT_INTERVAL_SECONDS * 30;
+  const special = () => room.state.items.filter(item=>item.kind===SUPERFRUIT);
+  const [collector] = room.state.players.values();
+  for (const item of room.state.items) item.z=999;
+
+  room.state.elapsed = interval - 1;
+  advance(1);
+  const first = { ...special()[0] };
+  room.state.elapsed = 2 * interval - 2;
+  advance(1);
+  assert.deepEqual(special(),[first]);
+  advance(1);
+  assert.equal(special().length,1);
+  const moved = special()[0];
+  assert.equal(moved.id,first.id);
+  assert.ok(Math.hypot(moved.x-first.x,moved.y-first.y,moved.z-first.z)>3);
+  assert.deepEqual(last("drop").item,moved);
+
+  Object.assign(moved,{x:collector.x,y:collector.y,z:collector.z});
+  advance(1);
+  assert.equal(special().length,0);
+  room.state.elapsed = 3 * interval - 1;
+  advance(1);
+  assert.equal(special().length,1);
+  assert.notEqual(special()[0].id,first.id);
+  assert.deepEqual(last("drop").item,special()[0]);
+});
+
 test("Harvest never spawns the Superfruit", t => {
   const { room, advance, messages } = startRoom(t, "harvest", 2);
-  room.state.elapsed = SUPERFRUIT_SPAWN_SECONDS * 30 - 1;
+  room.state.elapsed = SUPERFRUIT_INTERVAL_SECONDS * 30 - 1;
   advance(1);
   assert.ok(!room.state.items.some(item=>item.kind===SUPERFRUIT));
   assert.ok(!messages.some(m=>m.type==="drop" && m.item.kind===SUPERFRUIT));

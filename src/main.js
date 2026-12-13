@@ -2361,14 +2361,13 @@ race=setupRooms({
   // drawRace glides it towards the updated position.
   drop(item){
     const mesh = raceItems.get(item.id);
-    if (!mesh) {
+    if (item.kind===SUPERFRUIT) {
       raceItem(item);
-      if (item.kind===SUPERFRUIT) {
-        bearingTime=1;
-        showToast('Superfruit has appeared');
-      }
+      bearingTime=1;
+      showToast(mesh ? 'Superfruit moved' : 'Superfruit has appeared');
       return;
     }
+    if (!mesh) return raceItem(item);
     mesh.userData.raceTarget.set(item.x, item.y, item.z);
     mesh.userData.pulling = false;
   },
