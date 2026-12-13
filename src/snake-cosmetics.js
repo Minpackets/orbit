@@ -250,6 +250,59 @@ function executive(add) {
   add(new THREE.BoxGeometry(.123,.023,.027).rotateY(-.66).rotateZ(-.13).translate(.437,-.467,.12),gold);
 }
 
+function pharaoh(add) {
+  const clothGold=standard(0xcf9944,{roughness:.68,side:THREE.DoubleSide});
+  const gold=standard(0xeaba62,{metalness:.39,roughness:.44,side:THREE.DoubleSide});
+  const lapis=standard(0x215d88,{roughness:.62,side:THREE.DoubleSide});
+  const inlay=standard(0x2c9c9b,{metalness:.14,roughness:.32});
+  const blueCloth=lapis.clone();
+  const crossSection = [
+    [-.48,.39,.31],[-.27,.58,.46],[.04,.66,.53],[.34,.61,.50],[.63,.42,.38],[.83,.20,.22],
+  ];
+  const steps = 18;
+  for (let band=0;band<crossSection.length-1;band++) {
+    const positions=[],indices=[];
+    for (let j=0;j<=5;j++) {
+      const t=j/5;
+      const [z,radius,rise] = crossSection[band].map((value,i)=>THREE.MathUtils.lerp(value,crossSection[band+1][i],t));
+      for (let i=0;i<=steps;i++) {
+        const theta = (i/steps-.5)*Math.PI*1.2;
+        positions.push(Math.sin(theta)*radius,.12+Math.cos(theta)*rise,z+.18*Math.abs(Math.sin(theta))**2);
+        if (i<steps && j<5) {
+          const a=j*(steps+1)+i, b=a+steps+1;
+          indices.push(a,a+1,b,a+1,b+1,b);
+        }
+      }
+    }
+    const panel=new THREE.BufferGeometry();
+    panel.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    panel.setIndex(indices);
+    panel.computeVertexNormals();
+    add(panel,band%2===0 ? blueCloth : clothGold);
+  }
+  for (const side of [-1,1]) {
+    for (let band=0;band<6;band++) {
+      const drape = new THREE.PlaneGeometry(1,1,8,3);
+      const positions = drape.attributes.position, uv=drape.attributes.uv;
+      for (let i=0;i<positions.count;i++) {
+        const u=uv.getX(i), t=(band+1-uv.getY(i))/6;
+        const bell=Math.sin(Math.PI*u);
+        positions.setXYZ(i,side*(.49+.26*t+.14*bell),.31-.8*t-.095*bell,
+          -.26+.17*t+u*(.53-.26*t));
+      }
+      drape.computeVertexNormals();
+      add(drape,band%2===0 ? lapis : gold);
+    }
+    add(tube([[side*.35,.245,-.32],[side*.52,.19,-.13],[side*.624,-.04,.01],
+      [side*.728,-.445,.06]],.037),gold);
+  }
+  add(tube([[-.48,.28,-.38],[-.34,.365,-.47],[0,.425,-.50],[.34,.365,-.47],[.48,.28,-.38]],.047),inlay);
+  add(oval(0,.58,-.40,.128,.162,.045),gold);
+  add(tube([[0,.446,-.511],[0,.518,-.487],[0,.61,-.463],[0,.70,-.493]],.044),gold);
+  add(oval(0,.711,-.499,.054,.041,.062),inlay);
+  add(oval(0,.465,-.507,.084,.043,.026),gold);
+}
+
 function makeCosmetic(id) {
   const root=new THREE.Group();
   root.name="Snake cosmetic";
@@ -268,6 +321,7 @@ function makeCosmetic(id) {
   if (id==="pirate-hat") tricorn(add);
   if (id==="top-hat") topHat(add);
   if (id==="business-suit") executive(add);
+  if (id==="pharaoh") pharaoh(add);
   for (const [material,geometry] of parts) {
     const mesh=new THREE.Mesh(mergeGeometries(geometry),material);
     mesh.receiveShadow=true;

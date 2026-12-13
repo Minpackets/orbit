@@ -26,10 +26,11 @@ import { bombDamage, queueBombAtHead } from "./bomb-rules.js";
 import { validCosmetic, validPet } from "./progression.js";
 import { createFrostVolley, FROST_ROOM_PROTOCOL, FROST_SLOW, frostFruit } from "./frost-arena.js";
 import { CITY_ROOM_PROTOCOL, cityFruit, cityTrafficHit } from "./city-rules.js";
+import { TOMB_ROOM_PROTOCOL, sunWardHit, tombFruit } from "./tomb-rules.js";
 import { PORTAL_ROOM_PROTOCOL, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView } from "./portal-rules.js";
 
 const dt = 1 / 30;
-const habitats = ["reef", "garden", "crystal", "ice", "city"];
+const habitats = ["reef", "garden", "crystal", "ice", "city", "tomb"];
 const superfruitIntervalTicks = Math.round(SUPERFRUIT_INTERVAL_SECONDS / dt);
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -81,7 +82,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   // leave a guest looking at the original spawn position.
   const displaced = new Map();
   const bombs = new Map();
-  let blockers, openings, city, frost;
+  let blockers, openings, city, tomb, frost, habitatFruit;
   function configureArena(map, seed) {
     const layout = createArenaLayout(map,seed);
     openings = Array.from({length:4},(_,slot)=>racingOpening(map,layout.blockers,slot,mode));
@@ -89,6 +90,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     room.map = map;
     room.seed = seed;
     city = map === "city";
+    tomb = map === "tomb";
+    habitatFruit = city ? cityFruit : tomb ? tombFruit : map === "ice" ? frostFruit : null;
     frost = map === "ice" ? createFrostVolley(({x,y,z},victims)=>{
       publish(room,"frost-impact",{ x,y,z, slots:victims.map(p=>p.slot) });
     }) : null;
@@ -133,7 +136,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     publish(room, "frame", {
       ...(portals.length ? {portals} : {}),
       ...(frost ? { frost:[room.elapsed*dt,frost.spent] } : {}),
-      ...(city ? { cityTime:room.elapsed*dt } : {}),
+      ...(city ? {cityTime:time} : {}),
+      ...(tomb ? {tombTime:time} : {}),
       ...(bombs.size ? { bombs: [...bombs.values()].map(({ expires,...bomb }) => ({
         ...bomb, remaining: (expires-room.elapsed)*dt,
       })) } : {}),
@@ -173,8 +177,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     const clear=spot=>!outsideArena(room.map,spot,1.5) && !terrainHit(room.map,blockers,spot,2)
       && room.items.every(o=>o===item || distance(spot,o)>3)
       && [...room.players.values()].every(p=>distance(spot,p)>5);
-    if ((frost || city) && kind && !EFFECTS[kind] && (kind===STAR || Math.random()<.68)) {
-      const route=(city ? cityFruit : frostFruit)(kind===STAR,clear);
+    if (habitatFruit && kind && !EFFECTS[kind] && (kind===STAR || Math.random()<.68)) {
+      const route=habitatFruit(kind===STAR,clear);
       if (route) return route;
     }
     for (;;) {
@@ -215,6 +219,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }
     const powers = mode === "deathsnake" ? ["magnet"]
       : ["double","double","magnet","magnet"];
+    if (tomb) room.items.push({id:room.items.length,kind:STAR,...randomSpot(room,undefined,STAR)});
     for (const kind of ["pear","mandarin","apple","pear",...powers])
       room.items.push({ id: room.items.length, kind, ...randomSpot(room,undefined,kind) });
     if (frost || city) room.items.push({ id:room.items.length, kind:STAR, ...randomSpot(room,undefined,STAR) });
@@ -500,7 +505,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     const hits = snakeContacts(players, mode === "deathsnake", attackers);
     for (const p of players) {
       const blocked = outsideArena(room.map,p,.45) ? "wall" : terrainHit(room.map,blockers,p,.42)
-        || (city && !p.grace && cityTrafficHit(p,time) ? "traffic" : null);
+        || (city && !p.grace && cityTrafficHit(p,time) ? "traffic" : null)
+        || (tomb && !p.grace && sunWardHit(p,time) ? "sunward" : null);
       if (blocked) {
         hits.set(p.slot,blocked);
         attackers.delete(p.slot);
@@ -617,7 +623,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }
   }
   function confirmSeat(socket, slot, lanAddress) {
-    send(socket, { type:"joined", slot, code:room.code, map:room.map, mode, seed:room.seed, lanAddress, protocol:RACE_MAP_PROTOCOL });
+    send(socket, { type:"joined", slot, code:room.code, map:room.map, mode, seed:room.seed, lanAddress, protocol:TOMB_ROOM_PROTOCOL });
   }
   // Time as 30 Hz steps come due on the wall clock, never as fast as whatever
   // called us: a host tab backgrounded to a 1 Hz timer still simulates every
@@ -657,7 +663,11 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   }
   return {
     get size() { return room.players.size; },
-    add(socket, lanAddress, protocol = RACE_MAP_PROTOCOL, playerId, profile) {
+    add(socket, lanAddress, protocol = TOMB_ROOM_PROTOCOL, playerId, profile) {
+      if (tomb && !(protocol >= TOMB_ROOM_PROTOCOL)) {
+        send(socket,{type:"error",message:"Reload Orbit Snake to join Tomb of the Sun."});
+        return false;
+      }
       if (city && !(protocol >= CITY_ROOM_PROTOCOL)) {
         send(socket,{ type:"error", message:"Reload Orbit Snake to join After Hours." });
         return false;
@@ -731,7 +741,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       }
       if (msg.type === "map") {
         if (p.slot !== room.host || room.phase === "playing" || msg.map === room.map || !habitats.includes(msg.map)) return;
-        if ([...room.players.values()].some(player=>player.protocol<RACE_MAP_PROTOCOL)) {
+        const protocol = msg.map==="tomb" ? TOMB_ROOM_PROTOCOL : RACE_MAP_PROTOCOL;
+        if ([...room.players.values()].some(player=>player.protocol<protocol)) {
           publish(room,"map-blocked",{ message:"Everyone needs the latest Orbit Snake build to change habitats in this room." },socket);
           return;
         }

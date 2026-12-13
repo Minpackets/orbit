@@ -5,6 +5,8 @@ const arrangements = {
   ice: { root: 53, bpm: 93, hook: [12, 7, 14, 11, 7, 4, 9, 7], swing: 0.11 },
   garden: { root: 48, bpm: 114, hook: [4, 7, 9, 12, 9, 7, 4, 2], swing: 0.2 },
   city: { root: 45, bpm: 119, hook: [3, 7, 10, 12, 10, 7, 6, 3], swing: 0.17 },
+  tomb: { root: 50, bpm: 102, hook: [0, 1, 5, 7, 8, 7, 5, 1], swing: 0.12,
+    chords: [[0,3,7,14],[-4,0,3,7],[-5,0,2,7],[-7,1,4,10]] },
 };
 const harmony = [
   [0, 4, 7, 11],
@@ -148,10 +150,10 @@ export function createSound() {
     };
   }
   function barStep(time) {
-    const { root, hook, swing } = arrangements[map];
+    const { root, hook, swing, chords = harmony } = arrangements[map];
     const bar = Math.floor(step / 8) % 8,
       eighth = step % 8,
-      chord = harmony[bar % 4];
+      chord = chords[bar % 4];
     const off = time + (eighth % 2 ? swing * 0.12 : 0);
     if (eighth === 0 || eighth === 4) {
       note(groove, time, 45, 0.19, 0.26, "sine", -18);
@@ -270,6 +272,10 @@ export function createSound() {
       brush(effects,t,.16,.22,1050);
       brush(effects,t+.025,.19,.13,2600);
       play(0,3,.12,.21,"sine",-10);
+    } else if (kind === "sun-ward") {
+      play(0,12,.52,.19,"triangle",1.3);
+      play(.16,19,.42,.12,"sine");
+      brush(effects,t+.12,.30,.13,1950);
     } else if (kind === "cat-hiss") {
       brush(effects,t,.28,.23,3400);
       brush(effects,t+.065,.24,.13,1800);

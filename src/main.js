@@ -34,6 +34,8 @@ import { createFrostScenery } from './frost-scenery.js';
 import { createFrostEffects } from './frost-effects.js';
 import { cityFruit, cityTrafficHit } from './city-rules.js';
 import { createCityScenery } from './city-scenery.js';
+import { createTombScenery } from './tomb-scenery.js';
+import { sunWardHit, tombFruit } from './tomb-rules.js';
 import { cityPatrolAnchor, createSidewalkCats, stepCityPatrol } from './city-cats.js';
 import { outsideArena } from './arena-shape.js';
 import { createArenaLayout, soloOpening, terrainHit } from './arena-layout.js';
@@ -59,6 +61,8 @@ const MAPS = {
   ice: { title: 'Frost Igloo', tag: 'FROST IGLOO', color: 0x709ac4, fog: 0x8ac1de, accent: 0xa4e6ff, floorTint: 0xe2ecff, light: 0xc1e8ff, enemy: { model: 'hawk', name: 'ice hawks', hit: 'Clipped by an ice hawk' } },
   city: { title: 'After Hours', tag:'AFTER HOURS', color:0x725464, fog:0x8b6572, light:0xffceb1,
     enemy:{model:'cat',name:'feral cats',hit:'Pounced on by a feral cat'} },
+  tomb: { title:'Tomb of the Sun', tag:'TOMB OF THE SUN', color:0x38271b, fog:0x64452d, light:0xffd29a,
+    enemy:{model:'scarab',name:'scarab sentries',hit:'Struck by a scarab sentry'} },
 };
 const WORLD_RADIUS = RADIUS;
 const WORLD_HALF_HEIGHT = HEIGHT;
@@ -238,7 +242,7 @@ const state = {
   rider: createPetRider(snakeRoot),
 };
 let frostEffects, soloFrostTime=0, raceFrostClock;
-let cityScenery, sidewalkCats, raceCityClock, cityCameraTime=0;
+let cityScenery, sidewalkCats, tombScenery, raceArenaClock, cityCameraTime=0;
 let letterHunt, letterPickups, letterHudAt=0, letterShownIndex=-1;
 const letterHud=document.querySelector('#letter-hunt'), letterClock=document.querySelector('#letter-clock');
 const letterWord=document.querySelector('#letter-word');
@@ -314,7 +318,7 @@ function clearMap(retiredMaterials) {
   resetPortals();
   frostEffects=null;
   sidewalkCats?.dispose();
-  cityScenery=sidewalkCats=raceCityClock=null;
+  cityScenery=sidewalkCats=tombScenery=raceArenaClock=null;
   clearLetterHunt(retiredMaterials);
   soloFrostTime=frostPlayer.frostUntil=0;
   raceFrostClock=null;
@@ -421,19 +425,19 @@ function buildMap(key,seed,retiredMaterials) {
   scene.fog.color.setHex(data.fog);
   keyLight.position.set(-23,30,-17);
   keyLight.color.setHex(key==='garden'?0xffdfa3:data.light);
-  ambient.color.setHex(key==='city'?0xcbd6ff:key==='garden'||key==='ice'?0xd4edff:key==='reef'?0x9fe6ed:0xa19bc3);
-  ambient.groundColor.setHex(key==='city'?0x645673:key==='ice'?0x738bc4:key==='garden'?0xa6ac71:key==='reef'?0x30615e:0x1b1727);
+  ambient.color.setHex(key==='tomb'?0xffe6c5:key==='city'?0xcbd6ff:key==='garden'||key==='ice'?0xd4edff:key==='reef'?0x9fe6ed:0xa19bc3);
+  ambient.groundColor.setHex(key==='tomb'?0x9c5930:key==='city'?0x645673:key==='ice'?0x738bc4:key==='garden'?0xa6ac71:key==='reef'?0x30615e:0x1b1727);
   for (const light of rimLights) {
     light.color.setHex(data.light);
     light.visible = !data.dark;
   }
   headLight.color.setHex(data.light);
   headLight.visible = ambient.visible = keyLight.visible = !data.dark;
-  ambient.intensity = key === 'reef' ? 1.8 : 2.05;
-  keyLight.intensity = key === 'garden' ? 2.85 : 1.9;
+  ambient.intensity = key === 'tomb' ? 1.24 : key === 'reef' ? 1.8 : 2.05;
+  keyLight.intensity = key === 'tomb' ? 1.44 : key === 'garden' ? 2.85 : 1.9;
   bodyMaterial.emissiveIntensity = data.dark ? .12 : .22;
   headMaterial.emissiveIntensity = data.dark ? .17 : .22;
-  scene.fog.density = key === 'city' ? .017 : key === 'ice' ? .013 : data.dark ? .019 : key === 'reef' ? .021 : .012;
+  scene.fog.density = key === 'tomb' ? .013 : key === 'city' ? .017 : key === 'ice' ? .013 : data.dark ? .019 : key === 'reef' ? .021 : .012;
   flashlight.setActive(!!data.dark);
   bearing.hidden = !!data.dark;
   ambience.setMap(key);
@@ -470,7 +474,7 @@ function buildMap(key,seed,retiredMaterials) {
     return mesh;
   };
 
-  const rockStyle = {map:key==='city'?null:surface(key==='ice'?'ice-frost':key,1,1),roughness:.9,vertexColors:true};
+  const rockStyle = {map:key==='city'||key==='tomb'?null:surface(key==='ice'?'ice-frost':key,1,1),roughness:.9,vertexColors:true};
   function addRockForms(entries,style) {
     if (!entries.length) return;
     const rocks=addInstances(landform(key),new THREE.MeshStandardMaterial(style),entries,e=>e);
@@ -507,6 +511,11 @@ function buildMap(key,seed,retiredMaterials) {
     world.add(cityScenery.root);
     mapVisuals.push(cityScenery.root);
     habitatSolids=cityScenery.solids;
+  } else if (key==='tomb') {
+    tombScenery=createTombScenery(blockers,MOBILE,reducedMotion);
+    world.add(tombScenery.root);
+    mapVisuals.push(tombScenery.root);
+    habitatSolids=tombScenery.solids;
   } else if (key==='ice') {
     addInstances(icePillarGeometry(),new THREE.MeshStandardMaterial({
       ...rockStyle,roughness:.38,metalness:.14,emissive:0x4f8ebb,emissiveIntensity:.14,
@@ -551,7 +560,7 @@ function buildMap(key,seed,retiredMaterials) {
     mapVisuals.push(oak);
   }
   const firstDecoration=mapVisuals.length;
-  if (key !== 'ice' && key !== 'city') scatterHabitat(key,beds,addInstances,habitat.clock,MOBILE);
+  if (key !== 'ice' && key !== 'city' && key !== 'tomb') scatterHabitat(key,beds,addInstances,habitat.clock,MOBILE);
   schools.setMap(key, placements, obstacleMeshes);
   for (const mesh of mapVisuals.slice(firstDecoration)) {
     mesh.userData.softFoliage = true;
@@ -559,7 +568,7 @@ function buildMap(key,seed,retiredMaterials) {
     mesh.layers.set(PORTAL_DETAIL_LAYER);
   }
   if (!race?.joined) {
-    for (let i = 0; i < SOLO_FRUIT_COUNT; i++) spawnFruit(i === 0);
+    for (let i = 0; i < SOLO_FRUIT_COUNT; i++) spawnFruit(i===0,key==='tomb' && i===1);
     placeSoloBoost();
     const route=!PREVIEW_RUN && !progression.letterTime(key) && createLetterRoute(key,blockers,opening);
     if (route) {
@@ -679,7 +688,7 @@ function spawnFruit(starter = false, bonus = false, at = null) {
   else if (openingDistance >= 3) {
     p.copy(state.position).addScaledVector(state.direction, openingDistance);
   } else {
-    const habitatFruit=currentMap==='city' ? cityFruit : currentMap==='ice' ? frostFruit : null;
+    const habitatFruit=currentMap==='city' ? cityFruit : currentMap==='ice' ? frostFruit : currentMap==='tomb' ? tombFruit : null;
     const route=habitatFruit && (bonus || Math.random()<.72) ? habitatFruit(bonus,position=>{
       const distance=state.position.distanceToSquared(position);
       return distance>81 && (bonus || distance<25**2) && clearForFruit(position);
@@ -724,7 +733,7 @@ function addPatrol(target) {
     }
   }
   if (currentMap === 'garden' && touchesGardenTree(anchor, 1.6)) anchor.copy(target.position);
-  if (currentMap === 'ice' && terrainHit('ice',obstacleMeshes,anchor,1.6)) anchor.copy(target.position);
+  if ((currentMap === 'ice' || currentMap === 'tomb') && terrainHit(currentMap,obstacleMeshes,anchor,1.6)) anchor.copy(target.position);
   mine.userData.anchor = anchor;
   mine.userData.start = runTime;
   mine.userData.t = Math.random() * Math.PI * 2;
@@ -769,7 +778,9 @@ function updatePatrols(dt) {
     let x = u.anchor.x + 2.9 * Math.sin(w * 0.8);
     let y;
     let z = u.anchor.z + 3.4 * Math.sin(w);
-    if (u.model === 'bat') {
+    if (u.model === 'scarab') {
+      y = u.anchor.y+.85*Math.sin(w*2.4);
+    } else if (u.model === 'bat') {
       x += 0.9 * Math.sin(w * 6.1);
       z += 0.6 * Math.sin(w * 4.7);
       y = u.anchor.y + 2.1 + (1.3 + u.anger * 1.7) * Math.sin(w * 3.9);
@@ -793,6 +804,8 @@ function updatePatrols(dt) {
       p.y = clamp(p.y, floorY(p.x,p.z)+1.2, roofY('ice',p.x,p.z)-1.2);
       if (terrainHit('ice',obstacleMeshes,p,.85)) p.copy(u.prev);
     }
+    if (u.model === 'scarab' && (outsideArena(currentMap,mine.position,1.3) ||
+      terrainHit(currentMap,obstacleMeshes,mine.position,1.05))) mine.position.copy(u.prev);
     const vx = mine.position.x - u.prev.x, vz = mine.position.z - u.prev.z;
     if (vx * vx + vz * vz > 1e-5) mine.rotation.y += shortestTurn(Math.atan2(-vx, -vz) - mine.rotation.y) * Math.min(1, dt * 6);
     const { rig, model } = u;
@@ -1189,13 +1202,14 @@ function warmAbilityPrograms() {
     ? [...raceProfiles.values()].map(profile=>classAt(profile.cls).ability.id)
     : [classAt(soloClass).ability.id];
   const portals=abilities.includes('portal');
-  if (!portals && !abilities.includes('beam') && !abilities.includes('bomb')) return;
+  if (!tombScenery && !portals && !abilities.includes('beam') && !abilities.includes('bomb')) return;
   if (abilities.includes('bomb')) bombEffects.warm(renderer);
   // Three keys lit materials by light count. Prepare the arena with the spill
   // lights in place, and compile the hidden ribbon, sparks and defeat effects.
   const target = renderer.getRenderTarget();
   renderer.setRenderTarget(composer?.readBuffer ?? null);
   try {
+    tombScenery?.warm(renderer,camera,scene);
     if (portals) portalEffects.warm(renderer,scene,camera,renderQuality,sparks.object);
     if (abilities.includes('beam') || abilities.includes('bomb')) beamLighting.warm(() => renderer.compile(scene,camera));
   }
@@ -1488,7 +1502,7 @@ function updateSnake(dt, elapsed) {
         magnetSide.crossVectors(to, bodyWorldUp);
         if (magnetSide.lengthSq() > 0.01) u.vel.addScaledVector(magnetSide.normalize(), Math.sin(elapsed * 6 + fruit.id) * 16 * k * dt);
         u.vel.multiplyScalar(1 - Math.min(0.9, dt * 2.1));
-        if ((ice || cityScenery) && (terrainHit(currentMap,obstacleMeshes,magnetCandidate.copy(fruit.position).addScaledVector(u.vel,dt*.5),.42)
+        if ((ice || cityScenery || tombScenery) && (terrainHit(currentMap,obstacleMeshes,magnetCandidate.copy(fruit.position).addScaledVector(u.vel,dt*.5),.42)
           || terrainHit(currentMap,obstacleMeshes,magnetCandidate.addScaledVector(u.vel,dt*.5),.42)
           || outsideArena(currentMap,magnetCandidate,.45))) u.vel.set(0,0,0);
         else {
@@ -1554,6 +1568,7 @@ function updateSnake(dt, elapsed) {
   else if (obstacle === 'tree') endRun('Hit the oak');
   else if (obstacle) endRun('Terrain collision');
   else if (cityScenery && cityTrafficHit(state.position,runTime+dt)) {runTime+=dt;endRun('Hit by traffic');}
+  else if (tombScenery && sunWardHit(state.position,runTime+dt)) {runTime+=dt;endRun('Swept up by a Sun Ward');}
   else if (updatePatrols(dt)) endRun(MAPS[currentMap].enemy.hit);
   else if (hitsSelf()) endRun('Self collision');
   if (letterHunt && !gameOver) updateLetterHunt();
@@ -1588,10 +1603,10 @@ function pushTrailSample(trail,point) {
 const cameraOffset = new THREE.Vector3();
 const desiredCamera = new THREE.Vector3();
 const aim = new THREE.Vector3();
-function cityTime() {
+function arenaTime() {
   if (!race?.joined) return runTime;
-  if (!raceCityClock) return 0;
-  return raceCityClock.time+(race.playing ? Math.min(.07,(performance.now()-raceCityClock.arrived)/1000) : 0);
+  if (!raceArenaClock) return 0;
+  return raceArenaClock.time+(race.playing ? Math.min(.07,(performance.now()-raceArenaClock.arrived)/1000) : 0);
 }
 const trafficClipsCamera=(point,clearance)=>cityTrafficHit(point,cityCameraTime,clearance);
 const portalTraffic=(point,time)=>cityTrafficHit(point,time,.12);
@@ -1601,7 +1616,7 @@ function chase(dt) {
   cameraOffset.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
   desiredCamera.copy(state.position).add(cameraOffset);
   desiredCamera.lerpVectors(camera.position,desiredCamera,1-Math.exp(-dt*4.2));
-  if (cityScenery) cityCameraTime=cityTime()+(race?.joined ? 0 : dt);
+  if (cityScenery) cityCameraTime=arenaTime()+(race?.joined ? 0 : dt);
   cameraGuard.solve(camera,state.position,desiredCamera,currentMap,cityScenery ? trafficClipsCamera : undefined);
   // A view must never end up inside or beyond the arena shell: snakes die hard
   // against the boundary, and a frozen camera pressed through the wall rendered
@@ -1647,10 +1662,11 @@ function drawArena(time,dt,inPlay,moving) {
     if (inPlay) letterPickups.update(letterHunt.index,runTime,reducedMotion.matches,dark ? letterRevealed : undefined);
   }
   if (cityScenery) {
-    const trafficTime=cityTime();
+    const trafficTime=arenaTime();
     cityScenery.update(trafficTime);
     sidewalkCats.update(trafficTime,reducedMotion,hazards);
   }
+  if (tombScenery?.update(arenaTime(),moving ? state.position : null)) sound.cue('sun-ward');
   habitat.update(time/1000,camera.position);
   ambience.update(dt,dark ? flashlight.origin : state.position,state.direction,flashlight.glowOrigin);
   schools.update(dt,state.position);
@@ -1849,6 +1865,7 @@ for (const button of document.querySelectorAll('[data-open-classes]')) button.ad
   classDialog.querySelector('.class-option.active')?.focus();
 });
 function habitatIntro() {
+  if (currentMap==='tomb') return 'Sun Wards glow before they strike. Slip through while they’re dark or climb above them. Look for starfruit over the sarcophagus.';
   if (currentMap==='city') return 'Weave through alleys, dive between cars, or climb to the rooftops for starfruit. Watch for cats crouching before they pounce.';
   return currentMap === 'crystal' ? 'Sweep your flashlight through the cavern to find fruit. Bats start patrolling after three catches.'
     : `Collect the fruit. After three catches, angry ${MAPS[currentMap].enemy.name} start patrolling the harvest.`;
@@ -2176,7 +2193,7 @@ function clearRace() {
   resetPortals(false);
   frostEffects?.clear();
   raceFrostClock=null;
-  raceCityClock=null;
+  raceArenaClock=null;
   raceBombCooldown=0;
   raceBombQueued=false;
   raceBlastRespawn=false;
@@ -2434,9 +2451,9 @@ race=setupRooms({
     raceItem(msg.item);
     if(msg.slot===slot)showToast(msg.chain>1?msg.chain+'-fruit chain  +'+msg.points:(EFFECTS[msg.kind]?.name || '+'+msg.points));
   },
-  frame(players,slot,fruitMoves=[],frost,trafficTime){
+  frame(players,slot,fruitMoves=[],frost,habitatTime){
     if (frostEffects && frost) raceFrostClock={time:frost[0],spent:frost[1],arrived:performance.now()};
-    if (cityScenery && Number.isFinite(trafficTime)) raceCityClock={time:trafficTime,arrived:performance.now()};
+    if ((cityScenery || tombScenery) && Number.isFinite(habitatTime)) raceArenaClock={time:habitatTime,arrived:performance.now()};
     for(const {id,x,y,z,pulling} of fruitMoves){
       const mesh=raceItems.get(id);
       if(!mesh)continue;

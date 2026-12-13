@@ -9,6 +9,7 @@ export const LETTER_HUNTS = {
   garden: { name:'Garden Letter Hunt', time:27, pet:'owl' },
   ice: { name:'Igloo Letter Hunt', time:25, pet:'seal-pup' },
   city: { name:'City Letter Hunt', time:28, pet:'kitten' },
+  tomb: { name:'Tomb Letter Hunt', time:26, pet:'ibis' },
 };
 
 // These lines lead players through different parts of each habitat. Each leg
@@ -18,6 +19,7 @@ const waypoints = {
   crystal: [[13,-1,-15],[23,1,-1],[13,0,21],[-8,1,21]],
   garden: [[-22,0,-5],[-16,2,-21],[4,6,-25],[20,4,-14]],
   ice: [[11,-7,-18],[17,1,-8],[13,-1,9],[8,-5,22]],
+  tomb: [[-8,-5,0],[-8,1,-16],[4,2,-22],[8,-4,-8]],
 };
 const cavernChamber = [[8,1,-8],[11,5,-1],[6,3,9],[-5,2,10]];
 

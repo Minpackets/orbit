@@ -345,6 +345,74 @@ function owlRig(root,mesh) {
   };
 }
 
+function ibisGeometry() {
+  const ivory=solid(0xf1e5cf), soft=solid(0xd8d5ce), tip=solid(0x34424a),
+    beak=solid(0x3e424a), face=solid(0x776e71), pink=solid(0xb47770);
+  const body=[oval(0,.37,.14,.252,.244,.41,ivory),oval(0,.30,-.05,.234,.20,.244,soft)];
+  for (const side of [-1,1]) {
+    body.push(paint(curve([[side*.115,.265,.08],[side*.139,.141,.116],[side*.132,.055,.032]],.029),pink));
+    for (let i=0;i<3;i++) {
+      body.push(oval(side*.132+(i-1)*.038,.034,-.034,.019,.018,.098,pink,10));
+    }
+    body.push(oval(side*.095,.356,.486,.109,.085,.27,tip,14));
+  }
+  const head=[
+    paint(curve([[0,-.37,.235],[0,-.28,.114],[0,-.15,.084],[0,-.077,.031],[0,0,0]],.102,12),ivory),
+    oval(0,0,0,.144,.142,.177,ivory),
+    oval(0,-.011,-.116,.123,.106,.069,face),
+    oval(0,-.017,-.18,.084,.056,.119,beak),
+  ];
+  const bill = new THREE.SplineCurve([[0,0],[.09,-.014],[.216,-.065],[.30,-.137],[.343,-.207]]
+    .map(([z,y])=>new THREE.Vector2(z,y)));
+  const curvePath = new THREE.CatmullRomCurve3(bill.getPoints(12).map(({x,y})=>new THREE.Vector3(0,y-.018,-x-.214)));
+  const billGeometry = new THREE.TubeGeometry(curvePath,16,.061,8);
+  const positions = billGeometry.attributes.position;
+  const sample = new THREE.Vector3();
+  for (let ring=0;ring<=16;ring++) {
+    const t=ring/16;
+    curvePath.getPointAt(t,sample);
+    const taper = 1-.96*t**.84;
+    for (let i=0;i<=8;i++) {
+      const at=ring*9+i;
+      positions.setXYZ(at,positions.getX(at)*taper,sample.y+(positions.getY(at)-sample.y)*taper,
+        sample.z+(positions.getZ(at)-sample.z)*taper);
+    }
+  }
+  billGeometry.computeVertexNormals();
+  head.push(paint(billGeometry,beak));
+  for (const side of [-1,1]) {
+    head.push(oval(side*.106,.027,-.089,.043,.051,.048,face),
+      oval(side*.137,.031,-.095,.025,.034,.027,solid(0xca885a)),
+      oval(side*.151,.031,-.10,.016,.023,.018,solid(0x1c2029)),
+      oval(side*.16,.045,-.113,.008,.009,.009,solid(0xffead8),9));
+  }
+  const wing=[oval(.071,-.037,.127,.115,.161,.295,ivory)];
+  for (let i=0;i<4;i++) {
+    wing.push(oval(.092,-.087-i*.031,.289+i*.012,.054,.053,.183-i*.025,tip,12));
+  }
+  return {body:merge(body),head:merge(head),wing:merge(wing)};
+}
+
+function ibisRig(root,mesh) {
+  root.scale.setScalar(.62);
+  const head=mesh('head');
+  head.position.set(0,.883,-.212);
+  const wings=[-1,1].map(side=>{
+    const wing=mesh('wing');
+    wing.position.set(side*.141,.403,.034);
+    wing.scale.x=side;
+    return {wing,side};
+  });
+  return (time,cheer,motion)=>{
+    head.rotation.set(motion ? .08*Math.sin(time*4)-.26*cheer : 0,
+      motion ? .23*Math.sin(time*2.1) : -.12,motion ? .08*Math.cos(time*2.45) : 0);
+    for (const {wing,side} of wings) {
+      wing.rotation.z=side*(.05+(motion ? .09*Math.sin(time*6.3)+cheer*.86 : 0));
+    }
+    root.position.y=.004+(motion ? cheer*.13+.014*Math.sin(time*4) : 0);
+  };
+}
+
 function penguinGeometry() {
   const {smoothstep}=THREE.MathUtils;
   const navy=new THREE.Color(0x182639), blue=new THREE.Color(0x3d5878);
@@ -452,6 +520,7 @@ const models={
   octopus: {geometry:octopusGeometry,rig:octopusRig},
   'bat-pup': {geometry:batGeometry,rig:batRig},
   owl: {geometry:owlGeometry,rig:owlRig},
+  ibis: {geometry:ibisGeometry,rig:ibisRig},
   penguin: {geometry:penguinGeometry,rig:penguinRig},
 };
 

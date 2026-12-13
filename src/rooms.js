@@ -1,6 +1,7 @@
 import { GOAL, MAX_LENGTH, MODE_NAMES, RACE_MAP_PROTOCOL, SUPERFRUIT_INTERVAL_SECONDS, classAt } from "./race-rules.js";
 import { FROST_ROOM_PROTOCOL } from "./frost-arena.js";
 import { CITY_ROOM_PROTOCOL } from "./city-rules.js";
+import { TOMB_ROOM_PROTOCOL } from "./tomb-rules.js";
 import { PORTAL_ROOM_PROTOCOL } from "./portal-rules.js";
 
 import { newPlayerId, roomPlayerId } from "./room-identity.js";
@@ -12,7 +13,7 @@ const rules = {
 function survivalResult(result, nameOf) {
   const names = result.survivors.map(nameOf);
   const verdict = names.length ? names.join(" & ") + (names.length === 1 ? " wins!" : " survive!") : "Draw!";
-  const causes = { wall: "hit the boundary", shoal: "hit a shoal", terrain: "hit the terrain", tree: "hit the oak", traffic: "hit a car", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", burned: "burned to the tail", bombed: "was caught in a blast", left: "left the room" };
+  const causes = { wall: "hit the boundary", shoal: "hit a shoal", terrain: "hit the terrain", tree: "hit the oak", traffic: "hit a car", sunward: "was swept up by a Sun Ward", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", burned: "burned to the tail", bombed: "was caught in a blast", left: "left the room" };
   return verdict + " " + result.out.map(({ slot, cause }) => nameOf(slot) + " " + causes[cause]).join(" · ") + ".";
 }
 
@@ -122,7 +123,7 @@ export function setupRooms(game) {
       document.querySelector("#racer-name").focus();
       return;
     }
-    const request = { type, protocol:RACE_MAP_PROTOCOL, code:roomCode, playerId, profile, map:game.map(), seed:game.layoutSeed(), mode:selectedMode() };
+    const request = { type, protocol:TOMB_ROOM_PROTOCOL, code:roomCode, playerId, profile, map:game.map(), seed:game.layoutSeed(), mode:selectedMode() };
     info.textContent = "Connecting…";
     function receive(m) {
       if (attempt !== id) return;
@@ -134,6 +135,9 @@ export function setupRooms(game) {
         if (joined) return;
         if (classAt(profile.cls).ability.id==="portal" && !(m.protocol>=PORTAL_ROOM_PROTOCOL))
           return disconnected("The room host or server needs the latest Orbit Snake build for Riftwalker.");
+        if ((m.map === "tomb" && !(m.protocol >= TOMB_ROOM_PROTOCOL)) ||
+          (type === "create" && request.map === "tomb" && m.map !== "tomb"))
+          return disconnected("The room server needs the latest Orbit Snake build to load Tomb of the Sun.");
         if ((m.map === "city" && !(m.protocol >= CITY_ROOM_PROTOCOL)) ||
           (type === "create" && request.map === "city" && m.map !== "city"))
           return disconnected("The room server needs the latest Orbit Snake build to load After Hours.");
@@ -235,7 +239,7 @@ export function setupRooms(game) {
       if (m.type === "frost-impact") game.frostImpact(m,m.slots.includes(slot));
       if (m.type === "pickup") game.pickup(m, slot);
       if (m.type === "frame") {
-        game.frame(m.players, slot, m.fruitMoves, m.frost, m.cityTime);
+        game.frame(m.players, slot, m.fruitMoves, m.frost, m.cityTime ?? m.tombTime);
         game.bombs(m.bombs ?? []);
         game.portals(m.portals ?? []);
         for (const p of m.players) scores.set(p.slot, p.score);

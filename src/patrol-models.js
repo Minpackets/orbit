@@ -473,6 +473,38 @@ function feralCat(root,coat) {
   catTail(tail,back,markings);
 }
 
+function scarab(root) {
+  const enamel = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.34,metalness:.37,
+    emissive:0x124639,emissiveIntensity:.31});
+  const carapace = gradient(0x0c3539,0x44b898,[-.09,.45]);
+  const trim = gradient(0x704523,0xe2b75f,[-.22,.25]);
+  const body = hinge(root,'body',0,0,0);
+  const cases = [], shell = [];
+  for (const side of [-1,1]) {
+    cases.push(oval([side*.28,.11,.27],[.46,.37,.93],carapace,side*.08,22));
+    shell.push(oval([side*.62,.10,-.08],[.13,.15,.65],trim,side*.14),
+      oval([side*.26,.06,-.58],[.29,.26,.44],carapace));
+    for (let i=0;i<3;i++) {
+      const z=-.46+i*.37, spread=-.34+i*.38;
+      const joint = [side*(.87+Math.sin(i)*.065),-.26,z+spread*.4];
+      const claw = [side*(1.13+Math.sin(i)*.14),-.34,z+spread];
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side*.44,-.10,z),
+        new THREE.Vector3(side*.76,-.06,z+spread*.17),
+        new THREE.Vector3(...joint),new THREE.Vector3(...claw),
+      ]);
+      shell.push(colored(new THREE.TubeGeometry(curve,7,.051,6),trim));
+    }
+  }
+  batch(body,enamel,cases);
+  batch(body,skin,[...shell,oval([0,.08,-.51],[.53,.28,.39],trim)]);
+  const upper = hinge(root,'upper',0,.06,-.71);
+  batch(upper,enamel,[oval([0,0,-.14],[.34,.24,.36],carapace)]);
+  const lower = hinge(upper,'lower',0,-.11,-.22);
+  batch(lower,skin,[-1,1].map(side=>oval([side*.14,-.02,-.15],[.076,.06,.20],trim,side*.24,12)));
+  eyes(upper,.224,.053,-.29,.09,0xffc135,false,0x79552c);
+}
+
 export function createPatrolModel(species,variant=0) {
   const coat=species==='cat' ? Math.abs(variant)%catCoats.length : 0;
   const key=species==='cat' ? 'cat-'+coat : species;
@@ -482,7 +514,7 @@ export function createPatrolModel(species,variant=0) {
     template.name = species;
     if (species === 'hawk') raptor(template,true);
     else if (species === 'cat') feralCat(template,coat);
-    else ({ fish:snapfish, bat:duskBat, bird:raptor })[species](template);
+    else ({ fish:snapfish, bat:duskBat, bird:raptor, scarab })[species](template);
     const warning = new THREE.Mesh(warningGeometry,species==='bat'?darkWarning:warningMaterial);
     warning.name = 'Patrol warning';
     warning.position.y = species==='cat' ? .04 : -.66;
@@ -503,7 +535,7 @@ export function createPatrolModel(species,variant=0) {
     }
     part.material = materials.get(original);
   });
-  const wings=species==='fish' || species==='cat' ? [] : [-1,1].map(side=>({
+  const wings=['fish','cat','scarab'].includes(species) ? [] : [-1,1].map(side=>({
     side, wing:root.getObjectByName('shoulder'+side), tip:root.getObjectByName('wrist'+side),
   }));
   let heat = 0;
