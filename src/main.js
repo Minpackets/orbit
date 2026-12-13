@@ -36,6 +36,8 @@ import { cityFruit, cityTrafficHit } from './city-rules.js';
 import { createCityScenery } from './city-scenery.js';
 import { createTombScenery } from './tomb-scenery.js';
 import { sunWardHit, tombFruit } from './tomb-rules.js';
+import { createStationScenery } from './station-scenery.js';
+import { STATION_BOUNDS, stationCargoHit, stationFruit, stationSlipstream, stationWaypoint } from './station-rules.js';
 import { cityPatrolAnchor, createSidewalkCats, stepCityPatrol } from './city-cats.js';
 import { outsideArena } from './arena-shape.js';
 import { createArenaLayout, soloOpening, terrainHit } from './arena-layout.js';
@@ -63,6 +65,8 @@ const MAPS = {
     enemy:{model:'cat',name:'feral cats',hit:'Pounced on by a feral cat'} },
   tomb: { title:'Tomb of the Sun', tag:'TOMB OF THE SUN', color:0x38271b, fog:0x64452d, light:0xffd29a,
     enemy:{model:'scarab',name:'scarab sentries',hit:'Struck by a scarab sentry'} },
+  station: { title:'Kepler Ring', tag:'KEPLER RING', color:0x050b1c, fog:0x233748, light:0xc7e5ff,
+    enemy:{model:'drone',name:'security drones',hit:'Clipped by a security drone'} },
 };
 const WORLD_RADIUS = RADIUS;
 const WORLD_HALF_HEIGHT = HEIGHT;
@@ -247,7 +251,8 @@ const state = {
   rider: createPetRider(snakeRoot),
 };
 let frostEffects, soloFrostTime=0, raceFrostClock;
-let cityScenery, sidewalkCats, tombScenery, raceArenaClock, cityCameraTime=0;
+let cityScenery, sidewalkCats, tombScenery, stationScenery, raceArenaClock, movingHit, obstacleTime=0;
+let inSlipstream=false;
 let letterHunt, letterPickups, letterHudAt=0, letterShownIndex=-1;
 const letterHud=document.querySelector('#letter-hunt'), letterClock=document.querySelector('#letter-clock');
 const letterWord=document.querySelector('#letter-word');
@@ -323,7 +328,8 @@ function clearMap(retiredMaterials) {
   resetPortals();
   frostEffects=null;
   sidewalkCats?.dispose(retiredMaterials);
-  cityScenery=sidewalkCats=tombScenery=raceArenaClock=null;
+  cityScenery=sidewalkCats=tombScenery=stationScenery=raceArenaClock=movingHit=null;
+  inSlipstream=false;
   clearLetterHunt(retiredMaterials);
   soloFrostTime=frostPlayer.frostUntil=0;
   raceFrostClock=null;
@@ -430,19 +436,19 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
   scene.fog.color.setHex(data.fog);
   keyLight.position.set(-23,30,-17);
   keyLight.color.setHex(key==='garden'?0xffdfa3:data.light);
-  ambient.color.setHex(key==='tomb'?0xffe6c5:key==='city'?0xcbd6ff:key==='garden'||key==='ice'?0xd4edff:key==='reef'?0x9fe6ed:0xa19bc3);
-  ambient.groundColor.setHex(key==='tomb'?0x9c5930:key==='city'?0x645673:key==='ice'?0x738bc4:key==='garden'?0xa6ac71:key==='reef'?0x30615e:0x1b1727);
+  ambient.color.setHex(key==='station'?0xc4e9ff:key==='tomb'?0xffe6c5:key==='city'?0xcbd6ff:key==='garden'||key==='ice'?0xd4edff:key==='reef'?0x9fe6ed:0xa19bc3);
+  ambient.groundColor.setHex(key==='station'?0x5a8590:key==='tomb'?0x9c5930:key==='city'?0x645673:key==='ice'?0x738bc4:key==='garden'?0xa6ac71:key==='reef'?0x30615e:0x1b1727);
   for (const light of rimLights) {
     light.color.setHex(data.light);
     light.visible = !data.dark;
   }
   headLight.color.setHex(data.light);
   headLight.visible = ambient.visible = keyLight.visible = !data.dark;
-  ambient.intensity = key === 'tomb' ? 1.24 : key === 'reef' ? 1.8 : 2.05;
+  ambient.intensity = key === 'station' ? 1.6 : key === 'tomb' ? 1.24 : key === 'reef' ? 1.8 : 2.05;
   keyLight.intensity = key === 'tomb' ? 1.44 : key === 'garden' ? 2.85 : 1.9;
   bodyMaterial.emissiveIntensity = data.dark ? .12 : .22;
   headMaterial.emissiveIntensity = data.dark ? .17 : .22;
-  scene.fog.density = key === 'tomb' ? .013 : key === 'city' ? .017 : key === 'ice' ? .013 : data.dark ? .019 : key === 'reef' ? .021 : .012;
+  scene.fog.density = key === 'station' ? .007 : key === 'tomb' ? .013 : key === 'city' ? .017 : key === 'ice' ? .013 : data.dark ? .019 : key === 'reef' ? .021 : .012;
   flashlight.setActive(!!data.dark);
   bearing.hidden = !!data.dark;
   ambience.setMap(key);
@@ -479,7 +485,7 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     return mesh;
   };
 
-  const rockStyle = {map:key==='city'||key==='tomb'?null:surface(key==='ice'?'ice-frost':key,1,1),roughness:.9,vertexColors:true};
+  const rockStyle = {map:key==='city'||key==='tomb'||key==='station'?null:surface(key==='ice'?'ice-frost':key,1,1),roughness:.9,vertexColors:true};
   function addRockForms(entries,style) {
     if (!entries.length) return;
     const rocks=addInstances(landform(key),new THREE.MeshStandardMaterial(style),entries,e=>e);
@@ -516,11 +522,18 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     world.add(cityScenery.root);
     mapVisuals.push(cityScenery.root);
     habitatSolids=cityScenery.solids;
+    movingHit=cityTrafficHit;
   } else if (key==='tomb') {
     tombScenery=createTombScenery(blockers,MOBILE,reducedMotion);
     world.add(tombScenery.root);
     mapVisuals.push(tombScenery.root);
     habitatSolids=tombScenery.solids;
+  } else if (key==='station') {
+    stationScenery=createStationScenery(blockers,MOBILE,reducedMotion);
+    world.add(stationScenery.root);
+    mapVisuals.push(stationScenery.root);
+    habitatSolids=stationScenery.solids;
+    movingHit=stationCargoHit;
   } else if (key==='ice') {
     addInstances(icePillarGeometry(),new THREE.MeshStandardMaterial({
       ...rockStyle,roughness:.38,metalness:.14,emissive:0x4f8ebb,emissiveIntensity:.14,
@@ -565,7 +578,7 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     mapVisuals.push(oak);
   }
   const firstDecoration=mapVisuals.length;
-  if (key !== 'ice' && key !== 'city' && key !== 'tomb') scatterHabitat(key,beds,addInstances,habitat.clock,MOBILE);
+  if (key !== 'ice' && key !== 'city' && key !== 'tomb' && key !== 'station') scatterHabitat(key,beds,addInstances,habitat.clock,MOBILE);
   schools.setMap(key, placements, obstacleMeshes);
   for (const mesh of mapVisuals.slice(firstDecoration)) {
     mesh.userData.softFoliage = true;
@@ -573,7 +586,7 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     mesh.layers.set(PORTAL_DETAIL_LAYER);
   }
   if (!race?.joined) {
-    for (let i = 0; i < SOLO_FRUIT_COUNT; i++) spawnFruit(i===0,key==='tomb' && i===1);
+    for (let i = 0; i < SOLO_FRUIT_COUNT; i++) spawnFruit(i===0,(key==='tomb' || key==='station') && i===1);
     placeSoloBoost();
     const route=(preloading || (!PREVIEW_RUN && !progression.letterTime(key))) && createLetterRoute(key,blockers,opening);
     if (route) {
@@ -700,11 +713,15 @@ function spawnFruit(starter = false, bonus = false, at = null) {
   else if (openingDistance >= 3) {
     p.copy(state.position).addScaledVector(state.direction, openingDistance);
   } else {
-    const habitatFruit=currentMap==='city' ? cityFruit : currentMap==='ice' ? frostFruit : currentMap==='tomb' ? tombFruit : null;
+    const habitatFruit=currentMap==='city' ? cityFruit : currentMap==='ice' ? frostFruit : currentMap==='tomb' ? tombFruit : currentMap==='station' ? stationFruit : null;
+    // Keep Kepler's opening starfruit around the first bend. Later spawns
+    // sample the whole ring, as they do in multiplayer.
+    const openingArc=currentMap==='station' && bonus && runTime===0
+      ? Math.atan2(state.position.z,state.position.x)+.61 : undefined;
     const route=habitatFruit && (bonus || Math.random()<.72) ? habitatFruit(bonus,position=>{
       const distance=state.position.distanceToSquared(position);
       return distance>81 && (bonus || distance<25**2) && clearForFruit(position);
-    }) : null;
+    },openingArc) : null;
     if (route) p.copy(route);
     let chosen = !!route;
     for (let i = 0; !chosen && i < 48; i++) {
@@ -745,7 +762,11 @@ function addPatrol(target) {
     }
   }
   if (currentMap === 'garden' && touchesGardenTree(anchor, 1.6)) anchor.copy(target.position);
-  if ((currentMap === 'ice' || currentMap === 'tomb') && terrainHit(currentMap,obstacleMeshes,anchor,1.6)) anchor.copy(target.position);
+  if ((stationScenery && outsideArena(currentMap,anchor,1.65))
+    || ((currentMap === 'ice' || currentMap === 'tomb' || stationScenery)
+      && terrainHit(currentMap,obstacleMeshes,anchor,1.6))) {
+    anchor.copy(target.position);
+  }
   mine.userData.anchor = anchor;
   mine.userData.start = runTime;
   mine.userData.t = Math.random() * Math.PI * 2;
@@ -790,7 +811,9 @@ function updatePatrols(dt) {
     let x = u.anchor.x + 2.9 * Math.sin(w * 0.8);
     let y;
     let z = u.anchor.z + 3.4 * Math.sin(w);
-    if (u.model === 'scarab') {
+    if (u.model === 'drone') {
+      y = u.anchor.y + 1.3*Math.sin(w*1.6);
+    } else if (u.model === 'scarab') {
       y = u.anchor.y+.85*Math.sin(w*2.4);
     } else if (u.model === 'bat') {
       x += 0.9 * Math.sin(w * 6.1);
@@ -816,7 +839,7 @@ function updatePatrols(dt) {
       p.y = clamp(p.y, floorY(p.x,p.z)+1.2, roofY('ice',p.x,p.z)-1.2);
       if (terrainHit('ice',obstacleMeshes,p,.85)) p.copy(u.prev);
     }
-    if (u.model === 'scarab' && (outsideArena(currentMap,mine.position,1.3) ||
+    if ((u.model === 'scarab' || u.model === 'drone') && (outsideArena(currentMap,mine.position,1.3) ||
       terrainHit(currentMap,obstacleMeshes,mine.position,1.05))) mine.position.copy(u.prev);
     const vx = mine.position.x - u.prev.x, vz = mine.position.z - u.prev.z;
     if (vx * vx + vz * vz > 1e-5) mine.rotation.y += shortestTurn(Math.atan2(-vx, -vz) - mine.rotation.y) * Math.min(1, dt * 6);
@@ -1144,7 +1167,8 @@ function updateBearing(dt) {
   }
   markedFruit = nearest;
   if (!special && !nearest.userData.bonus && soloBoost && soloBoost.position.distanceToSquared(state.position) < nearest.position.distanceToSquared(state.position)) nearest=soloBoost;
-  const label = bearingArrow(nearest.position) + '  ' + nearest.userData.name + ' · ' + Math.round(nearest.position.distanceTo(state.position)) + ' m';
+  const bearingPoint = stationScenery ? stationWaypoint(state.position,nearest.position) : nearest.position;
+  const label = bearingArrow(bearingPoint) + '  ' + nearest.userData.name + ' · ' + Math.round(nearest.position.distanceTo(state.position)) + ' m';
   if (bearing.textContent !== label) bearing.textContent = label;
 }
 
@@ -1499,16 +1523,17 @@ function updateSnake(dt, elapsed) {
   const ice = !!frostEffects && !race?.joined;
   if (ice) frostPlayer.previous.copy(state.position);
   const time=runTime+dt;
-  const impact=advancePortalShot(soloPortals,time,cityScenery ? portalTraffic : undefined);
+  const impact=advancePortalShot(soloPortals,time,movingHit ? portalMovingObstacle : undefined);
   if (impact) portalImpact(impact,true);
   const linked=soloPortals.endAt>time && soloPortals.gates.every(Boolean);
   if (linked) prePortalStep.copy(state.position);
   const velocity = 7.4 * speed * (cls ? cls.speed : 1) * (boostOn ? (ab.mult ?? 1.5) : 1)
-    * (ice && frostPlayer.frostUntil>soloFrostTime ? FROST_SLOW.speed : 1);
+    * (ice && frostPlayer.frostUntil>soloFrostTime ? FROST_SLOW.speed : 1)
+    * (stationScenery ? stationSlipstream(state.position) : 1);
   state.position.addScaledVector(state.direction, velocity * dt);
   if (linked) {
     const transit=portalCrossing([soloPortals],prePortalStep,state.position,state.direction,time,currentMap,obstacleMeshes,
-      cityScenery ? point=>cityTrafficHit(point,time) : undefined);
+      movingHit ? point=>movingHit(point,time) : undefined);
     if (transit) {
       rememberTransit(state,transit);
       if (ice) frostPlayer.previous.copy(transit.exit);
@@ -1546,7 +1571,7 @@ function updateSnake(dt, elapsed) {
         magnetSide.crossVectors(to, bodyWorldUp);
         if (magnetSide.lengthSq() > 0.01) u.vel.addScaledVector(magnetSide.normalize(), Math.sin(elapsed * 6 + fruit.id) * 16 * k * dt);
         u.vel.multiplyScalar(1 - Math.min(0.9, dt * 2.1));
-        if ((ice || cityScenery || tombScenery) && (terrainHit(currentMap,obstacleMeshes,magnetCandidate.copy(fruit.position).addScaledVector(u.vel,dt*.5),.42)
+        if ((ice || movingHit || tombScenery) && (terrainHit(currentMap,obstacleMeshes,magnetCandidate.copy(fruit.position).addScaledVector(u.vel,dt*.5),.42)
           || terrainHit(currentMap,obstacleMeshes,magnetCandidate.addScaledVector(u.vel,dt*.5),.42)
           || outsideArena(currentMap,magnetCandidate,.45))) u.vel.set(0,0,0);
         else {
@@ -1611,7 +1636,7 @@ function updateSnake(dt, elapsed) {
   if (outsideArena(currentMap,state.position,.45)) endRun('Arena boundary');
   else if (obstacle === 'tree') endRun('Hit the oak');
   else if (obstacle) endRun('Terrain collision');
-  else if (cityScenery && cityTrafficHit(state.position,runTime+dt)) {runTime+=dt;endRun('Hit by traffic');}
+  else if (movingHit?.(state.position,time)) {runTime+=dt;endRun(stationScenery ? 'Hit by a cargo shuttle' : 'Hit by traffic');}
   else if (tombScenery && sunWardHit(state.position,runTime+dt)) {runTime+=dt;endRun('Swept up by a Sun Ward');}
   else if (updatePatrols(dt)) endRun(MAPS[currentMap].enemy.hit);
   else if (hitsSelf()) endRun('Self collision');
@@ -1652,16 +1677,16 @@ function arenaTime() {
   if (!raceArenaClock) return 0;
   return raceArenaClock.time+(race.playing ? Math.min(.07,(performance.now()-raceArenaClock.arrived)/1000) : 0);
 }
-const trafficClipsCamera=(point,clearance)=>cityTrafficHit(point,cityCameraTime,clearance);
-const portalTraffic=(point,time)=>cityTrafficHit(point,time,.12);
+const obstacleClipsCamera=(point,clearance)=>movingHit(point,obstacleTime,clearance);
+const portalMovingObstacle=(point,time)=>movingHit(point,time,.12);
 function chase(dt) {
   cameraOffset.copy(state.direction).multiplyScalar(-7.5);
   cameraOffset.y += 2.9;
   cameraOffset.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
   desiredCamera.copy(state.position).add(cameraOffset);
   desiredCamera.lerpVectors(camera.position,desiredCamera,1-Math.exp(-dt*4.2));
-  if (cityScenery) cityCameraTime=arenaTime()+(race?.joined ? 0 : dt);
-  cameraGuard.solve(camera,state.position,desiredCamera,currentMap,cityScenery ? trafficClipsCamera : undefined);
+  if (movingHit) obstacleTime=arenaTime()+(race?.joined ? 0 : dt);
+  cameraGuard.solve(camera,state.position,desiredCamera,currentMap,movingHit ? obstacleClipsCamera : undefined);
   // A view must never end up inside or beyond the arena shell: snakes die hard
   // against the boundary, and a frozen camera pressed through the wall rendered
   // the aftermath as a black void. Only the radial case needs enforcing - the
@@ -1670,17 +1695,18 @@ function chase(dt) {
   // look like phantom hits (the snake read as airborne over rock it grazed).
   const camFlat = Math.hypot(camera.position.x, camera.position.z);
   const camInside = wallR(currentMap, Math.atan2(camera.position.z, camera.position.x), camera.position.y) - 1.1;
-  if (camFlat > camInside) {
-    const k = camInside / camFlat;
-    camera.position.x *= k;
-    camera.position.z *= k;
+  const camOutside = stationScenery ? STATION_BOUNDS.inner+1.1 : 0;
+  const camRadius = clamp(camFlat,camOutside,camInside);
+  if (camFlat>0 && camRadius!==camFlat) {
+    camera.position.x *= camRadius/camFlat;
+    camera.position.z *= camRadius/camFlat;
   }
   camera.position.y = Math.min(camera.position.y, roofY(currentMap, camera.position.x, camera.position.z) - .6);
   aim.copy(state.position).addScaledVector(state.direction, 5.5);
   aim.y += .45;
   camera.lookAt(aim);
   // Boosting pulls the horizon wider - the classic sense-of-velocity kick.
-  const fovWant = 63 + (boostOn || raceBoost ? 9 : 0);
+  const fovWant = 63 + (boostOn || raceBoost ? 9 : inSlipstream ? 4 : 0);
   if (Math.abs(camera.fov - fovWant) > 0.05) { camera.fov += (fovWant - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
   headLight.position.copy(state.position).addScaledVector(state.direction, 1.6);
   headLight.position.y += 1.1;
@@ -1711,13 +1737,22 @@ function drawArena(time,dt,inPlay,moving) {
     sidewalkCats.update(trafficTime,reducedMotion,hazards);
   }
   if (tombScenery?.update(arenaTime(),moving ? state.position : null)) sound.cue('sun-ward');
+  if (stationScenery) {
+    stationScenery.update(arenaTime());
+    const slipstream = moving && stationSlipstream(state.position)>1;
+    if (slipstream && !inSlipstream) {
+      sound.cue('slipstream');
+      showToast('Slipstream');
+    }
+    inSlipstream = slipstream;
+  }
   habitat.update(time/1000,camera.position);
   ambience.update(dt,dark ? flashlight.origin : state.position,state.direction,flashlight.glowOrigin);
   schools.update(dt,state.position);
   bubbleVents.update(dt);
   breath.update(dt, breathOrigin.copy(state.position).addScaledVector(state.direction, .7), inPlay && !race?.joined);
   if (inPlay) fxTime += dt;
-  powerFx.update(fxTime, state.position, state.direction, soloEffect, boostOn || !!raceBoost);
+  powerFx.update(fxTime, state.position, state.direction, soloEffect, boostOn || !!raceBoost || inSlipstream);
   const localPortal=!gameOver && !race?.joined ? portalView(soloPortals,runTime) : null;
   portalEffects.sync(race?.joined ? racePortals : localPortal ? [localPortal] : [],fxTime);
   visiblePortalSeams.length=0;
@@ -1909,6 +1944,7 @@ for (const button of document.querySelectorAll('[data-open-classes]')) button.ad
   classDialog.querySelector('.class-option.active')?.focus();
 });
 function habitatIntro() {
+  if (currentMap==='station') return 'Ride the turquoise slipstreams to pick up speed. Watch for cargo shuttles crossing the ring, and climb high for starfruit.';
   if (currentMap==='tomb') return 'Sun Wards glow before they strike. Slip through while they’re dark or climb above them. Look for starfruit over the sarcophagus.';
   if (currentMap==='city') return 'Weave through alleys, dive between cars, or climb to the rooftops for starfruit. Watch for cats crouching before they pounce.';
   return currentMap === 'crystal' ? 'Sweep your flashlight through the cavern to find fruit. Bats start patrolling after three catches.'
@@ -2498,7 +2534,7 @@ race=setupRooms({
   },
   frame(players,slot,fruitMoves=[],frost,habitatTime){
     if (frostEffects && frost) raceFrostClock={time:frost[0],spent:frost[1],arrived:performance.now()};
-    if ((cityScenery || tombScenery) && Number.isFinite(habitatTime)) raceArenaClock={time:habitatTime,arrived:performance.now()};
+    if ((movingHit || tombScenery) && Number.isFinite(habitatTime)) raceArenaClock={time:habitatTime,arrived:performance.now()};
     for(const {id,x,y,z,pulling} of fruitMoves){
       const mesh=raceItems.get(id);
       if(!mesh)continue;

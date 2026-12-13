@@ -27,14 +27,16 @@ import { validCosmetic, validPet } from "./progression.js";
 import { createFrostVolley, FROST_ROOM_PROTOCOL, FROST_SLOW, frostFruit } from "./frost-arena.js";
 import { CITY_ROOM_PROTOCOL, cityFruit, cityTrafficHit } from "./city-rules.js";
 import { TOMB_ROOM_PROTOCOL, sunWardHit, tombFruit } from "./tomb-rules.js";
+import { STATION_BOUNDS, STATION_ROOM_PROTOCOL, stationCargoHit, stationFruit, stationSlipstream } from "./station-rules.js";
 import { PORTAL_ROOM_PROTOCOL, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView } from "./portal-rules.js";
 
 const dt = 1 / 30;
-const habitats = ["reef", "garden", "crystal", "ice", "city", "tomb"];
+const habitats = ["reef", "garden", "crystal", "ice", "city", "tomb", "station"];
 const superfruitIntervalTicks = Math.round(SUPERFRUIT_INTERVAL_SECONDS / dt);
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-const portalTraffic=(point,time)=>cityTrafficHit(point,time,.12);
+const movingObstacles = {city:cityTrafficHit,station:stationCargoHit};
+const protocolForMap = { tomb:TOMB_ROOM_PROTOCOL, station:STATION_ROOM_PROTOCOL };
 function clearPull(map, blockers, item, player, length) {
   if (length <= .65) return true;
   const samples = Math.ceil(length / .65);
@@ -82,7 +84,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   // leave a guest looking at the original spawn position.
   const displaced = new Map();
   const bombs = new Map();
-  let blockers, openings, city, tomb, frost, habitatFruit;
+  let blockers, openings, city, tomb, station, frost, habitatFruit, movingHit, portalBlocker;
   function configureArena(map, seed) {
     const layout = createArenaLayout(map,seed);
     openings = Array.from({length:4},(_,slot)=>racingOpening(map,layout.blockers,slot,mode));
@@ -91,7 +93,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     room.seed = seed;
     city = map === "city";
     tomb = map === "tomb";
-    habitatFruit = city ? cityFruit : tomb ? tombFruit : map === "ice" ? frostFruit : null;
+    station = map === "station";
+    movingHit = movingObstacles[map];
+    portalBlocker = movingHit ? (point,time)=>movingHit(point,time,.12) : undefined;
+    habitatFruit = city ? cityFruit : tomb ? tombFruit : station ? stationFruit : map === "ice" ? frostFruit : null;
     frost = map === "ice" ? createFrostVolley(({x,y,z},victims)=>{
       publish(room,"frost-impact",{ x,y,z, slots:victims.map(p=>p.slot) });
     }) : null;
@@ -138,6 +143,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       ...(frost ? { frost:[room.elapsed*dt,frost.spent] } : {}),
       ...(city ? {cityTime:time} : {}),
       ...(tomb ? {tombTime:time} : {}),
+      ...(station ? {stationTime:time} : {}),
       ...(bombs.size ? { bombs: [...bombs.values()].map(({ expires,...bomb }) => ({
         ...bomb, remaining: (expires-room.elapsed)*dt,
       })) } : {}),
@@ -182,7 +188,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       if (route) return route;
     }
     for (;;) {
-      const r = 26 * Math.sqrt(Math.random()),
+      const r = station ? STATION_BOUNDS.inner+3+Math.random()*(STATION_BOUNDS.outer-STATION_BOUNDS.inner-6)
+        : 26 * Math.sqrt(Math.random()),
         a = Math.random() * 2 * Math.PI;
       const spot = {
         x: r * Math.cos(a),
@@ -222,7 +229,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     if (tomb) room.items.push({id:room.items.length,kind:STAR,...randomSpot(room,undefined,STAR)});
     for (const kind of ["pear","mandarin","apple","pear",...powers])
       room.items.push({ id: room.items.length, kind, ...randomSpot(room,undefined,kind) });
-    if (frost || city) room.items.push({ id:room.items.length, kind:STAR, ...randomSpot(room,undefined,STAR) });
+    if (frost || city || station) room.items.push({ id:room.items.length, kind:STAR, ...randomSpot(room,undefined,STAR) });
     // Cinders needs its golden fruit on the board before the first burn, so every
     // Beam snake starts the round with a star of its own somewhere in the arena.
     // What the line burns drags that star to the point of contact.
@@ -430,7 +437,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     room.elapsed++;
     const time=room.elapsed*dt;
     for (const p of players) {
-      const impact=advancePortalShot(p.portals,time,city ? portalTraffic : undefined);
+      const impact=advancePortalShot(p.portals,time,portalBlocker);
       if (impact) publish(room,"portal-impact",{slot:p.slot,...impact});
     }
     const portals=players.filter(p=>p.portals?.endAt>time && p.portals.gates.every(Boolean)).map(p=>p.portals);
@@ -463,14 +470,14 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       p.yaw += p.sx * 1.65 * turnRate * dt;
       p.pitch = clamp(p.pitch - p.sy * 1.22 * turnRate * dt, -1.35, 1.35);
       const travel = (6.6 + 0.12 * Math.min(p.catches, 12)) * dt * c.speed * (p.boosting ? (a.mult ?? 1.5) : 1)
-        * (p.frostUntil>time ? FROST_SLOW.speed : 1);
+        * (p.frostUntil>time ? FROST_SLOW.speed : 1) * (station ? stationSlipstream(p) : 1);
       const direction={x:Math.sin(p.yaw)*Math.cos(p.pitch),y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
       p.x += direction.x*travel;
       p.y += direction.y*travel;
       p.z += direction.z*travel;
       if (portals.length) {
         const transit=portalCrossing(portals,p.previous,p,direction,time,room.map,blockers,
-          city ? point=>cityTrafficHit(point,time) : undefined);
+          movingHit ? point=>movingHit(point,time) : undefined);
         if (transit) {
           p.portalApproach={from:{...p.previous},to:transit.entry,fraction:transit.fraction};
           Object.assign(p,transit.destination);
@@ -505,7 +512,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     const hits = snakeContacts(players, mode === "deathsnake", attackers);
     for (const p of players) {
       const blocked = outsideArena(room.map,p,.45) ? "wall" : terrainHit(room.map,blockers,p,.42)
-        || (city && !p.grace && cityTrafficHit(p,time) ? "traffic" : null)
+        || (movingHit && !p.grace && movingHit(p,time) ? (station ? "cargo" : "traffic") : null)
         || (tomb && !p.grace && sunWardHit(p,time) ? "sunward" : null);
       if (blocked) {
         hits.set(p.slot,blocked);
@@ -623,7 +630,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }
   }
   function confirmSeat(socket, slot, lanAddress) {
-    send(socket, { type:"joined", slot, code:room.code, map:room.map, mode, seed:room.seed, lanAddress, protocol:TOMB_ROOM_PROTOCOL });
+    send(socket, { type:"joined", slot, code:room.code, map:room.map, mode, seed:room.seed, lanAddress, protocol:STATION_ROOM_PROTOCOL });
   }
   // Time as 30 Hz steps come due on the wall clock, never as fast as whatever
   // called us: a host tab backgrounded to a 1 Hz timer still simulates every
@@ -663,7 +670,11 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   }
   return {
     get size() { return room.players.size; },
-    add(socket, lanAddress, protocol = TOMB_ROOM_PROTOCOL, playerId, profile) {
+    add(socket, lanAddress, protocol = STATION_ROOM_PROTOCOL, playerId, profile) {
+      if (station && !(protocol >= STATION_ROOM_PROTOCOL)) {
+        send(socket,{type:"error",message:"Reload Orbit Snake to join Kepler Ring."});
+        return false;
+      }
       if (tomb && !(protocol >= TOMB_ROOM_PROTOCOL)) {
         send(socket,{type:"error",message:"Reload Orbit Snake to join Tomb of the Sun."});
         return false;
@@ -741,7 +752,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       }
       if (msg.type === "map") {
         if (p.slot !== room.host || room.phase === "playing" || msg.map === room.map || !habitats.includes(msg.map)) return;
-        const protocol = msg.map==="tomb" ? TOMB_ROOM_PROTOCOL : RACE_MAP_PROTOCOL;
+        const protocol = protocolForMap[msg.map] ?? RACE_MAP_PROTOCOL;
         if ([...room.players.values()].some(player=>player.protocol<protocol)) {
           publish(room,"map-blocked",{ message:"Everyone needs the latest Orbit Snake build to change habitats in this room." },socket);
           return;

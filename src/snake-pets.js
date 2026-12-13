@@ -413,6 +413,53 @@ function ibisRig(root,mesh) {
   };
 }
 
+function alienGeometry() {
+  const fuchsia=new THREE.Color(0xae72e7), mauve=new THREE.Color(0x7246b1), lavender=new THREE.Color(0xdeaeff);
+  const tint=new THREE.Color();
+  const skin=(x,y,z)=>tint.copy(mauve).lerp(fuchsia,THREE.MathUtils.smoothstep(y,.05,.72))
+    .lerp(lavender,.36*THREE.MathUtils.smoothstep(-z,.06,.34)+.18*THREE.MathUtils.smoothstep(y,.62,.83));
+  const body=[oval(0,.27,.066,.235,.252,.236,skin),oval(0,.251,-.082,.162,.173,.137,solid(0xdba3e4))];
+  const head=[oval(0,.012,0,.341,.276,.291,skin)];
+  const eye=solid(0x201b38), shadow=solid(0x8751be), cheek=solid(0xe88dc6);
+  for (const side of [-1,1]) {
+    body.push(oval(side*.164,.075,-.113,.103,.07,.139,solid(0x9b68d0),14),
+      oval(side*.219,.274,-.023,.088,.137,.086,skin,14));
+    head.push(oval(side*.154,.025,-.223,.152,.157,.080,shadow),
+      oval(side*.150,.035,-.256,.122,.133,.071,eye),
+      oval(side*.125,.075,-.313,.048,.052,.020,solid(0xf2f3ff),12),
+      oval(side*.195,-.014,-.313,.020,.022,.014,solid(0xadcef7),10),
+      oval(side*.232,-.116,-.181,.054,.036,.028,cheek,12));
+  }
+  head.push(paint(curve([[-.071,-.103,-.268],[0,-.142,-.273],[.068,-.103,-.268]],.013),solid(0x5a346d)));
+  const antenna=merge([
+    paint(curve([[0,0,0],[.018,.123,.024],[.055,.237,.064],[.076,.315,.039]],.025),solid(0xbf8ee5)),
+    oval(.076,.317,.039,.074,.070,.071,solid(0x92efd6),16),
+    oval(.074,.343,.001,.03,.025,.012,solid(0xe3fff2),11),
+  ]);
+  return {body:merge(body),head:merge(head),antenna};
+}
+
+function alienRig(root,mesh) {
+  root.scale.setScalar(.64);
+  const head=mesh('head');
+  head.position.set(0,.579,-.17);
+  const antennae=[-1,1].map(side=>{
+    const antenna=mesh('antenna');
+    antenna.removeFromParent();
+    head.add(antenna);
+    antenna.position.set(side*.17,.206,.061);
+    antenna.scale.x=side;
+    return {antenna,side};
+  });
+  return (time,cheer,motion)=>{
+    head.rotation.set(motion ? .087*Math.sin(time*2.7)-.19*cheer : 0,
+      motion ? .24*Math.cos(time*1.55) : -.13,motion ? .12*Math.sin(time*2.1) : 0);
+    for (const {antenna,side} of antennae)
+      antenna.rotation.z=side*(motion ? .17*Math.sin(time*5.7+side*.9)-.44*cheer : -.09);
+    root.position.y=.008+(motion ? cheer*.16+.019*(1+Math.sin(time*3.8)) : 0);
+  };
+}
+
 function penguinGeometry() {
   const {smoothstep}=THREE.MathUtils;
   const navy=new THREE.Color(0x182639), blue=new THREE.Color(0x3d5878);
@@ -521,6 +568,7 @@ const models={
   'bat-pup': {geometry:batGeometry,rig:batRig},
   owl: {geometry:owlGeometry,rig:owlRig},
   ibis: {geometry:ibisGeometry,rig:ibisRig},
+  alien: {geometry:alienGeometry,rig:alienRig},
   penguin: {geometry:penguinGeometry,rig:penguinRig},
 };
 

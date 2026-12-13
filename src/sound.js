@@ -5,6 +5,7 @@ const arrangements = {
   ice: { root: 53, bpm: 93, hook: [12, 7, 14, 11, 7, 4, 9, 7], swing: 0.11 },
   garden: { root: 48, bpm: 114, hook: [4, 7, 9, 12, 9, 7, 4, 2], swing: 0.2 },
   city: { root: 45, bpm: 119, hook: [3, 7, 10, 12, 10, 7, 6, 3], swing: 0.17 },
+  station: { root: 47, bpm: 113, hook: [12, 16, 19, 23, 21, 19, 16, 14], swing: 0.07 },
   tomb: { root: 50, bpm: 102, hook: [0, 1, 5, 7, 8, 7, 5, 1], swing: 0.12,
     chords: [[0,3,7,14],[-4,0,3,7],[-5,0,2,7],[-7,1,4,10]] },
 };
@@ -272,6 +273,10 @@ export function createSound() {
       brush(effects,t,.16,.22,1050);
       brush(effects,t+.025,.19,.13,2600);
       play(0,3,.12,.21,"sine",-10);
+    } else if (kind === "slipstream") {
+      play(0,8,.26,.12,"sine",12);
+      play(.07,19,.32,.13,"triangle",5);
+      brush(effects,t,.26,.13,2100);
     } else if (kind === "sun-ward") {
       play(0,12,.52,.19,"triangle",1.3);
       play(.16,19,.42,.12,"sine");

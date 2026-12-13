@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-const COLORS = { fish:0xffb25e, bat:0xc58dff, bird:0xffd47d, hawk:0x81dfff, cat:0xffa978, scarab:0xffd174 };
+const COLORS = { fish:0xffb25e, bat:0xc58dff, bird:0xffd47d, hawk:0x81dfff, cat:0xffa978, scarab:0xffd174, drone:0x8af6ff };
 const DURATION = .69;
 
 function dissolvingSkin(tint, progress) {

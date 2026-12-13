@@ -1,6 +1,7 @@
 import { outsideArena } from './arena-shape.js';
 import { terrainHit } from './arena-layout.js';
 import { CITY_BOUNDS, CITY_ROAD } from './city-rules.js';
+import { stationPoint } from './station-rules.js';
 
 export const SNAKE_LETTERS = 'SNAKE';
 export const LETTER_HUNTS = {
@@ -10,6 +11,7 @@ export const LETTER_HUNTS = {
   ice: { name:'Igloo Letter Hunt', time:25, pet:'seal-pup' },
   city: { name:'City Letter Hunt', time:28, pet:'kitten' },
   tomb: { name:'Tomb Letter Hunt', time:26, pet:'ibis' },
+  station: { name:'Kepler Ring Letter Hunt', time:24, pet:'alien' },
 };
 
 // These lines lead players through different parts of each habitat. Each leg
@@ -28,6 +30,13 @@ function roadLetter(lane,z) {
 }
 
 export function createLetterRoute(map,blockers,opening) {
+  if (map==='station') return [
+    stationPoint(1.78,28.9,-4.65),
+    stationPoint(2.29,29,-4.3),
+    stationPoint(2.77,28,1.7),
+    stationPoint(3.42,31,5.5),
+    stationPoint(3.98,29,-4.8),
+  ];
   // After Hours has a fixed layout. Keep N and K low enough that picking them
   // up means entering traffic, including when approaching from above.
   if (map==='city') return [

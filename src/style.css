@@ -31,6 +31,7 @@ button:disabled { cursor:default; opacity:.48 }
 #app[data-habitat="ice"] { --accent:#b9edff; --title-artwork:var(--tex-title-ice) }
 #app[data-habitat="city"] { --accent:#f7be85; --title-artwork:var(--tex-title-city) }
 #app[data-habitat="tomb"] { --accent:#f3c478; --title-artwork:var(--tex-title-tomb) }
+#app[data-habitat="station"] { --accent:#b5fff0; --title-artwork:var(--tex-title-station) }
 #game, .title-art, .vignette { position:absolute; inset:0; width:100%; height:100% }
 #game { display:block; z-index:-3; touch-action:none }
 .title-art { display:none; z-index:-2; pointer-events:none }
@@ -40,6 +41,7 @@ button:disabled { cursor:default; opacity:.48 }
   background:#081317 var(--title-artwork) 50% 46% / cover no-repeat;
 }
 #app[data-habitat="tomb"][data-screen="title"] .title-art { background-position:80% 46% }
+#app[data-habitat="station"][data-screen="title"] .title-art { background-position:66% 40% }
 .vignette {
   z-index:-1; pointer-events:none;
   background:linear-gradient(to bottom,rgb(4 15 19 / 55%),transparent 21%,transparent 76%,rgb(4 15 19 / 54%));
@@ -131,6 +133,7 @@ button:disabled { cursor:default; opacity:.48 }
 .ice-thumb { background-image:var(--tex-ice-thumb) }
 .city-thumb { background-image:var(--tex-city-thumb,linear-gradient(145deg,#e18e66,#38405b 58%,#2b2530)) }
 .tomb-thumb { background-image:var(--tex-title-tomb); background-position:68% 45% }
+.station-thumb { background-image:var(--tex-title-station); background-position:64% 36% }
 .map-option strong, .map-option small { display:block }
 .map-option strong { font-size:13px; font-weight:700 }
 .map-option small { margin-top:1px; font-size:10px; color:#b7cbc2 }
@@ -325,6 +328,7 @@ dialog h2 { font-size:30px }
 .progress-card[data-theme="ice"] { --theme:#b7eaff }
 .progress-card[data-theme="city"] { --theme:#f5b17a }
 .progress-card[data-theme="tomb"] { --theme:#f4c881 }
+.progress-card[data-theme="station"] { --theme:#a8f1e8 }
 .progress-card-top { display:grid; align-items:center; grid-template-columns:auto 1fr auto; gap:8px; min-height:36px }
 .progress-card-top strong { display:block; color:#f2f1eb; font-size:13px; line-height:1.24 }
 .progress-secondary, .progress-reward { display:block; color:#aebeb9; font-size:11px; line-height:1.35 }
@@ -518,6 +522,7 @@ dialog h2 { font-size:30px }
 .wardrobe-item[data-theme="ice"] { --item-tone:#a7d6e8 }
 .wardrobe-item[data-theme="city"] { --item-tone:#e1ad82 }
 .wardrobe-item[data-theme="tomb"] { --item-tone:#f4c881 }
+.wardrobe-item[data-theme="station"] { --item-tone:#a8f1e8 }
 .wardrobe-lock { color:#a9b9b6; font:500 9px/1.1 var(--mono) }
 .wardrobe-color[aria-pressed="true"], .wardrobe-item[aria-pressed="true"] { border-color:var(--accent); background:color-mix(in srgb,var(--accent),#12262c 88%); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent),transparent 64%) }
 .wardrobe-footer { display:flex; align-items:center; gap:8px; flex:none; padding:12px 18px; border-top:1px solid #2e4a4d; background:#102227; min-height:66px }

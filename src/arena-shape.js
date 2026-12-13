@@ -1,7 +1,8 @@
 import { CITY_BOUNDS } from './city-rules.js';
 import { TOMB_BOUNDS } from './tomb-rules.js';
+import { STATION_BOUNDS } from './station-rules.js';
 
-const roomBounds = { city:CITY_BOUNDS, tomb:TOMB_BOUNDS };
+const roomBounds = { city:CITY_BOUNDS, tomb:TOMB_BOUNDS, station:STATION_BOUNDS };
 
 // The renderer, chase camera and room simulation share these arena boundaries.
 export const RADIUS = 40;
@@ -64,6 +65,7 @@ export function roofY(map, x, z) {
   return HEIGHT + dome * vault;
 }
 export function wallR(map, a, y) {
+  if (map === "station") return STATION_BOUNDS.outer;
   const bounds = roomBounds[map];
   if (bounds) return Math.min(bounds.halfX/Math.abs(Math.cos(a)),bounds.halfZ/Math.abs(Math.sin(a)));
   if (map === "garden" || map === "ice") return RADIUS;
@@ -88,6 +90,10 @@ export function outsideArena(map,{x,y,z},clearance) {
   return wallClearance(map,x,y,z)<clearance || y<floorY(x,z,map)+clearance || y>roofY(map,x,z)-clearance;
 }
 export function wallClearance(map,x,y,z) {
+  if (map === "station") {
+    const radius=Math.hypot(x,z);
+    return Math.min(radius-STATION_BOUNDS.inner,STATION_BOUNDS.outer-radius);
+  }
   const bounds = roomBounds[map];
   if (bounds) return Math.min(bounds.halfX-Math.abs(x),bounds.halfZ-Math.abs(z));
   return wallR(map,Math.atan2(z,x),y)-Math.hypot(x,z);

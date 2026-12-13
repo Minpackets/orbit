@@ -11,6 +11,7 @@ export const ARENA_RATINGS = {
   ice: { scores:starScores, reward:"arctic-hood" },
   city: { scores:starScores, reward:"business-suit" },
   tomb: { scores:starScores, reward:"pharaoh" },
+  station: { scores:starScores, reward:"space-helmet" },
 };
 const maps = Object.keys(ARENA_RATINGS);
 const previousThreeStarScores = { reef:240, crystal:180, garden:270, ice:220 };
@@ -28,6 +29,7 @@ export const COSMETICS = {
   "top-hat": { name:"Top Hat & Monocle", theme:"crystal" },
   "business-suit": { name:"Executive Fedora & Tie", theme:"city" },
   pharaoh: { name:"Pharaoh Headdress", theme:"tomb" },
+  "space-helmet": { name:"Orbital Helmet", theme:"station" },
 };
 
 export const ACHIEVEMENTS = [
@@ -51,6 +53,7 @@ export const PETS = {
   "seal-pup": { name:"Snowdrop", species:"Baby seal", theme:"ice" },
   owl: { name:"Hazel", species:"Baby owl", theme:"garden" },
   ibis: { name:"Reed", species:"Baby ibis", theme:"tomb" },
+  alien: { name:"Ziggy", species:"Tiny alien", theme:"station" },
   penguin: { name:"Pip", species:"Little penguin", theme:"ice" },
 };
 const previousHuntPets = { reef:"seal-pup", crystal:"kitten" };

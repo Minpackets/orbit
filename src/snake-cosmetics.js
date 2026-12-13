@@ -303,6 +303,34 @@ function pharaoh(add) {
   add(oval(0,.465,-.507,.084,.043,.026),gold);
 }
 
+function spaceHelmet(add) {
+  const ivory=standard(0xe5edf1,{roughness:.35,metalness:.22});
+  const graphite=standard(0x33464f,{roughness:.56});
+  const chrome=standard(0x8db7ca,{roughness:.31,metalness:.52});
+  const lamp=new THREE.MeshBasicMaterial({color:0x91ffee,toneMapped:false});
+  const visor=standard(0x86bad9,{roughness:.18,transparent:true,opacity:.15,depthWrite:false});
+  const shine=new THREE.MeshBasicMaterial({color:0xa7e5ff,transparent:true,opacity:.59,depthWrite:false});
+  const band = [
+    [0,.56],[.11,.63],[.24,.68],[.46,.69],[.6,.59],[.64,.48],
+  ];
+  const shell = new THREE.LatheGeometry(band.map(([y,radius])=>new THREE.Vector2(radius,y)),32).rotateX(Math.PI/2);
+  shell.scale(1,.90,1).translate(0,.082,-.01);
+  add(shell,ivory);
+  add(oval(0,.083,-.27,.686,.599,.697),visor);
+  for (const z of [.035,.136,.52]) {
+    const r=z>.5 ? .585 : .691;
+    add(new THREE.TorusGeometry(r,z>.5?.031:.026,8,42).scale(1,.90,1).translate(0,.082,z),z>.1 ? graphite : chrome);
+  }
+  for (const side of [-1,1]) {
+    add(new THREE.CylinderGeometry(.161,.181,.12,20).rotateZ(Math.PI/2).translate(side*.665,.13,.14),graphite);
+    add(new THREE.CylinderGeometry(.12,.12,.077,20).rotateZ(Math.PI/2).translate(side*.744,.13,.14),ivory);
+    add(new THREE.TorusGeometry(.086,.015,7,24).rotateY(Math.PI/2).translate(side*.786,.13,.14),lamp);
+    add(oval(side*.355,-.399,-.13,.114,.031,.047),lamp);
+  }
+  add(tube([[-.48,.339,-.60],[-.31,.518,-.58],[-.095,.601,-.56],[.10,.587,-.56]],.013),shine);
+  add(tube([[.366,.46,-.58],[.488,.332,-.62],[.529,.201,-.64]],.011),shine);
+}
+
 function makeCosmetic(id) {
   const root=new THREE.Group();
   root.name="Snake cosmetic";
@@ -322,9 +350,11 @@ function makeCosmetic(id) {
   if (id==="top-hat") topHat(add);
   if (id==="business-suit") executive(add);
   if (id==="pharaoh") pharaoh(add);
+  if (id==="space-helmet") spaceHelmet(add);
   for (const [material,geometry] of parts) {
     const mesh=new THREE.Mesh(mergeGeometries(geometry),material);
     mesh.receiveShadow=true;
+    if (id==="space-helmet" && material.transparent) mesh.renderOrder=material.isMeshBasicMaterial ? 2 : 1;
     root.add(mesh);
     for(const part of geometry) part.dispose();
   }

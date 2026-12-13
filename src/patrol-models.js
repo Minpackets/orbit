@@ -505,6 +505,30 @@ function scarab(root) {
   eyes(upper,.224,.053,-.29,.09,0xffc135,false,0x79552c);
 }
 
+function stationDrone(root) {
+  const alloy=gradient(0x40566e,0xb7d3df,[-.29,.38]);
+  const gasket=gradient(0x161e39,0x526b91,[-.42,.28]);
+  const lens=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.35,
+    emissive:0x16cfff,emissiveIntensity:.75});
+  const body=hinge(root,'body',0,0,0);
+  batch(body,skin,[
+    oval([0,0,.064],[.68,.37,.72],alloy,0,22),
+    oval([0,-.16,.045],[.63,.26,.67],gasket,0,20),
+    ...[-1,1].flatMap(side=>[
+      oval([side*.765,-.004,.09],[.38,.23,.49],alloy,side*.11),
+      oval([side*.775,-.168,.09],[.307,.12,.394],gasket),
+    ]),
+  ]);
+  const upper=hinge(body,'upper',0,.09,-.515);
+  const lower=hinge(body,'lower',0,-.12,-.495);
+  const aqua=gradient(0x2862a4,0xbfffe7,[-.22,.12]);
+  const highlight = rgb(0xcafbea);
+  batch(upper,lens,[oval([0,0,-.052],[.44,.143,.16],aqua,0,22),
+    oval([0,.035,-.186],[.113,.091,.055],()=>highlight,0,14)]);
+  batch(lower,skin,[oval([0,0,-.06],[.458,.09,.168],gasket,0,18)]);
+  batch(body,lens,[-1,1].map(side=>oval([side*.801,-.25,.118],[.185,.039,.255],aqua,0,16)));
+}
+
 export function createPatrolModel(species,variant=0) {
   const coat=species==='cat' ? Math.abs(variant)%catCoats.length : 0;
   const key=species==='cat' ? 'cat-'+coat : species;
@@ -514,7 +538,7 @@ export function createPatrolModel(species,variant=0) {
     template.name = species;
     if (species === 'hawk') raptor(template,true);
     else if (species === 'cat') feralCat(template,coat);
-    else ({ fish:snapfish, bat:duskBat, bird:raptor, scarab })[species](template);
+    else ({ fish:snapfish, bat:duskBat, bird:raptor, scarab, drone:stationDrone })[species](template);
     const warning = new THREE.Mesh(warningGeometry,species==='bat'?darkWarning:warningMaterial);
     warning.name = 'Patrol warning';
     warning.position.y = species==='cat' ? .04 : -.66;
@@ -535,7 +559,7 @@ export function createPatrolModel(species,variant=0) {
     }
     part.material = materials.get(original);
   });
-  const wings=['fish','cat','scarab'].includes(species) ? [] : [-1,1].map(side=>({
+  const wings=['fish','cat','scarab','drone'].includes(species) ? [] : [-1,1].map(side=>({
     side, wing:root.getObjectByName('shoulder'+side), tip:root.getObjectByName('wrist'+side),
   }));
   let heat = 0;
