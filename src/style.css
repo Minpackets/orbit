@@ -462,6 +462,11 @@ dialog h2 { font-size:30px }
 .selection-dialog .class-ability { color:#b2e5cc; font-weight:650 }
 .selection-dialog .class-passive { color:#b1c4c6 }
 #race-dialog .race-wardrobe { width:100%; margin-top:8px; justify-content:space-between }
+.race-setup { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:10px 0 }
+#race-dialog .race-setup .launch-option { justify-content:flex-start; min-height:52px; gap:7px; padding:7px 8px }
+#race-dialog .race-setup .map-thumb { display:block; width:28px; height:28px }
+#race-dialog .race-setup .launch-option:disabled { opacity:1 }
+#race-dialog .race-setup .launch-option:disabled .launch-arrow { visibility:hidden }
 
 /* Wardrobe */
 #wardrobe-dialog {

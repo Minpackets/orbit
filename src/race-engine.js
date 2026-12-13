@@ -1,6 +1,7 @@
 import {
   GOAL,
   RACE_COUNTDOWN_SECONDS,
+  RACE_MAP_PROTOCOL,
   EFFECTS,
   RACERS,
   FRUIT_CATCH_RADIUS,
@@ -28,6 +29,7 @@ import { CITY_ROOM_PROTOCOL, cityFruit, cityTrafficHit } from "./city-rules.js";
 import { PORTAL_ROOM_PROTOCOL, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView } from "./portal-rules.js";
 
 const dt = 1 / 30;
+const habitats = ["reef", "garden", "crystal", "ice", "city"];
 const superfruitIntervalTicks = Math.round(SUPERFRUIT_INTERVAL_SECONDS / dt);
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -68,23 +70,30 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   const mode = selectedMode === "deathsnake" ? "deathsnake" : "harvest";
   const room = {
     code,
-    map: ["reef", "garden", "crystal", "ice", "city"].includes(map) ? map : "reef",
+    map: habitats.includes(map) ? map : "reef",
+    seed: Number.isInteger(layoutSeed) ? layoutSeed >>> 0 : 0,
     players: new Map(),
     host: 0,
     phase: "waiting",
     countdown: 0,
   };
-  const seed = Number.isInteger(layoutSeed) ? layoutSeed >>> 0 : 0;
-  const {blockers} = createArenaLayout(room.map,seed);
-  const openings = Array.from({length:4},(_,slot)=>racingOpening(room.map,blockers,slot,mode));
   // Include shifted fruit in subsequent snapshots so a dropped frame can't
   // leave a guest looking at the original spawn position.
   const displaced = new Map();
   const bombs = new Map();
-  const city=room.map==="city";
-  const frost=room.map==="ice" ? createFrostVolley(({x,y,z},victims)=>{
-    publish(room,"frost-impact",{ x,y,z, slots:victims.map(p=>p.slot) });
-  }) : null;
+  let blockers, openings, city, frost;
+  function configureArena(map, seed) {
+    const layout = createArenaLayout(map,seed);
+    openings = Array.from({length:4},(_,slot)=>racingOpening(map,layout.blockers,slot,mode));
+    blockers = layout.blockers;
+    room.map = map;
+    room.seed = seed;
+    city = map === "city";
+    frost = map === "ice" ? createFrostVolley(({x,y,z},victims)=>{
+      publish(room,"frost-impact",{ x,y,z, slots:victims.map(p=>p.slot) });
+    }) : null;
+  }
+  configureArena(room.map,room.seed);
   let nextBombId = 0, nextFruitId = 0;
   function refreshLength(player) {
     const length = roundLength(mode, player.catches, room.elapsed) + player.extra - player.burned;
@@ -92,12 +101,12 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     if (length > MAX_LENGTH) player.extra -= length - MAX_LENGTH;
     player.length = clamp(length,5,MAX_LENGTH);
   }
-  function applyProfile(player, profile, keepClass = false) {
+  function applyProfile(player, profile) {
     const clean = cleanProfile(profile);
     if (room.phase === "playing") {
       clean.cosmetic = player.cosmetic;
       clean.pet = player.pet;
-      if (keepClass) clean.cls = player.cls;
+      clean.cls = player.cls;
     }
     Object.assign(player,clean);
   }
@@ -110,6 +119,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       phase: room.phase,
       ...(room.countdown ? { countdown: room.countdown } : {}),
       host: room.host,
+      map: room.map,
+      seed: room.seed,
       members: [...room.players.values()].map((p) => p.slot),
       profiles: [...room.players.values()].map((p) => ({ slot: p.slot, name: p.name ?? null, skin: p.skin ?? null, cls: p.cls, cosmetic: p.cosmetic, pet: p.pet })),
       winner: room.winner,
@@ -606,7 +617,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }
   }
   function confirmSeat(socket, slot, lanAddress) {
-    send(socket, { type:"joined", slot, code:room.code, map:room.map, mode, seed, lanAddress, protocol:PORTAL_ROOM_PROTOCOL });
+    send(socket, { type:"joined", slot, code:room.code, map:room.map, mode, seed:room.seed, lanAddress, protocol:RACE_MAP_PROTOCOL });
   }
   // Time as 30 Hz steps come due on the wall clock, never as fast as whatever
   // called us: a host tab backgrounded to a 1 Hz timer still simulates every
@@ -646,7 +657,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   }
   return {
     get size() { return room.players.size; },
-    add(socket, lanAddress, protocol = PORTAL_ROOM_PROTOCOL, playerId, profile) {
+    add(socket, lanAddress, protocol = RACE_MAP_PROTOCOL, playerId, profile) {
       if (city && !(protocol >= CITY_ROOM_PROTOCOL)) {
         send(socket,{ type:"error", message:"Reload Orbit Snake to join After Hours." });
         return false;
@@ -714,7 +725,17 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       if (msg.type === "profile") {
         // Names, skins and classes may change between matches; the rebroadcast
         // lobby is what clients render from, and clients ignore swaps mid-race.
-        applyProfile(p,msg,true);
+        applyProfile(p,msg);
+        lobby(room);
+        return;
+      }
+      if (msg.type === "map") {
+        if (p.slot !== room.host || room.phase === "playing" || msg.map === room.map || !habitats.includes(msg.map)) return;
+        if ([...room.players.values()].some(player=>player.protocol<RACE_MAP_PROTOCOL)) {
+          publish(room,"map-blocked",{ message:"Everyone needs the latest Orbit Snake build to change habitats in this room." },socket);
+          return;
+        }
+        configureArena(msg.map,Math.floor(Math.random()*0x100000000));
         lobby(room);
         return;
       }

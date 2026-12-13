@@ -187,8 +187,7 @@ test("Harvest never spawns the Superfruit", t => {
 });
 
 test("Beam bills the purse, grounds its own steering, and adds no speed", t => {
-  const { room, advance, last } = startRoom(t, "harvest", 2);
-  room.add(0, undefined, 2, undefined, { cls: 1 }); // slot 0 wears the Beam class
+  const { room, advance, last } = startRoom(t, "harvest", 2, "reef", [1,0]);
   const me = () => last("frame").players.find(p => p.slot === 0);
   const items = last("items").items;
   for (const item of items) if (item.kind !== "apple") Object.assign(item, { x: 9999, z: 9999 });

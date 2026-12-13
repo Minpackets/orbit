@@ -1,7 +1,67 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
-import { CLASSES } from "../src/race-rules.js";
+import { CLASSES, RACE_MAP_PROTOCOL } from "../src/race-rules.js";
+import { createArenaLayout, racingOpening } from "../src/arena-layout.js";
+
+test("only the host can switch habitats between rounds and the new seed drives the next start", t => {
+  let now = 1000;
+  t.mock.method(performance,"now",()=>now);
+  const messages = [];
+  const room = createRace("A1B2C3","reef",(to,msg)=>messages.push({to,msg}),"deathsnake",42);
+  const last = (to,type) => messages.findLast(entry=>entry.to===to && entry.msg.type===type).msg;
+  room.add("host");
+  room.add("guest");
+  room.input("guest",{ type:"map",map:"city" });
+  room.input("host",{ type:"map",map:"invalid" });
+  assert.equal(room.state.map,"reef");
+  assert.equal(room.state.seed,42);
+
+  room.input("host",{ type:"map",map:"ice" });
+  const ice = last("guest","lobby");
+  assert.equal(ice.map,"ice");
+  assert.equal(last("host","lobby").seed,ice.seed);
+  room.input("guest",{ type:"profile",cls:2 });
+  room.input("host",{ type:"start" });
+  const opening = racingOpening("ice",createArenaLayout("ice",ice.seed).blockers,1,"deathsnake");
+  const spawn = last("guest","frame").players[1];
+  assert.deepEqual([spawn.x,spawn.y,spawn.z,spawn.yaw],[opening.x,opening.y,opening.z,opening.yaw]);
+  assert.deepEqual(last("guest","frame").frost,[0,-1]);
+  assert.equal(last("host","lobby").profiles[1].cls,2);
+
+  room.input("host",{ type:"map",map:"garden" });
+  room.input("guest",{ type:"profile",cls:1 });
+  room.add("guest",undefined,RACE_MAP_PROTOCOL,undefined,{ cls:1 });
+  assert.equal(last("guest","joined").map,"ice");
+  assert.equal(last("guest","joined").seed,ice.seed);
+  assert.equal(last("guest","lobby").profiles[1].cls,2);
+  now += 5000;
+  room.tick();
+  room.state.players.get("host").y = 999;
+  now += 1000 / 30;
+  room.tick();
+  assert.equal(room.state.phase,"finished");
+
+  room.input("host",{ type:"map",map:"city" });
+  room.input("guest",{ type:"profile",cls:1 });
+  assert.equal(last("guest","lobby").map,"city");
+  assert.equal(last("host","lobby").profiles[1].cls,1);
+  room.input("host",{ type:"start" });
+  assert.equal(last("guest","frame").cityTime,0);
+  assert.equal(last("guest","frame").frost,undefined);
+});
+
+test("a guest on an older build keeps the lobby on its current habitat", () => {
+  const messages = [];
+  const room = createRace("A1B2C3","reef",(to,msg)=>messages.push({to,msg}));
+  room.add("host");
+  room.add("guest",undefined,RACE_MAP_PROTOCOL-1);
+  room.input("host",{ type:"map",map:"city" });
+  assert.equal(room.state.map,"reef");
+  assert.deepEqual(messages.at(-1),{
+    to:"host",msg:{ type:"map-blocked",message:"Everyone needs the latest Orbit Snake build to change habitats in this room." },
+  });
+});
 
 test("both race modes count down from five before movement, abilities, or the game clock", t => {
   let now = 1000;

@@ -84,7 +84,7 @@
           </div>
           <div class="launch-options" aria-label="Run setup">
             <button class="launch-option" id="maps-toggle" data-open-maps aria-haspopup="dialog" aria-controls="habitat-dialog"><span class="map-thumb reef-thumb" id="launch-habitat-thumb" aria-hidden="true"></span><span class="launch-label"><small>Habitat</small><strong id="launch-habitat">Neon Reef</strong></span><span class="launch-arrow" aria-hidden="true">›</span></button>
-            <button class="launch-option" id="classes-toggle" aria-haspopup="dialog" aria-controls="class-dialog"><span class="class-icon launch-class-icon" data-ability="boost" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><use href="#class-icon-boost"/></svg></span><span class="launch-label"><small>Class</small><strong id="launch-class">Boost</strong></span><span class="launch-arrow" aria-hidden="true">›</span></button>
+            <button class="launch-option" id="classes-toggle" data-open-classes aria-haspopup="dialog" aria-controls="class-dialog"><span class="class-icon launch-class-icon" data-ability="boost" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><use href="#class-icon-boost"/></svg></span><span class="launch-label"><small>Class</small><strong id="launch-class">Boost</strong></span><span class="launch-arrow" aria-hidden="true">›</span></button>
             <button class="launch-option" data-open-wardrobe aria-haspopup="dialog" aria-controls="wardrobe-dialog"><span id="launch-swatch" class="skin-swatch" aria-hidden="true"></span><span class="launch-label"><small>Wardrobe</small><strong id="launch-look">Classic</strong></span><span class="launch-arrow" aria-hidden="true">›</span></button>
           </div>
           <div class="menu-links">
@@ -207,7 +207,23 @@
           <button class="primary-button" id="create-room">Create room</button>
           <form id="join-form"><label for="room-input">Room code</label><div><input id="room-input" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="A1B2C3"><button id="join-room">Join</button></div></form>
         </section>
-        <section id="race-lobby" hidden><small>ROOM CODE</small><strong id="room-code"></strong><button id="copy-invite">Copy invite</button><p id="room-members"></p><button class="primary-button" id="race-start">Start race</button></section>
+        <section id="race-lobby" hidden>
+          <small>ROOM CODE</small><strong id="room-code"></strong><button id="copy-invite">Copy invite</button>
+          <p id="room-members"></p>
+          <div id="race-setup" class="race-setup">
+            <button type="button" class="launch-option" id="race-class-toggle" data-open-classes aria-haspopup="dialog" aria-controls="class-dialog">
+              <span class="class-icon launch-class-icon" data-ability="boost" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><use href="#class-icon-boost"/></svg></span>
+              <span class="launch-label"><small>Class</small><strong id="race-class-name">Boost</strong></span>
+              <span class="launch-arrow" aria-hidden="true">›</span>
+            </button>
+            <button type="button" class="launch-option" id="race-map-toggle" data-open-maps aria-haspopup="dialog" aria-controls="habitat-dialog" disabled>
+              <span class="map-thumb reef-thumb" id="race-habitat-thumb" aria-hidden="true"></span>
+              <span class="launch-label"><small>Habitat</small><strong id="race-habitat-name">Neon Reef</strong></span>
+              <span class="launch-arrow" aria-hidden="true">›</span>
+            </button>
+          </div>
+          <button class="primary-button" id="race-start">Start race</button>
+        </section>
         <p id="room-info" role="status"></p><button id="back-race" hidden>Back to game</button><button id="exit-room">Return to solo</button>
       </dialog>
       <div class="bottom-bar">

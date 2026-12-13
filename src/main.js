@@ -389,6 +389,9 @@ function selectHabitat(key,seed=Math.floor(Math.random()*0x100000000)) {
   document.querySelector('#map-tag').textContent=data.tag;
   document.querySelector('#launch-habitat').textContent=data.title;
   document.querySelector('#launch-habitat-thumb').className='map-thumb '+key+'-thumb';
+  syncHabitatPicker(key);
+}
+function syncHabitatPicker(key) {
   for (const button of document.querySelectorAll('.map-option[data-map]')) {
     const selected=button.dataset.map===key;
     button.classList.toggle('active',selected);
@@ -1743,7 +1746,7 @@ window.addEventListener('keydown', e => {
   if (race?.countingDown) return;
   keyboard.add(key);
   if (key === 'f') toggleFullscreen();
-  const ability=classAt(soloClass).ability;
+  const ability=classAt(equippedClassIndex()).ability;
   if (key === ability.key && !paused && !gameOver) {
     if (ability.hold) abilityKeyHeld=true;
     else if (!e.repeat) useAbility(ability);
@@ -1752,7 +1755,7 @@ window.addEventListener('keydown', e => {
   if (!race?.joined && key === 'p') setPaused(!paused);
   if (!race?.joined && key === 'r' && !e.repeat && (gameOver || !paused)) startSoloRun();
 });
-window.addEventListener('keyup', e => { const key = e.key.toLowerCase(); keyboard.delete(key); if (key === classAt(soloClass).ability.key) abilityKeyHeld = false; });
+window.addEventListener('keyup', e => { const key = e.key.toLowerCase(); keyboard.delete(key); if (key === classAt(equippedClassIndex()).ability.key) abilityKeyHeld = false; });
 // A tab that loses focus never sees the keyup: drop the held ability on blur.
 window.addEventListener('blur', () => releaseAbility());
 
@@ -1832,11 +1835,15 @@ function pauseForMenu() {
   if (!race?.joined && !paused && !gameOver) setPaused(true);
 }
 for (const button of document.querySelectorAll('[data-open-maps]')) button.addEventListener('click',()=>{
+  if (race?.joined && !race.canChangeMap()) return;
+  syncHabitatPicker(race?.joined ? race.habitat : currentMap);
   pauseForMenu();
   habitatDialog.showModal();
   habitatDialog.querySelector('.map-option.active')?.focus();
 });
-document.querySelector('#classes-toggle').addEventListener('click',()=>{
+for (const button of document.querySelectorAll('[data-open-classes]')) button.addEventListener('click',()=>{
+  if (race?.joined && !race.canChooseClass()) return;
+  syncClasses();
   pauseForMenu();
   classDialog.showModal();
   classDialog.querySelector('.class-option.active')?.focus();
@@ -1861,6 +1868,10 @@ function showTitle(map,seed) {
 document.querySelectorAll('.map-option[data-map]').forEach(button => button.addEventListener('click', () => {
   habitatDialog.close();
   const map=button.dataset.map;
+  if (race?.joined) {
+    race.chooseMap(map);
+    return;
+  }
   if (map===currentMap) return;
   if (app.dataset.screen==='title') {
     showTitle(map);
@@ -1926,6 +1937,7 @@ const abilityPointers=new Set();
 const abilityHeld=()=>abilityKeyHeld || abilityPointers.size>0;
 let profileName=(localStorage.getItem('orbitRacerName')||'').slice(0,16);
 const raceProfiles=new Map();
+const equippedClassIndex=()=>race?.joined ? raceProfiles.get(mySlot)?.cls ?? soloClass : soloClass;
 const skinOf=slot=>Number.isInteger(raceProfiles.get(slot)?.skin)?raceProfiles.get(slot).skin:slot+1;
 const nameOf=slot=>raceProfiles.get(slot)?.name||RACERS[slot].name;
 const cosmeticOf=slot=>raceProfiles.get(slot)?.cosmetic ?? null;
@@ -2015,20 +2027,25 @@ nameField.addEventListener('input',()=>{
 syncLook();
 if(soloSkin) applySoloSkin();
 const launchClassIcon=document.querySelector('.launch-class-icon');
+const raceClassIcon=document.querySelector('#race-class-toggle .class-icon');
 function setClassIcon(icon,ability) {
   icon.dataset.ability=ability;
   icon.querySelector('use').setAttribute('href','#class-icon-'+ability);
 }
 function syncClasses(){
+  const index = equippedClassIndex();
   for (const button of document.querySelectorAll('.class-option')) {
-    const selected=Number(button.dataset.cls)===soloClass;
+    const selected=Number(button.dataset.cls)===index;
     button.classList.toggle('active',selected);
     button.setAttribute('aria-pressed',String(selected));
   }
-  const selectedClass=classAt(soloClass);
-  const ab=selectedClass.ability;
-  document.querySelector('#launch-class').textContent=selectedClass.name;
-  setClassIcon(launchClassIcon,ab.id);
+  const preferred=classAt(soloClass);
+  const equipped=classAt(index);
+  const ab=equipped.ability;
+  document.querySelector('#launch-class').textContent=preferred.name;
+  document.querySelector('#race-class-name').textContent=equipped.name;
+  setClassIcon(launchClassIcon,preferred.ability.id);
+  setClassIcon(raceClassIcon,ab.id);
   // The bottom-bar hint and the pill follow whichever key the chosen class uses.
   const shot=ab.id==='portal'?'fire a portal':'drop a bomb';
   const keycap = { shift: '⇧', ' ': '␣', control: '⌃' }[ab.key] ?? ab.key;
@@ -2039,6 +2056,7 @@ function syncClasses(){
   abilityPill.title = ab.hold ? `Hold ${named} or hold the arena` : `Press ${named} or tap the arena to ${shot}`;
 }
 function setSoloClass(i){
+  if (race?.joined && !race.canChooseClass()) return;
   soloClass=i;localStorage.setItem('orbitSnakeClass',String(i));syncClasses();
   abilityWarmupPending = true;
   if(race?.joined) race.shareProfile();
@@ -2069,7 +2087,7 @@ const arenaHold=document.querySelector('#arena-hold');
 function holdAbility(e){
   if (paused || gameOver || (race?.joined && !race.playing)) return;
   e.preventDefault();
-  const ability=classAt(soloClass).ability;
+  const ability=classAt(equippedClassIndex()).ability;
   if (!ability.hold) { useAbility(ability); return; }
   abilityPointers.add(e.pointerId);
   try { e.currentTarget.setPointerCapture(e.pointerId); } catch {} // Keep the press if capture is unavailable.
@@ -2087,7 +2105,7 @@ function updateAbilityHud(){
   const hidden=!!document.querySelector('#app').dataset.screen||(race?.joined&&!race.playing);
   abilityPill.hidden=hidden;
   if(hidden) return;
-  const ab=classAt(soloClass).ability, beaming=ab.id==='beam';
+  const ab=classAt(equippedClassIndex()).ability, beaming=ab.id==='beam';
   if (ab.id==='portal') {
     const pair=race?.joined ? racePortals.find(portals=>portals.owner===mySlot) : portalView(soloPortals,runTime);
     const cooldown=race?.joined ? racePortalCooldown : runTime<soloPortals.readyAt;
@@ -2125,6 +2143,18 @@ function racerCollar(skin, map) {
   return mesh;
 }
 let localCollar;
+function clearLocalCollar() {
+  if (!localCollar) return;
+  headRoot.remove(localCollar);
+  localCollar.material.dispose();
+  localCollar=null;
+}
+function equipLocalCollar(map) {
+  clearLocalCollar();
+  localCollar=racerCollar(skinOf(mySlot),map);
+  localCollar.name='local-collar';
+  headRoot.add(localCollar);
+}
 function removePeer(peer) {
   if(peer.root!==snakeRoot) {
     // Only dispose materials the peer cloned; the detail mesh shares the
@@ -2264,6 +2294,10 @@ race=setupRooms({
   pause:pauseForMenu,
   map:()=>currentMap,
   layoutSeed:()=>layoutSeed,
+  roomHabitat(map){
+    document.querySelector('#race-habitat-name').textContent=MAPS[map].title;
+    document.querySelector('#race-habitat-thumb').className='map-thumb '+map+'-thumb';
+  },
   input:()=>mixer.open?[0,0,0]:[...axes(), abilityHeld()?1:0], // live axis read for timer-driven steer packets
   join(map,slot,mode,seed){
     delete app.dataset.screen;
@@ -2273,7 +2307,7 @@ race=setupRooms({
     document.querySelector('.status-pill').classList.remove('paused');
     soloArena={map:currentMap,seed:layoutSeed};
     clearSoloSkin(); // race skins clone the base materials, so solo tints must come off first
-    localCollar=racerCollar(skinOf(slot),map);localCollar.name='local-collar';headRoot.add(localCollar);
+    equipLocalCollar(map);
     raceHeadSkin=racerSkin(headMaterial,skinOf(slot),true,MAPS[map].dark);
     raceBodySkin=racerSkin(bodyMaterial,skinOf(slot),false,MAPS[map].dark);
     swapHeadSkin(headRoot,headMaterial,raceHeadSkin);
@@ -2297,9 +2331,19 @@ race=setupRooms({
     }
     raceBeam=0;
   },
-  start(){
+  start(map,seed){
     delete app.dataset.screen;
-    wardrobe.close();clearRace();
+    wardrobe.close();
+    classDialog.close();
+    habitatDialog.close();
+    clearRace();
+    if (map!==currentMap || seed!==layoutSeed) {
+      equipLocalCollar(map);
+      buildMap(map,seed);
+      arenaTexturesReady.then(()=>{
+        if (race?.countingDown && currentMap===map && layoutSeed===seed) animate.lastDraw=undefined;
+      });
+    }
     keyboard.clear();releaseJoy();releaseAbility();
     soloEffect=null;setScore(0);runTime=0;effectHud(null,0);reskinRace();
     raceBoost=0;raceBeam=0;boostOn=false;beamOn=false;soloBeam.reset();
@@ -2313,6 +2357,7 @@ race=setupRooms({
   members(slots){ for(const [slot,peer] of peers)if(!slots.includes(slot)){removePeer(peer);peers.delete(slot);}},
   profiles(entries,apply){
     for(const entry of entries)if(Number.isInteger(entry?.slot))raceProfiles.set(entry.slot,entry);
+    syncClasses();
     if(apply) {
       reskinRace(); // between matches only; rooms.js withholds this mid-race
       abilityWarmupPending = true;
@@ -2468,15 +2513,18 @@ race=setupRooms({
     }
   },
   leave(){
+    classDialog.close();
+    habitatDialog.close();
     clearRace();
     raceBoost=0;raceBeam=0;boostOn=false;beamOn=false;soloBeam.reset();
     swapHeadSkin(headRoot,raceHeadSkin,headMaterial);
     bodyMesh.material=bodyMaterial;
     raceHeadSkin.dispose();raceBodySkin.dispose();
     const {map,seed}=soloArena;
-    headRoot.remove(localCollar);localCollar.material.dispose();localCollar=null;
+    clearLocalCollar();
     document.body.classList.remove('racing');document.querySelector('#mode').textContent='SOLO RUN';
     showTitle(map,seed);
+    syncClasses();
     applySoloCosmetic(progression.equipped);
     applySoloPet(progression.equippedPet);
   }

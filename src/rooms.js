@@ -1,4 +1,4 @@
-import { GOAL, MAX_LENGTH, MODE_NAMES, SUPERFRUIT_INTERVAL_SECONDS, classAt } from "./race-rules.js";
+import { GOAL, MAX_LENGTH, MODE_NAMES, RACE_MAP_PROTOCOL, SUPERFRUIT_INTERVAL_SECONDS, classAt } from "./race-rules.js";
 import { FROST_ROOM_PROTOCOL } from "./frost-arena.js";
 import { CITY_ROOM_PROTOCOL } from "./city-rules.js";
 import { PORTAL_ROOM_PROTOCOL } from "./portal-rules.js";
@@ -29,6 +29,8 @@ export function setupRooms(game) {
   const start = document.querySelector("#race-start");
   const field = document.querySelector("#room-input");
   const identity = document.querySelector("#race-profile");
+  const raceSetup = document.querySelector("#race-setup");
+  const habitatButton = document.querySelector("#race-map-toggle");
   const board = document.querySelector("#standings");
   const countdownPanel = document.querySelector("#race-countdown");
   const countdownLabel = countdownPanel.querySelector("span");
@@ -41,7 +43,9 @@ export function setupRooms(game) {
     boardText = "";
   const scores = new Map();
   let countdown = 0, countdownTimer;
-  let inviteHost, mode;
+  let inviteHost, mode, roomMap, roomSeed, roomProtocol, hostSlot;
+  const canChooseClass = () => joined && phase !== "playing";
+  const canChangeMap = () => canChooseClass() && hostSlot === slot && roomProtocol >= RACE_MAP_PROTOCOL;
   const modes = document.querySelector("#room-modes");
   const selectedMode = () => modes.querySelector(":checked").value;
   function displayMode(value) {
@@ -118,7 +122,7 @@ export function setupRooms(game) {
       document.querySelector("#racer-name").focus();
       return;
     }
-    const request = { type, protocol:PORTAL_ROOM_PROTOCOL, code:roomCode, playerId, profile, map:game.map(), seed:game.layoutSeed(), mode:selectedMode() };
+    const request = { type, protocol:RACE_MAP_PROTOCOL, code:roomCode, playerId, profile, map:game.map(), seed:game.layoutSeed(), mode:selectedMode() };
     info.textContent = "Connecting…";
     function receive(m) {
       if (attempt !== id) return;
@@ -144,6 +148,10 @@ export function setupRooms(game) {
         inviteHost = m.lanAddress;
         slot = m.slot;
         code = m.code;
+        roomMap = m.map;
+        roomSeed = m.seed;
+        roomProtocol = m.protocol;
+        game.roomHabitat(roomMap);
         joinPanel.hidden = true;
         lobby.hidden = false;
         document.querySelector("#room-code").textContent = code;
@@ -154,6 +162,15 @@ export function setupRooms(game) {
       if (m.type === "lobby") {
         const before = phase;
         phase = m.phase;
+        hostSlot = m.host;
+        if (typeof m.map === "string" && Number.isInteger(m.seed) && (m.map !== roomMap || m.seed !== roomSeed)) {
+          roomMap = m.map;
+          roomSeed = m.seed;
+          game.roomHabitat(roomMap);
+        }
+        raceSetup.hidden = phase === "playing";
+        habitatButton.disabled = !canChangeMap();
+        habitatButton.querySelector("small").textContent = hostSlot === slot ? "Habitat" : "Host habitat";
         if (phase === "finished" && before === "playing") {
           const won = m.result ? m.result.survivors.includes(slot) : m.winner === slot;
           game.finish(won);
@@ -190,7 +207,7 @@ export function setupRooms(game) {
           if (before !== "playing") {
             outcome.close();
             boardText = "";
-            game.start();
+            game.start(roomMap,roomSeed);
             if (!countdown) game.go(mode);
             dialog.close();
             board.hidden = false;
@@ -205,6 +222,7 @@ export function setupRooms(game) {
           if (!outcome.open && !dialog.open) dialog.showModal();
         }
       }
+      if (m.type === "map-blocked") info.textContent = m.message;
       if (m.type === "countdown" && phase === "playing") showCountdown(m.seconds);
       if (m.type === "items") game.items(m.items);
       if (m.type === "drop") game.drop(m.item);
@@ -338,6 +356,12 @@ export function setupRooms(game) {
       return phase === "playing" && !countdown;
     },
     get countingDown() { return phase === "playing" && countdown > 0; },
+    get habitat() { return roomMap; },
+    canChooseClass,
+    canChangeMap,
+    chooseMap(map) {
+      if (canChangeMap() && map !== roomMap) socket?.send({ type:"map", map });
+    },
     shareProfile() {
       if (joined) socket?.send({ type: "profile", ...game.profile() });
     },
