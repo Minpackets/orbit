@@ -516,7 +516,7 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     }),stalEntries,e=>e);
   }
   if (key==='city') {
-    cityScenery=createCityScenery(MOBILE,reducedMotion);
+    cityScenery=createCityScenery(MOBILE,reducedMotion,surface('after-hours-panorama',1,1));
     sidewalkCats=createSidewalkCats(world,MOBILE,stages.at(-1).hazards);
     sidewalkCats.update(0,reducedMotion);
     world.add(cityScenery.root);
@@ -529,7 +529,7 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     mapVisuals.push(tombScenery.root);
     habitatSolids=tombScenery.solids;
   } else if (key==='station') {
-    stationScenery=createStationScenery(blockers,MOBILE,reducedMotion,layoutSeed);
+    stationScenery=createStationScenery(blockers,MOBILE,reducedMotion,layoutSeed,surface('kepler-panorama',1,1));
     world.add(stationScenery.root);
     mapVisuals.push(stationScenery.root);
     habitatSolids=stationScenery.solids;
@@ -669,6 +669,7 @@ const uiTextures=[
 for (const [variable,file] of uiTextures)
   document.documentElement.style.setProperty(variable,`url("${textureURL(file)}")`);
 const imageURLs=[...uiTextures.map(([,file])=>file),'reef','garden','garden-lawn','ice-frost','scales',
+  'kepler-panorama','after-hours-panorama',
   ...produce.map(model=>model.userData.name.toLowerCase()),
 ].map(textureURL);
 const levelText = document.querySelector('#level');

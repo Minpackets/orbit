@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createCityBoundary } from './city-boundary.js';
+import { createArenaBackdrop, createLightPools } from './arena-backdrop.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildVehicle, buildWheel, vehicleTrim } from './city-vehicles.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -10,29 +11,6 @@ import { CITY_BINS, CITY_BOUNDS, CITY_BRIDGE, CITY_BUILDINGS, CITY_CARS, CITY_DU
 const floor=CITY_BOUNDS.floor;
 const solid=(color,settings={})=>new THREE.MeshStandardMaterial({color,roughness:.78,...settings});
 const detail=(x,y,z,w,h,d,color)=>({x,y,z,w,h,d,color});
-
-function citySky() {
-  const material=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,
-    vertexShader:`varying vec3 direction;
-      void main(){direction=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying vec3 direction;
-      void main(){
-        vec3 ray=normalize(direction);
-        float sky=smoothstep(-.11,.79,ray.y);
-        vec3 color=mix(vec3(.49,.31,.30),vec3(.041,.083,.16),sky);
-        float sun=clamp(dot(ray,normalize(vec3(-.37,.14,-1.))),0.,1.);
-        color+=vec3(.62,.24,.086)*pow(sun,11.)+vec3(.94,.52,.23)*pow(sun,530.);
-        float layers=sin(ray.x*15.+ray.y*75.)*.55+sin(ray.z*16.+ray.y*111.)*.24;
-        color+=vec3(.075,.043,.048)*smoothstep(.37,.75,layers)*(1.-sky);
-        gl_FragColor=vec4(color,1.);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
-  const sky=new THREE.Mesh(new THREE.SphereGeometry(135,28,16),material);
-  sky.renderOrder=-5;
-  return sky;
-}
 
 function cityWall() {
   const material=solid(0xffffff,{roughness:.89});
@@ -47,10 +25,11 @@ function cityWall() {
       vec2 brick=p/vec2(.94,.42);
       brick.x+=.5*mod(floor(brick.y),2.);
       vec2 edge=abs(fract(brick)-.5);
-      float gap=smoothstep(.443,.481,max(edge.x,edge.y));
+      float mortar=smoothstep(.448,.484,max(edge.x,edge.y));
       float variance=fract(sin(dot(floor(brick),vec2(19.31,44.87)))*43758.54);
-      diffuseColor.rgb*=.81+.25*variance+.11*gap;
-      diffuseColor.rgb*=.70+.30*smoothstep(-14.,2.,wallPoint.y);
+      float streaks=.93+.07*sin(p.x*4.9+sin(p.x*13.3)*.22+p.y*.31);
+      diffuseColor.rgb*=mix((.75+.34*variance)*streaks,.58,mortar*(1.-smoothstep(.18,.55,fwidth(brick.x))));
+      diffuseColor.rgb*=.72+.28*smoothstep(-14.,3.,wallPoint.y);
     `);
   };
   return material;
@@ -62,9 +41,12 @@ function pavement() {
   const ctx=canvas.getContext('2d');
   const image=ctx.createImageData(256,256);
   let seed=4913;
-  for (let i=0;i<image.data.length;i+=4) {
+  for (let y=0;y<256;y++) for (let x=0;x<256;x++) {
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-    const grain=150+((seed>>>25)&63);
+    const roll=2*Math.PI/256;
+    const wear=17*Math.sin(x*roll*2+Math.sin(y*roll*3)*.6)*Math.cos(y*roll*2);
+    const grain=160+wear+((seed>>>25)&63);
+    const i=(y*256+x)*4;
     image.data[i]=grain;image.data[i+1]=grain;image.data[i+2]=grain;image.data[i+3]=255;
   }
   ctx.putImageData(image,0,0);
@@ -72,7 +54,7 @@ function pavement() {
   map.colorSpace=THREE.SRGBColorSpace;
   map.wrapS=map.wrapT=THREE.RepeatWrapping;
   map.repeat.set(23,30);
-  const material=solid(0x393e4a,{map,roughness:.75});
+  const material=solid(0x434450,{map,roughness:.57,metalness:.07});
   material.userData.ownsMap=true;
   return material;
 }
@@ -107,7 +89,7 @@ function storefrontSigns() {
   return mesh;
 }
 
-export function createCityScenery(mobile,reducedMotion) {
+export function createCityScenery(mobile,reducedMotion,panorama) {
   const root=new THREE.Group();
   root.name='City street and alleys';
   const boundary=createCityBoundary(reducedMotion);
@@ -124,13 +106,13 @@ export function createCityScenery(mobile,reducedMotion) {
     parent.add(mesh);
     return mesh;
   }
-  root.add(citySky());
+  root.add(createArenaBackdrop('After Hours skyline panorama',panorama,{heading:.65,horizon:.35,exposure:.92}));
   const ground=new THREE.Mesh(new THREE.PlaneGeometry(146,174).rotateX(-Math.PI/2),pavement());
   ground.position.y=floor-.01;
   root.add(ground);
 
   const concrete=[], buildings=[], trim=[], windows=[], lamps=[], roofStuff=[], pipes=[], piles=[];
-  const roadMarks=[];
+  const roadMarks=[], pools=[], puddles=[];
   for (const side of [-1,1]) {
     concrete.push(detail(side*18.4,floor+.069,0,19.6,.15,73,0x6a6c72));
     concrete.push(detail(side*(CITY_ROAD.halfWidth+1),floor+.16,0,.28,.28,72,0xb39b86));
@@ -138,8 +120,21 @@ export function createCityScenery(mobile,reducedMotion) {
     for (const z of [-23,-12,12,23]) {
       const x=side*10.35;
       pipes.push(detail(x,-10.53,z,.21,4.9,.21,0x4b4e59));
-      trim.push(detail(x-side*.56,-8.13,z,1.3,.11,.11,0x434651));
-      lamps.push(detail(x-side*1.13,-8.18,z,.60,.115,.32,0xffc580));
+      const arm=detail(x-side*.62,-8.13,z,1.55,.11,.11,0x434651);
+      arm.roll=-side*.075;
+      trim.push(arm,detail(x-side*1.32,-8.14,z,.73,.18,.4,0x343e4a));
+      lamps.push(detail(x-side*1.32,-8.254,z,.62,.045,.31,0xffdfa0));
+      pools.push({x:x-side*4.1,y:floor+.052,z,width:11,depth:10,color:0xffb35d,intensity:.30});
+      pools.push({x:x+side*.93,y:floor+.153,z,width:5,depth:7,color:0xffc884,intensity:.26});
+      puddles.push({x:side*5.4,z:z+(side>0?1.7:-1.3),width:1.25,depth:2.65});
+    }
+    for (const z of [-27.4,-5.2,8.4,24.4]) {
+      const x=side*7.72;
+      roadMarks.push(detail(x,floor+.014,z,.64,.025,.86,0x232932));
+      for (let i=-2;i<=2;i++) roadMarks.push(detail(x,floor+.029,z+i*.13,.54,.012,.043,0x58616a));
+    }
+    for (const z of [-28,-2,18,28]){
+      roadMarks.push(detail(side*8.11,floor+.031,z,.13,.026,2.3,0xb6a586));
     }
   }
   for (let z=-32;z<=32;z+=4.4) {
@@ -149,11 +144,6 @@ export function createCityScenery(mobile,reducedMotion) {
     concrete.push(detail(-14,floor+.069,side*59,11,.15,44,0x565964));
     concrete.push(detail(14,floor+.069,side*59,11,.15,44,0x565964));
     for (let z=39;z<82;z+=4.4) roadMarks.push(detail(0,floor+.016,side*z,.18,.023,2.3,0xc69b63));
-    for (let i=0;i<5;i++) {
-      const height=18+(i*13)%18;
-      const x=(i-2)*7.35+side*2;
-      buildings.push(detail(x,floor+height/2,side*(76+i%2*4),6.5,height,7,0x444753+i*0x030308));
-    }
   }
   for (const z of CITY_ROAD.crossings) {
     for (let x=-7.57;x<=7.6;x+=1.09) roadMarks.push(detail(x,floor+.022,z,.55,.024,2.20,0xd4cbc0));
@@ -165,6 +155,10 @@ export function createCityScenery(mobile,reducedMotion) {
     trim.push(detail(x,top-.04,z,width+.26,.24,depth+.27,building.trim));
     trim.push(detail(street-side*.04,-9.45,z,.13,.34,depth,building.trim));
     trim.push(detail(street-side*.06,-11.55,z,.18,2.35,depth-.64,0x272731));
+    pools.push({x:street-side*1.16,y:floor+.153,z:z+1,width:5.75,depth:7.2,color:neon,intensity:.40});
+    pools.push({x:side*6.7,y:floor+.052,z:z+1.2,width:3.8,depth:7.8,color:neon,intensity:.32});
+    puddles.push({x:side*7.09,z:z+1.7,width:1.42,depth:2.2});
+    lamps.push(detail(street-side*.117,-9.91,z,.045,.093,5.28,neon));
     for (let row=0;floor+4.95+row*2.48<top-1.0;row++) {
       const y=floor+4.95+row*2.48;
       for (let column=0;column<5;column++) {
@@ -181,8 +175,16 @@ export function createCityScenery(mobile,reducedMotion) {
       }
     }
     for (let column=0;column<4;column++) {
-      windows.push(detail(street-side*.144,-11.37,z+(column-1.5)*3.14,.127,1.83,2.59,column===2?0xb89668:0x6d837f));
+      const zz=z+(column-1.5)*3.14;
+      windows.push(detail(street-side*.144,-11.37,zz,.127,1.83,2.59,column===2?0xc29b74:0x708d83));
+      trim.push(detail(street-side*.223,-11.38,zz,.095,1.93,.07,0x343943));
+      trim.push(detail(street-side*.225,-11.77,zz,.105,.075,2.65,building.trim));
+      if (column===2) lamps.push(detail(street-side*.259,-11.68,zz+.23,.09,.055,.065,neon));
     }
+    const kioskZ=z-5.64;
+    trim.push(detail(street-side*.20,-11.82,kioskZ,.34,1.48,.82,0x292c42));
+    lamps.push(detail(street-side*.38,-11.65,kioskZ,.025,.72,.55,neon));
+    trim.push(detail(street-side*.40,-12.15,kioskZ,.062,.08,.55,0x566575));
     for (let i=0;i<9;i++) {
       const stripe=detail(street-side*.67,-9.88,z+(i-4)*.60,1.22,.135,.585,i%2?neon:0xd2c2a6);
       stripe.roll=-side*.20;
@@ -190,6 +192,11 @@ export function createCityScenery(mobile,reducedMotion) {
     }
     roofStuff.push(detail(x+1,top+.56,z-.5,2.7,1.16,2.35,0x666d77));
     roofStuff.push(detail(x+1,top+1.17,z-.5,2.84,.11,2.42,0xa9a1a0));
+    for (let i=0;i<6;i++) {
+      roofStuff.push(detail(x+.76+(i-2.5)*.32,top+1.232,z-.5,.081,.028,1.81,0x3b4652));
+    }
+    roofStuff.push(detail(x-side*2.4,top+.23,z+depth*.26,1.08,.5,2.7,0x646c78));
+    pipes.push(detail(x-side*2.4,top+.49,z+depth*.26,.13,.12,2.7,0x92a0b2));
     pipes.push(detail(x+width*.29,top+1.47,z-depth*.25,.145,2.84,.145,0x555f72));
     // Narrow fire-escape landings and a ladder on the side facing the alley.
     const escapeX=street+side*2.42, escapeZ=z+depth/2+.37;
@@ -203,22 +210,30 @@ export function createCityScenery(mobile,reducedMotion) {
   const bridge=CITY_BRIDGE;
   buildings.push(detail(bridge.x,bridge.y,bridge.z,bridge.width,bridge.height,bridge.depth,0x647380));
   for (const side of [-1,1]) {
-    trim.push(detail(0,bridge.y-1.11,bridge.z+side*1.89,bridge.width+.12,.16,.26,0x7c8b9b));
-    for (let i=-6;i<=6;i++) windows.push(detail(i*2.06,bridge.y+.13,bridge.z+side*1.843,1.54,.94,.11,
-      i%3 ? 0x68889b : 0xc39e71));
-  }
-  for (let i=0;i<23;i++) {
-    const side=i%2 ? -1 : 1;
-    const x=side*(18+(i*17)%39),z=(i*13)%110-55;
-    if (Math.abs(x)<36 && Math.abs(z)<37) continue;
-    const h=20+(i*5.7)%26;
-    buildings.push(detail(x,floor+h*.5,z,6+i%5,h,7+i%7,0x424b60+(i%3)*0x050505));
+    const face=bridge.z+side*1.89;
+    trim.push(detail(0,bridge.y-1.11,face,bridge.width+.12,.16,.26,0x7c8b9b));
+    trim.push(detail(0,bridge.y+.96,face,bridge.width,.19,.24,0x465664));
+    lamps.push(detail(0,bridge.y-.86,face,.76,.09,.14,0xffc890));
+    for (let i=-6;i<=6;i++) {
+      const x=i*2.06;
+      windows.push(detail(x,bridge.y+.13,face,1.54,.94,.11,i%3 ? 0x68889b : 0xc39e71));
+      trim.push(detail(x,bridge.y+.12,face+side*.065,.065,.94,.052,0x59616b));
+      const brace=detail(x,bridge.y-.72,face+side*.03,1.57,.085,.12,0x465160);
+      brace.roll=(i%2===0 ? 1 : -1)*.30;
+      trim.push(brace);
+    }
   }
   for (const side of [-1,1]) {
     for (const z of [-36.6,36.6]) {
       const x=side*10.4;
       buildings.push(detail(x,-4.6,z,2.7,16.8,2.8,0x595663));
+      const entryX=x-side*1.37;
+      trim.push(detail(x,-11.7,z,2.83,.46,2.94,0x43434b));
+      trim.push(detail(x,2.8,z,2.85,.42,2.88,0x73727b));
+      trim.push(detail(entryX,-5.65,z,.07,4.3,1.14,0x384652));
+      lamps.push(detail(entryX-side*.056,-6.5,z,.026,2.56,.13,0xf4b66c));
       lamps.push(detail(x,-8.55,z-side*.08,.68,.32,.26,0xe2a978));
+      pools.push({x:x-side*3.0,y:floor+.052,z,width:8.2,depth:9.5,color:0xffc496,intensity:.27});
     }
   }
   for (const z of [-36.6,36.6]) trim.push(detail(0,3.35,z,23,2.0,2.3,0x575d6c));
@@ -228,11 +243,17 @@ export function createCityScenery(mobile,reducedMotion) {
   batch('Sidewalks and curbs',new THREE.BoxGeometry(),solid(0xffffff),concrete);
   batch('Crosswalks and lane paint',new THREE.BoxGeometry(),solid(0xffffff,{roughness:.89}),roadMarks);
   batch('Cornices and fire escapes',new THREE.BoxGeometry(),solid(0xffffff,{roughness:.65}),trim);
-  batch('Windows',new THREE.BoxGeometry(),solid(0xffffff,{roughness:.37,metalness:.10,emissive:0x483f39,emissiveIntensity:.24}),windows);
+  const glazing=solid(0xffffff,{roughness:.24,metalness:.11});
+  glazing.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+      float warm=smoothstep(.045,.28,diffuseColor.r);
+      totalEmissiveRadiance+=diffuseColor.rgb*(.15+warm*.72);`);
+  };
+  batch('Windows and lit interiors',new THREE.BoxGeometry(),glazing,windows);
   batch('Roof vents',new THREE.BoxGeometry(),solid(0xffffff),roofStuff);
   batch('Street posts',new THREE.CylinderGeometry(.5,.5,1,8),solid(0xffffff,{metalness:.25}),pipes);
   batch('Streetlight glow',new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),lamps);
-  root.add(storefrontSigns());
+  root.add(storefrontSigns(),cityPuddles(puddles),createLightPools('Wet reflections from the signs and lamps',pools,{wet:true}));
 
   const dumpsters=[],lids=[],cans=[],caps=[];
   for (const {x,z,width,height,depth} of CITY_DUMPSTERS) {
@@ -281,6 +302,26 @@ export function createCityScenery(mobile,reducedMotion) {
   return {root,solids,update};
 }
 
+function cityPuddles(entries) {
+  const parts=entries.map(({x,z,width,depth},index)=>{
+    const shape=new THREE.CircleGeometry(1,16);
+    const points=shape.attributes.position;
+    for (let i=1;i<points.count;i++) {
+      const angle=Math.atan2(points.getY(i),points.getX(i));
+      const ripple=1+.15*Math.sin(3*angle+index*1.65)+.1*Math.cos(5*angle-index*.83);
+      points.setXY(i,points.getX(i)*ripple*width,points.getY(i)*ripple*depth);
+    }
+    return shape.rotateX(-Math.PI/2).translate(x,floor+.041,z);
+  });
+  const mesh=new THREE.Mesh(mergeGeometries(parts),new THREE.MeshBasicMaterial({
+    color:0x434458,transparent:true,opacity:.36,depthWrite:false,
+  }));
+  mesh.name='Standing rainwater';
+  mesh.renderOrder=-2;
+  parts.forEach(part=>part.dispose());
+  return mesh;
+}
+
 function createTraffic(mobile) {
   const root=new THREE.Group();root.name='Moving city traffic';
   const finishes=vehicleTrim();
@@ -308,8 +349,9 @@ function createTraffic(mobile) {
   const wheels=fleetBatch(buildWheel(mobile),finishes,CITY_CARS.length*4,'Spinning wheels');
   wheels.layers.set(PORTAL_DETAIL_LAYER);
   const shadow=streetGlow('Car shadows',0x100c18,.55,0);
-  const headlights=streetGlow('Headlight pools',0xffd5a2,.35,1);
-  const animated=[...batches,shadow,headlights];
+  const headlights=streetGlow('Headlight reflections',0xffd9a5,.36,1);
+  const taillights=streetGlow('Tail light reflections',0xff3a35,.24,0);
+  const animated=[...batches,shadow,headlights,taillights];
   const vehicle=new THREE.Object3D(), wheel=new THREE.Object3D(), wheelMatrix=new THREE.Matrix4();
   function update(time) {
     for (const [i,car] of CITY_CARS.entries()) {
@@ -341,6 +383,11 @@ function createTraffic(mobile) {
       vehicle.scale.set(2.55,1,4.5);
       vehicle.updateMatrix();
       headlights.setMatrixAt(i,vehicle.matrix);
+      vehicle.position.z=z-(car.lane ? 1 : -1)*3.55*car.length;
+      vehicle.position.y=floor+.05;
+      vehicle.scale.set(1.21,1,1.9);
+      vehicle.updateMatrix();
+      taillights.setMatrixAt(i,vehicle.matrix);
     }
     for (const mesh of animated) mesh.instanceMatrix.needsUpdate=true;
   }

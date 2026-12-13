@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createArenaBackdrop, createLightPools } from './arena-backdrop.js';
 import { createStationLasers } from './station-lasers.js';
 import { createStationLaserEffects } from './station-laser-effects.js';
 import {
@@ -63,132 +64,103 @@ function metalFinish() {
   return panelFinish;
 }
 
-function addExterior(root,mobile) {
-  const field = [], colors = [], sizes = [];
-  const count = mobile ? 1250 : 2000, goldenAngle=Math.PI*(3-Math.sqrt(5));
-  const blue=new THREE.Color(0x96c3ff), warm=new THREE.Color(0xffd49a), white=new THREE.Color(0xf6faff);
-  for (let i=0;i<count;i++) {
-    const y=1-2*(i+.5)/count, radius=Math.sqrt(1-y*y), a=i*goldenAngle;
-    field.push(119*radius*Math.cos(a),119*y,119*radius*Math.sin(a));
-    const color=(i%11===0 ? blue : i%13===0 ? warm : white).clone();
-    color.multiplyScalar(.55+.45*((i*53)%101)/100).toArray(colors,i*3);
-    sizes.push(i%23===0 ? 3.6 : i%7===0 ? 2.55 : 1.55+((i*19)%11)*.07);
+const skyHeading=.005, skyHorizon=.53;
+
+function starGlints() {
+  // Bright stars marked in the sky artwork. Their diffraction spikes stay
+  // sharp at the window even when the panorama is magnified on a phone.
+  const sites=[
+    [.113,.254,16,0xc3edff],[.307,.079,15,0xc7d5ff],[.707,.101,19,0xcaf0ff],
+    [.738,.561,15,0xc7e9ff],[.595,.798,16,0x9be1ff],[.216,.685,16,0xffdfae],
+    [.932,.340,13,0xffdda1],[.409,.232,13,0xd5d5ff],[.337,.433,12,0x99ddff],
+    [.652,.400,12,0xb8e6ff],[.563,.261,11,0xe1e6ff],[.422,.505,10,0xd8e5ff],
+    [.621,.629,11,0xb0f4ff],[.172,.473,10,0xffd5b7],[.820,.744,11,0xc9ecff],
+  ];
+  const positions=[], colors=[], diameters=[];
+  for (const [u,v,size,color] of sites) {
+    const azimuth=((u-.007)/.986-skyHeading)*turn;
+    const altitude=(1-v-skyHorizon)*Math.PI;
+    const plane=Math.cos(altitude);
+    positions.push(plane*Math.cos(azimuth),Math.sin(altitude),plane*Math.sin(azimuth));
+    new THREE.Color(color).toArray(colors,colors.length);
+    diameters.push(size);
   }
-  const stars=new THREE.BufferGeometry();
-  stars.setAttribute('position',new THREE.Float32BufferAttribute(field,3));
-  stars.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  stars.setAttribute('diameter',new THREE.Float32BufferAttribute(sizes,1));
-  root.add(new THREE.Points(stars,new THREE.ShaderMaterial({
-    vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geometry.setAttribute('diameter',new THREE.Float32BufferAttribute(diameters,1));
+  const glints=new THREE.Points(geometry,new THREE.ShaderMaterial({
+    vertexColors:true,transparent:true,depthWrite:false,toneMapped:false,blending:THREE.AdditiveBlending,
     vertexShader:/* glsl */`
       attribute float diameter;
       varying vec3 tint;
       void main() {
         tint=color;
+        vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.0);
+        gl_Position=clip.xyww;
         gl_PointSize=diameter;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
       }
     `,
     fragmentShader:/* glsl */`
       varying vec3 tint;
       void main() {
-        float r=length(gl_PointCoord-.5);
-        float alpha=1.0-smoothstep(.11,.51,r);
-        gl_FragColor=vec4(tint,alpha);
-        #include <colorspace_fragment>
-      }
-    `,
-  })));
-  const globe=new THREE.Mesh(new THREE.SphereGeometry(25,mobile?24:40,mobile?16:24),
-    new THREE.ShaderMaterial({
-      vertexShader:/* glsl */`
-        varying vec3 land;
-        void main() {
-          land = normalize(position);
-          gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);
-        }
-      `,
-      fragmentShader:/* glsl */`
-        varying vec3 land;
-        float hash(vec3 p) {
-          p=fract(p*.3183099+vec3(.19,.27,.43))*17.0;
-          return fract(p.x*p.y*p.z*(p.x+p.y+p.z));
-        }
-        float noise(vec3 p) {
-          vec3 t=fract(p), i=floor(p);
-          t=t*t*(3.0-2.0*t);
-          return mix(
-            mix(mix(hash(i),hash(i+vec3(1,0,0)),t.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),t.x),t.y),
-            mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),t.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),t.x),t.y),t.z
-          );
-        }
-        void main() {
-          vec3 p=normalize(land);
-          float relief=noise(p*4.1)*.57+noise(p*12.7)*.29+noise(p*38.0)*.14;
-          float flow=noise(p*8.0+relief*1.65)*.63+noise(p*29.0+relief*3.5)*.37;
-          vec3 ocean=mix(vec3(.013,.056,.18),vec3(.05,.23,.46),relief);
-          vec3 landColor=mix(vec3(.065,.28,.23),vec3(.16,.34,.30),flow);
-          vec3 color=mix(ocean,landColor,smoothstep(.51,.63,relief));
-          color=mix(color,vec3(.74,.86,.96),smoothstep(.54,.72,flow)*.76);
-          float day=.07+.93*smoothstep(-.22,.76,dot(p,normalize(vec3(.56,.36,.68))));
-          gl_FragColor=vec4(color*day,1.0);
-          #include <colorspace_fragment>
-        }
-      `,
-    }));
-  // The blue planet is visible from the opening tangent through the outer windows.
-  globe.position.set(-99,11,55);
-  globe.rotation.z=.38;
-  root.add(globe);
-  const atmo=new THREE.Mesh(new THREE.SphereGeometry(25.9,24,16),new THREE.ShaderMaterial({
-    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
-    vertexShader:/* glsl */`
-      varying float rim;
-      void main() {
-        vec4 eye=modelViewMatrix*vec4(position,1.0);
-        rim=1.0-max(dot(normalize(normalMatrix*normal),normalize(-eye.xyz)),0.0);
-        gl_Position=projectionMatrix*eye;
-      }
-    `,
-    fragmentShader:/* glsl */`
-      varying float rim;
-      void main() {
-        gl_FragColor=vec4(.15,.48,1.0,pow(clamp(rim,0.0,1.0),4.0)*.48);
+        vec2 p=abs(gl_PointCoord*2.0-1.0);
+        float r2=dot(p,p);
+        float core=exp(-23.0*r2);
+        float haze=exp(-8.0*r2)*.19;
+        float rays=.30*(exp(-36.0*p.x-4.9*p.y)+exp(-36.0*p.y-4.9*p.x));
+        float edge=1.0-smoothstep(.70,1.0,length(p));
+        gl_FragColor=vec4(tint,clamp((core+haze+rays)*edge,0.0,1.0));
         #include <colorspace_fragment>
       }
     `,
   }));
-  atmo.position.copy(globe.position);
-  root.add(atmo);
+  glints.name='Sharp starlight diffraction';
+  glints.frustumCulled=false;
+  glints.renderOrder=-9;
+  return glints;
 }
 
-function cargoFleets(root) {
-  const parts=[], colors=[];
-  function panel(geometry,color) {
-    const paint = new THREE.Color(color);
-    const buffer=[];
-    for (let i=0;i<geometry.attributes.position.count;i++) buffer.push(paint.r,paint.g,paint.b);
+function cargoFleets(root,mobile) {
+  const panels=[], fixtures=[];
+  const radial=mobile ? 16 : 24;
+  function paint(geometry,color,parts=panels) {
+    const tint=new THREE.Color(color), buffer=[];
+    for (let i=0;i<geometry.attributes.position.count;i++) buffer.push(tint.r,tint.g,tint.b);
     geometry.setAttribute('color',new THREE.Float32BufferAttribute(buffer,3));
     parts.push(geometry);
   }
-  panel(new THREE.CylinderGeometry(2.12,2.12,2.45,12),0x3f5667);
-  panel(new THREE.CylinderGeometry(1.82,2.12,.38,12).translate(0,1.395,0),0xe9b458);
-  panel(new THREE.CylinderGeometry(2.12,1.75,.34,12).translate(0,-1.38,0),0x9f6132);
-  panel(new THREE.CylinderGeometry(2.18,2.18,.26,12).translate(0,-.58,0),0x232f3a);
-  panel(new THREE.CylinderGeometry(2.18,2.18,.21,12).translate(0,.7,0),0x29383e);
-  for (const side of [-1,1]) {
-    panel(new THREE.BoxGeometry(2.15,1.05,.22).translate(0,.17,side*1.92),0xc49450);
-    panel(new THREE.BoxGeometry(1.72,.13,.25).translate(0,.31,side*2.01),0x1e2b36);
-    panel(new THREE.BoxGeometry(1.72,.13,.25).translate(0,.03,side*2.01),0x1e2b36);
-    for (const x of [-.73,.73]) {
-      colors.push(new THREE.BoxGeometry(.23,.21,.075).translate(x,-.31,side*2.16));
+  const cylinder=(top,bottom,height,y)=>new THREE.CylinderGeometry(top,bottom,height,radial).translate(0,y,0);
+  paint(cylinder(2.06,2.06,2.32,0),0x485969);
+  paint(cylinder(1.80,2.06,.36,1.33),0xe9b458);
+  paint(cylinder(2.06,1.72,.34,-1.329),0x75604a);
+  paint(cylinder(2.17,2.17,.18,.79),0x272e3a);
+  paint(cylinder(2.17,2.17,.18,-.78),0x272e3a);
+  paint(cylinder(2.125,2.125,.08,.98),0xafbac2);
+  paint(cylinder(2.125,2.125,.08,-.98),0xafbac2);
+  paint(cylinder(1.29,1.52,.08,1.507),0x435665);
+  paint(cylinder(.94,1.29,.058,1.568),0xa7b4c2);
+
+  for (const face of [-1,1]) {
+    paint(new THREE.BoxGeometry(2.0,.99,.23).translate(0,.12,face*1.86),0xd29d53);
+    paint(new THREE.BoxGeometry(1.68,.50,.22).translate(0,.25,face*2.015),0x263743);
+    for (const y of [.12,.36]) {
+      paint(new THREE.BoxGeometry(1.45,.048,.028).translate(0,y,face*2.142),0xbdc9d0);
     }
+    for (const side of [-1,1]) {
+      paint(new THREE.BoxGeometry(.30,1.52,.21).translate(face*1.99,0,side*.59),0xb1bbc1);
+      paint(new THREE.BoxGeometry(.24,.135,.07).translate(side*.70,-.28,face*2.114),0xffae59,fixtures);
+      paint(new THREE.TorusGeometry(.205,.028,6,14).rotateX(Math.PI/2).translate(side*.77,-1.51,face*.64),0x82fff1,fixtures);
+    }
+    paint(new THREE.BoxGeometry(.81,.10,.074).translate(0,-.32,face*2.117),0xf8d79c);
   }
-  const hull = new THREE.InstancedMesh(mergeGeometries(parts),new THREE.MeshStandardMaterial({
-    vertexColors:true,roughness:.55,metalness:.26,
+  const hull=new THREE.InstancedMesh(mergeGeometries(panels),new THREE.MeshStandardMaterial({
+    vertexColors:true,roughness:.48,metalness:.31,
   }),CARGO_RAILS.length);
-  const lamps = new THREE.InstancedMesh(mergeGeometries(colors),new THREE.MeshBasicMaterial({color:0xffac52,toneMapped:false}),CARGO_RAILS.length);
-  [...parts,...colors].forEach(part=>part.dispose());
+  const lamps=new THREE.InstancedMesh(mergeGeometries(fixtures),new THREE.MeshBasicMaterial({
+    vertexColors:true,toneMapped:false,
+  }),CARGO_RAILS.length);
+  [...panels,...fixtures].forEach(part=>part.dispose());
   root.add(hull,lamps);
   hull.frustumCulled=lamps.frustumCulled=false;
   const object=new THREE.Object3D();
@@ -204,24 +176,53 @@ function cargoFleets(root) {
   };
 }
 
-export function createStationScenery(blockers,mobile,reducedMotion,seed) {
+export function createStationScenery(blockers,mobile,reducedMotion,seed,panorama) {
   const root = new THREE.Group();
   root.name='Kepler Ring';
   const lasers=createStationLasers(seed);
   const laserEffects=createStationLaserEffects(lasers,reducedMotion);
   root.add(laserEffects.root);
-  addExterior(root,mobile);
+  root.add(createArenaBackdrop('Kepler sky panorama',panorama,{heading:skyHeading,horizon:skyHorizon,exposure:1.12}),starGlints());
   const finish = metalFinish();
   const hull = new THREE.MeshStandardMaterial({color:0xbfcdd1,map:finish,metalness:.24,roughness:.56,side:THREE.DoubleSide});
-  const deck = new THREE.MeshStandardMaterial({color:0x536875,map:finish,metalness:.28,roughness:.64,side:THREE.DoubleSide});
+  const deck = new THREE.MeshStandardMaterial({color:0x647989,map:finish,metalness:.27,roughness:.53,side:THREE.DoubleSide});
   const braces = new THREE.MeshStandardMaterial({color:0x223543,metalness:.30,roughness:.63,side:THREE.DoubleSide});
   const amber = new THREE.MeshBasicMaterial({color:0xffbd57,side:THREE.DoubleSide,toneMapped:false});
   const cool = new THREE.MeshBasicMaterial({color:0x8affec,side:THREE.DoubleSide,toneMapped:false});
   const light = new THREE.MeshBasicMaterial({color:0xd7ecff,side:THREE.DoubleSide,toneMapped:false});
   const laneMaterial = new THREE.MeshBasicMaterial({color:0x1d7f82,side:THREE.DoubleSide});
-  const glass = new THREE.MeshBasicMaterial({color:0x68b9ed,side:THREE.DoubleSide,transparent:true,
-    depthWrite:false,opacity:.10,forceSinglePass:true,fog:false});
+  const glass = new THREE.ShaderMaterial({
+    side:THREE.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,
+    vertexShader:/* glsl */`
+      varying vec2 pane;
+      varying float angle;
+      void main() {
+        pane=uv;
+        vec4 eye=modelViewMatrix*vec4(position,1.0);
+        angle=abs(dot(normalize(-eye.xyz),normalize(normalMatrix*normal)));
+        gl_Position=projectionMatrix*eye;
+      }
+    `,
+    fragmentShader:/* glsl */`
+      varying vec2 pane;
+      varying float angle;
+      void main() {
+        float rim=pow(1.0-angle,3.0);
+        float frame=smoothstep(.38,.50,abs(pane.y-.5));
+        float band=exp(-38.0*abs(pane.y+.16*pane.x-.86));
+        gl_FragColor=vec4(.27,.57,.88,min(.24,.027+rim*.13+frame*.09+band*.055));
+        #include <colorspace_fragment>
+      }
+    `,
+  });
   const hullBatches = new Map();
+  const pools=[];
+  const sectorLights=[
+    new THREE.MeshBasicMaterial({color:0x64e7df,side:THREE.DoubleSide,toneMapped:false}),
+    new THREE.MeshBasicMaterial({color:0xffcc88,side:THREE.DoubleSide,toneMapped:false}),
+    new THREE.MeshBasicMaterial({color:0x9cc7ff,side:THREE.DoubleSide,toneMapped:false}),
+    new THREE.MeshBasicMaterial({color:0xc9aeff,side:THREE.DoubleSide,toneMapped:false}),
+  ];
   const steps = mobile ? 6 : 8;
   function add(material,geometry) {
     if (!hullBatches.has(material)) hullBatches.set(material,[]);
@@ -241,6 +242,7 @@ export function createStationScenery(blockers,mobile,reducedMotion,seed) {
   for (let index=0;index<bays;index++) {
     const a0=index*turn/bays, a1=(index+1)*turn/bays;
     const mid=(a0+a1)/2;
+    const sectorLight=sectorLights[Math.floor(index*sectorLights.length/bays)];
     deckPanel(deck,inner,outer,a0,a1,floor);
     deckPanel(braces,inner,outer,a0,a1,roof);
     deckPanel(hull,inner+.85,outer-.85,a0+.018,a1-.018,roof-.064);
@@ -263,12 +265,37 @@ export function createStationScenery(blockers,mobile,reducedMotion,seed) {
       fitting(hull,a0,radius+inward*.11,(floor+roof)/2,.46,roof-floor,radius===outer?1.86:1.18);
       deckPanel(cool,radius+inward*.60,radius+inward*.75,a0+.031,a1-.031,floor+.10);
       deckPanel(light,radius+inward*2.9,radius+inward*3.11,a0+.032,a1-.032,roof-.085);
+      wall(sectorLight,side,a0+.039,a0+.09,floor+.96,floor+1.13,2);
+      wall(sectorLight,side,a1-.09,a1-.039,floor+.96,floor+1.13,2);
+      for (const y of [floor+.56,floor+.63,floor+1.63]) {
+        wall(braces,side,a0+.12,a1-.12,y,y+.042,4);
+      }
+      if (index%3===0) {
+        fitting(braces,mid,side,floor+1.16,.12,.64,1.61);
+        for (let slot=-2;slot<=2;slot++) {
+          const grille=stationPoint(mid+slot*.017,side+inward*.071,floor+1.16);
+          add(hull,new THREE.BoxGeometry(.028,.46,radius===outer?.17:.10).rotateY(-mid)
+            .translate(grille.x,grille.y,grille.z));
+        }
+        fitting(sectorLight,mid-.046,side+inward*.075,floor+1.42,.032,.075,.34);
+      }
+      // Dark inset mullions and pale trim frame the views through both sides.
+      wall(hull,liner,a0+.016,a0+.029,floor+2.42,roof-2.3,1);
+      wall(hull,liner,a1-.029,a1-.016,floor+2.42,roof-2.3,1);
+      pools.push({...stationPoint(mid,radius+inward*3.4,floor+.166),width:8.8,depth:radius===outer?12.5:7.0,
+        color:sectorLight.color,intensity:.27,angle:-mid});
+
     }
     for (const r of [inner+8,outer-8]) {
       deckPanel(light,r,r+.14,mid-.041,mid+.042,floor+.105,2);
     }
     fitting(braces,a0,(inner+outer)/2,roof-.19,outer-inner,.38,.65);
     fitting(light,a0,(inner+outer)/2,roof-.389,outer-inner-2,.025,.18);
+    const midRadius=(inner+outer)/2;
+    fitting(braces,mid,midRadius,roof-.151,6.8,.20,.89);
+    fitting(sectorLight,mid,midRadius,roof-.259,5.85,.022,.28);
+    fitting(braces,mid,midRadius,floor+.085,4.5,.025,.12);
+
   }
 
   for (const {angle} of SLIPSTREAM_LANES) {
@@ -316,12 +343,12 @@ export function createStationScenery(blockers,mobile,reducedMotion,seed) {
     add(braces,new THREE.CylinderGeometry(radius,radius,.23,16).translate(x,y+.12,z));
     add(cool,new THREE.CylinderGeometry(radius*.39,radius*.39,.04,16).translate(x,y+verticalRadius+.006,z));
   });
-  root.add(proxy);
+  root.add(proxy,createLightPools('Station lighting on the deck',pools));
   for (const [material,parts] of hullBatches) {
     root.add(new THREE.Mesh(mergeGeometries(parts),material));
     parts.forEach(piece=>piece.dispose());
   }
-  const moveCargo=cargoFleets(root);
+  const moveCargo=cargoFleets(root,mobile);
   function update(time,listener) {
     moveCargo(time);
     laneMaterial.color.setHex(0x1d7f82).multiplyScalar(reducedMotion.matches ? 1 : 1+.16*Math.sin(time*3));
