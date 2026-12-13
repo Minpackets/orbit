@@ -28,6 +28,7 @@ import { createFrostVolley, FROST_ROOM_PROTOCOL, FROST_SLOW, frostFruit } from "
 import { CITY_ROOM_PROTOCOL, cityFruit, cityTrafficHit } from "./city-rules.js";
 import { TOMB_ROOM_PROTOCOL, sunWardHit, tombFruit } from "./tomb-rules.js";
 import { STATION_BOUNDS, STATION_ROOM_PROTOCOL, stationCargoHit, stationFruit, stationSlipstream } from "./station-rules.js";
+import { createStationLasers } from "./station-lasers.js";
 import { PORTAL_ROOM_PROTOCOL, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView } from "./portal-rules.js";
 
 const dt = 1 / 30;
@@ -84,7 +85,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   // leave a guest looking at the original spawn position.
   const displaced = new Map();
   const bombs = new Map();
-  let blockers, openings, city, tomb, station, frost, habitatFruit, movingHit, portalBlocker;
+  let blockers, openings, city, tomb, station, stationLasers, frost, habitatFruit, movingHit, portalBlocker;
   function configureArena(map, seed) {
     const layout = createArenaLayout(map,seed);
     openings = Array.from({length:4},(_,slot)=>racingOpening(map,layout.blockers,slot,mode));
@@ -94,6 +95,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     city = map === "city";
     tomb = map === "tomb";
     station = map === "station";
+    stationLasers = station ? createStationLasers(seed) : null;
     movingHit = movingObstacles[map];
     portalBlocker = movingHit ? (point,time)=>movingHit(point,time,.12) : undefined;
     habitatFruit = city ? cityFruit : tomb ? tombFruit : station ? stationFruit : map === "ice" ? frostFruit : null;
@@ -513,7 +515,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     for (const p of players) {
       const blocked = outsideArena(room.map,p,.45) ? "wall" : terrainHit(room.map,blockers,p,.42)
         || (movingHit && !p.grace && movingHit(p,time) ? (station ? "cargo" : "traffic") : null)
-        || (tomb && !p.grace && sunWardHit(p,time) ? "sunward" : null);
+        || (tomb && !p.grace && sunWardHit(p,time) ? "sunward" : null)
+        || (!p.grace && stationLasers?.hit(p.previous,p,time-dt,time,p.portalApproach) ? "station-laser" : null);
       if (blocked) {
         hits.set(p.slot,blocked);
         attackers.delete(p.slot);

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createStationLasers } from './station-lasers.js';
+import { createStationLaserEffects } from './station-laser-effects.js';
 import {
   STATION_BOUNDS, SLIPSTREAM, SLIPSTREAM_LANES, CARGO, CARGO_RAILS, stationPoint, stationCargoPose,
 } from './station-rules.js';
@@ -202,9 +204,12 @@ function cargoFleets(root) {
   };
 }
 
-export function createStationScenery(blockers,mobile,reducedMotion) {
+export function createStationScenery(blockers,mobile,reducedMotion,seed) {
   const root = new THREE.Group();
   root.name='Kepler Ring';
+  const lasers=createStationLasers(seed);
+  const laserEffects=createStationLaserEffects(lasers,reducedMotion);
+  root.add(laserEffects.root);
   addExterior(root,mobile);
   const finish = metalFinish();
   const hull = new THREE.MeshStandardMaterial({color:0xbfcdd1,map:finish,metalness:.24,roughness:.56,side:THREE.DoubleSide});
@@ -317,10 +322,11 @@ export function createStationScenery(blockers,mobile,reducedMotion) {
     parts.forEach(piece=>piece.dispose());
   }
   const moveCargo=cargoFleets(root);
-  function update(time) {
+  function update(time,listener) {
     moveCargo(time);
     laneMaterial.color.setHex(0x1d7f82).multiplyScalar(reducedMotion.matches ? 1 : 1+.16*Math.sin(time*3));
+    return laserEffects.update(time,listener);
   }
   update(0);
-  return {root,solids:[proxy],update};
+  return {root,solids:[proxy],update,hitLaser:lasers.hit};
 }

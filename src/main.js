@@ -516,7 +516,7 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     }),stalEntries,e=>e);
   }
   if (key==='city') {
-    cityScenery=createCityScenery(MOBILE);
+    cityScenery=createCityScenery(MOBILE,reducedMotion);
     sidewalkCats=createSidewalkCats(world,MOBILE,stages.at(-1).hazards);
     sidewalkCats.update(0,reducedMotion);
     world.add(cityScenery.root);
@@ -529,7 +529,7 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     mapVisuals.push(tombScenery.root);
     habitatSolids=tombScenery.solids;
   } else if (key==='station') {
-    stationScenery=createStationScenery(blockers,MOBILE,reducedMotion);
+    stationScenery=createStationScenery(blockers,MOBILE,reducedMotion,layoutSeed);
     world.add(stationScenery.root);
     mapVisuals.push(stationScenery.root);
     habitatSolids=stationScenery.solids;
@@ -1526,7 +1526,8 @@ function updateSnake(dt, elapsed) {
   const impact=advancePortalShot(soloPortals,time,movingHit ? portalMovingObstacle : undefined);
   if (impact) portalImpact(impact,true);
   const linked=soloPortals.endAt>time && soloPortals.gates.every(Boolean);
-  if (linked) prePortalStep.copy(state.position);
+  if (linked || stationScenery) prePortalStep.copy(state.position);
+  let laserFrom=prePortalStep, laserApproach;
   const velocity = 7.4 * speed * (cls ? cls.speed : 1) * (boostOn ? (ab.mult ?? 1.5) : 1)
     * (ice && frostPlayer.frostUntil>soloFrostTime ? FROST_SLOW.speed : 1)
     * (stationScenery ? stationSlipstream(state.position) : 1);
@@ -1535,6 +1536,10 @@ function updateSnake(dt, elapsed) {
     const transit=portalCrossing([soloPortals],prePortalStep,state.position,state.direction,time,currentMap,obstacleMeshes,
       movingHit ? point=>movingHit(point,time) : undefined);
     if (transit) {
+      if (stationScenery) {
+        laserFrom=transit.exit;
+        laserApproach={from:prePortalStep,to:transit.entry,fraction:transit.fraction};
+      }
       rememberTransit(state,transit);
       if (ice) frostPlayer.previous.copy(transit.exit);
       portalTravelFeedback(true,transit);
@@ -1633,11 +1638,20 @@ function updateSnake(dt, elapsed) {
   chase(dt);
   updateBearing(dt);
   const obstacle = terrainHit(currentMap,obstacleMeshes,state.position,.42);
-  if (outsideArena(currentMap,state.position,.45)) endRun('Arena boundary');
+  if (outsideArena(currentMap,state.position,.45)) {
+    if (cityScenery) animate.lastDraw=undefined;
+    endRun('Arena boundary');
+  }
   else if (obstacle === 'tree') endRun('Hit the oak');
   else if (obstacle) endRun('Terrain collision');
   else if (movingHit?.(state.position,time)) {runTime+=dt;endRun(stationScenery ? 'Hit by a cargo shuttle' : 'Hit by traffic');}
   else if (tombScenery && sunWardHit(state.position,runTime+dt)) {runTime+=dt;endRun('Swept up by a Sun Ward');}
+  else if (stationScenery?.hitLaser(laserFrom,state.position,runTime,time,laserApproach)) {
+    runTime=time;
+    if (stationScenery.update(time,state.position)) sound.cue('station-zap');
+    animate.lastDraw=undefined;
+    endRun('Zapped by a security laser');
+  }
   else if (updatePatrols(dt)) endRun(MAPS[currentMap].enemy.hit);
   else if (hitsSelf()) endRun('Self collision');
   if (letterHunt && !gameOver) updateLetterHunt();
@@ -1733,12 +1747,12 @@ function drawArena(time,dt,inPlay,moving) {
   }
   if (cityScenery) {
     const trafficTime=arenaTime();
-    cityScenery.update(trafficTime);
+    cityScenery.update(trafficTime,state.position);
     sidewalkCats.update(trafficTime,reducedMotion,hazards);
   }
   if (tombScenery?.update(arenaTime(),moving ? state.position : null)) sound.cue('sun-ward');
   if (stationScenery) {
-    stationScenery.update(arenaTime());
+    if (stationScenery.update(arenaTime(),moving ? state.position : null)) sound.cue('station-zap');
     const slipstream = moving && stationSlipstream(state.position)>1;
     if (slipstream && !inSlipstream) {
       sound.cue('slipstream');
@@ -1944,7 +1958,7 @@ for (const button of document.querySelectorAll('[data-open-classes]')) button.ad
   classDialog.querySelector('.class-option.active')?.focus();
 });
 function habitatIntro() {
-  if (currentMap==='station') return 'Ride the turquoise slipstreams to pick up speed. Watch for cargo shuttles crossing the ring, and climb high for starfruit.';
+  if (currentMap==='station') return 'Ride the turquoise slipstreams and dodge cargo shuttles. Faint red lasers mark where the next pulse will fire.';
   if (currentMap==='tomb') return 'Sun Wards glow before they strike. Slip through while they’re dark or climb above them. Look for starfruit over the sarcophagus.';
   if (currentMap==='city') return 'Weave through alleys, dive between cars, or climb to the rooftops for starfruit. Watch for cats crouching before they pounce.';
   return currentMap === 'crystal' ? 'Sweep your flashlight through the cavern to find fruit. Bats start patrolling after three catches.'

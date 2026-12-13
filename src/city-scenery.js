@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createCityBoundary } from './city-boundary.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildVehicle, buildWheel, vehicleTrim } from './city-vehicles.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -106,9 +107,11 @@ function storefrontSigns() {
   return mesh;
 }
 
-export function createCityScenery(mobile) {
+export function createCityScenery(mobile,reducedMotion) {
   const root=new THREE.Group();
   root.name='City street and alleys';
+  const boundary=createCityBoundary(reducedMotion);
+  root.add(boundary.root);
   const dummy=new THREE.Object3D(), tint=new THREE.Color();
   function batch(name,geometry,material,entries,parent=root) {
     const mesh=new THREE.InstancedMesh(geometry,material,entries.length);
@@ -262,8 +265,9 @@ export function createCityScenery(mobile) {
   root.add(traffic.root);
   const safety=new THREE.Color(0x72edc1), warning=new THREE.Color(0xff8b45);
   const danger=[null,null];
-  function update(time) {
+  function update(time,head) {
     traffic.update(time);
+    if (head) boundary.update(head,time);
     for (const [i,z] of CITY_ROAD.crossings.entries()) {
       const approaching=trafficApproaches(z,time);
       if (danger[i]===approaching) continue;

@@ -277,6 +277,10 @@ export function createSound() {
       play(0,8,.26,.12,"sine",12);
       play(.07,19,.32,.13,"triangle",5);
       brush(effects,t,.26,.13,2100);
+    } else if (kind === "station-zap") {
+      play(0,22,.19,.13,"triangle",-13);
+      play(.018,10,.19,.17,"sawtooth",-19);
+      brush(effects,t,.15,.21,3500);
     } else if (kind === "sun-ward") {
       play(0,12,.52,.19,"triangle",1.3);
       play(.16,19,.42,.12,"sine");

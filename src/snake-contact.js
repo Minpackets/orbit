@@ -33,7 +33,7 @@ export function recordTrail(p) {
 
 // Closest approach of two line segments. Limits on the second segment trim
 // the neck and tail at their exact arc distances.
-function segmentsTouch(a, b, c, d, lo, hi, radius) {
+export function segmentsTouch(a, b, c, d, lo, hi, radius) {
   const ux = b.x-a.x, uy = b.y-a.y, uz = b.z-a.z;
   const vx = d.x-c.x, vy = d.y-c.y, vz = d.z-c.z;
   const wx = a.x-c.x, wy = a.y-c.y, wz = a.z-c.z;

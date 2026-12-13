@@ -14,7 +14,7 @@ const rules = {
 function survivalResult(result, nameOf) {
   const names = result.survivors.map(nameOf);
   const verdict = names.length ? names.join(" & ") + (names.length === 1 ? " wins!" : " survive!") : "Draw!";
-  const causes = { wall: "hit the boundary", shoal: "hit a shoal", terrain: "hit the terrain", tree: "hit the oak", traffic: "hit a car", cargo: "hit a cargo shuttle", sunward: "was swept up by a Sun Ward", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", burned: "burned to the tail", bombed: "was caught in a blast", left: "left the room" };
+  const causes = { wall: "hit the boundary", shoal: "hit a shoal", terrain: "hit the terrain", tree: "hit the oak", traffic: "hit a car", cargo: "hit a cargo shuttle", "station-laser": "was zapped by a security laser", sunward: "was swept up by a Sun Ward", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", burned: "burned to the tail", bombed: "was caught in a blast", left: "left the room" };
   return verdict + " " + result.out.map(({ slot, cause }) => nameOf(slot) + " " + causes[cause]).join(" · ") + ".";
 }
 
