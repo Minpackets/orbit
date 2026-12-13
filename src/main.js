@@ -1952,6 +1952,7 @@ document.querySelectorAll('.map-option[data-map]').forEach(button => button.addE
 window.addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  if (!startupLoading.hidden) return;
   setRenderScale();
   renderer.setSize(innerWidth, innerHeight);
   composer?.setSize(innerWidth, innerHeight);
@@ -2608,6 +2609,21 @@ function applySoloPreview() {
   updateSnake(0,0);
 }
 
+async function finishWarmup() {
+  const gl = renderer.getContext();
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+  if (!fence) return;
+  gl.flush();
+  const deadline = performance.now()+30000;
+  try {
+    while (gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED && performance.now()<deadline) {
+      await nextFrame();
+    }
+  } finally {
+    gl.deleteSync(fence);
+  }
+}
+
 async function prepareGame(initialMap) {
   const habitats = Object.keys(MAPS).filter(map=>map!==initialMap);
   habitats.push(initialMap);
@@ -2625,6 +2641,10 @@ async function prepareGame(initialMap) {
     await textureLoader.settled(8000);
     showDownload = false;
     startupProgress.value = 1;
+    // Submit representative draws at thumbnail size to warm the GPU
+    // without filling a full-size framebuffer for each habitat.
+    renderer.setSize(64,64,false);
+    composer?.setSize(64,64);
     // A new arena can render with standard, spill-light and portal-preview
     // lighting. Compile those variants on the same renderer used by gameplay.
     const samples = new THREE.Group();
@@ -2678,6 +2698,9 @@ async function prepareGame(initialMap) {
         preparedHabitats.add(map);
         startupProgress.value = 2+index;
       }
+      startupProgress.removeAttribute('value');
+      startupStatus.textContent = 'Finishing graphics…';
+      await finishWarmup();
     } finally {
       samples.removeFromParent();
       const sampleGeometries = new Set();
@@ -2693,6 +2716,9 @@ async function prepareGame(initialMap) {
     releaseJoy();
     releaseAbility();
     showTitle(initialMap);
+    setRenderScale();
+    renderer.setSize(innerWidth,innerHeight);
+    composer?.setSize(innerWidth,innerHeight);
     animate.last = undefined;
     startupLoading.hidden = true;
     app.inert = false;
