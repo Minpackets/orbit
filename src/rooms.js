@@ -1,4 +1,4 @@
-import { GOAL, MODE_NAMES, classAt } from "./race-rules.js";
+import { GOAL, MAX_LENGTH, MODE_NAMES, classAt } from "./race-rules.js";
 import { FROST_ROOM_PROTOCOL } from "./frost-arena.js";
 import { CITY_ROOM_PROTOCOL } from "./city-rules.js";
 import { PORTAL_ROOM_PROTOCOL } from "./portal-rules.js";
@@ -7,7 +7,7 @@ import { newPlayerId, roomPlayerId } from "./room-identity.js";
 
 const rules = {
   harvest: "First to 100 points wins. A collision with terrain or another snake costs 10 points.",
-  deathsnake: "First crash ends the round. Grow four segments per fruit and one every four seconds. Share one Fruit Magnet.",
+  deathsnake: `First crash ends the round. Grow four segments per fruit and one every four seconds. At five minutes, a Superfruit doubles the collector’s length up to ${MAX_LENGTH} segments.`,
 };
 function survivalResult(result, nameOf) {
   const names = result.survivors.map(nameOf);

@@ -9,7 +9,7 @@ import { buildSnakeHead } from './snake-head.js';
 import { createPatrolModel } from './patrol-models.js';
 import { setupRooms } from './rooms.js';
 import { boostModels } from './boosts.js';
-import { EFFECTS, RACERS, SKINS, skinHex, CLASSES, classAt, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, FRUIT_CATCH_RADIUS, MAGNET_PULL, STAR, BOMB, reward } from './race-rules.js';
+import { EFFECTS, RACERS, SKINS, skinHex, CLASSES, classAt, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, FRUIT_CATCH_RADIUS, MAGNET_PULL, STAR, SUPERFRUIT, BOMB, reward } from './race-rules.js';
 import { createSound } from './sound.js';
 import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
 import { createBeam, createBeamLighting } from './beam.js';
@@ -438,6 +438,9 @@ function buildMap(key,seed,retiredMaterials) {
   if (waterPass) waterPass.setActive(key === 'reef');
 
   for (const part of starfruit.children) part.material.emissiveIntensity = data.dark ? 0 : 1;
+  for (const part of superfruit.children) {
+    if (part.material.emissive.getHex()) part.material.emissiveIntensity = data.dark ? 0 : .8;
+  }
 
   obstacleMeshes = blockers;
   bubbleVents.setVents(vents);
@@ -569,7 +572,12 @@ function buildMap(key,seed,retiredMaterials) {
   showToast(data.title.toUpperCase());
 }
 
-const { produce, starfruit } = createHarvestModels(textureLoader);
+const { produce, starfruit, superfruit } = createHarvestModels(textureLoader);
+const raceFruitModels = {
+  ...Object.fromEntries(produce.map(fruit=>[fruit.userData.name.toLowerCase(),fruit])),
+  [STAR]:starfruit,
+  [SUPERFRUIT]:superfruit,
+};
 let produceIndex = 0;
 const hazards = [];
 const boosts = boostModels();
@@ -825,7 +833,7 @@ function showToast(message) {
 
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 function harvestFeedback(position,kind,snake,local,chainStep=0) {
-  sparks.burst(position,kind);
+  sparks.burst(position,kind,kind===SUPERFRUIT ? 1.5 : 1);
   if(snake && !EFFECTS[kind])snake.growthAt=runTime;
   if(local) {
     sound.cue(kind,chainStep);
@@ -1084,13 +1092,16 @@ function updateBearing(dt) {
   if (bearingTime < .09) return;
   bearingTime = 0;
   if (currentMap === 'crystal' || !fruitMeshes.length) return;
-  let nearest = fruitMeshes[0];
-  for (const fruit of fruitMeshes) {
-    if (fruit.userData.bonus) { nearest = fruit; break; }
-    if (fruit.position.distanceToSquared(state.position) < nearest.position.distanceToSquared(state.position)) nearest = fruit;
+  const special = fruitMeshes.find(fruit=>fruit.userData.kind===SUPERFRUIT);
+  let nearest = special ?? fruitMeshes[0];
+  if (!special) {
+    for (const fruit of fruitMeshes) {
+      if (fruit.userData.bonus) { nearest = fruit; break; }
+      if (fruit.position.distanceToSquared(state.position) < nearest.position.distanceToSquared(state.position)) nearest = fruit;
+    }
   }
   markedFruit = nearest;
-  if (!nearest.userData.bonus && soloBoost && soloBoost.position.distanceToSquared(state.position) < nearest.position.distanceToSquared(state.position)) nearest=soloBoost;
+  if (!special && !nearest.userData.bonus && soloBoost && soloBoost.position.distanceToSquared(state.position) < nearest.position.distanceToSquared(state.position)) nearest=soloBoost;
   const label = bearingArrow(nearest.position) + '  ' + nearest.userData.name + ' · ' + Math.round(nearest.position.distanceTo(state.position)) + ' m';
   if (bearing.textContent !== label) bearing.textContent = label;
 }
@@ -2208,9 +2219,10 @@ function raceItem(item) {
   let mesh=raceItems.get(item.id);
   if(!mesh) {
     const template=(currentMap === 'crystal' ? caveBoosts : boosts)[item.kind]
-      || (item.kind === STAR ? starfruit : produce[['apple','pear','mandarin'].indexOf(item.kind)]);
+      || raceFruitModels[item.kind];
     if (!template) return;
     mesh=template.clone();
+    mesh.userData.kind = item.kind;
     mesh.userData.raceTarget = new THREE.Vector3();
     mesh.traverse(part=>{ if(part.isMesh)part.receiveShadow=currentMap === 'crystal'; });
     world.add(mesh);raceItems.set(item.id,mesh);
@@ -2219,6 +2231,15 @@ function raceItem(item) {
   mesh.position.set(item.x,item.y,item.z);
   mesh.userData.raceTarget.copy(mesh.position);
   mesh.userData.pulling = false;
+}
+function removeRaceItem(id) {
+  const mesh = raceItems.get(id);
+  if (!mesh) return;
+  world.remove(mesh);
+  raceItems.delete(id);
+  fruitMeshes = fruitMeshes.filter(fruit=>fruit!==mesh);
+  if (markedFruit===mesh) markedFruit=null;
+  bearingTime=1;
 }
 function drawRace(dt) {
   runTime+=dt;
@@ -2331,18 +2352,36 @@ race=setupRooms({
   },
   bombBlocked(){ showToast('Move away from the terrain to queue a bomb'); },
   frostImpact,
-  items(items){items.forEach(raceItem);},
-  // Cinders: a burn pulls the golden fruit along the line to wherever the rival
-  // stood. The mesh is already on the board from the round's first frame, so this
-  // only moves its target and drawRace glides it there rather than teleporting.
+  items(items){
+    const active = new Set(items.map(item=>item.id));
+    for (const id of raceItems.keys()) if (!active.has(id)) removeRaceItem(id);
+    items.forEach(raceItem);
+  },
+  // A new drop gets a mesh. When Cinders moves an existing starfruit,
+  // drawRace glides it towards the updated position.
   drop(item){
     const mesh = raceItems.get(item.id);
-    if (!mesh) return raceItem(item); // a late joiner: seat it where it already is
+    if (!mesh) {
+      raceItem(item);
+      if (item.kind===SUPERFRUIT) {
+        bearingTime=1;
+        showToast('Superfruit has appeared');
+      }
+      return;
+    }
     mesh.userData.raceTarget.set(item.x, item.y, item.z);
     mesh.userData.pulling = false;
   },
   pickup(msg,slot){
     const item=raceItems.get(msg.item.id);
+    if (msg.kind===SUPERFRUIT) {
+      const local = msg.slot===slot;
+      harvestFeedback(msg.collectedAt || msg.item,SUPERFRUIT,peers.get(msg.slot)?.snake,local);
+      removeRaceItem(msg.item.id);
+      const gain = msg.lengthGain ? '+'+msg.lengthGain+' segments' : 'Max length';
+      showToast(local ? 'Superfruit · '+gain : nameOf(msg.slot)+' collected the Superfruit');
+      return;
+    }
     const chainStep=Math.min(Math.max((msg.chain||0)-1,0),3);
     // The cue table is named after the fruit rather than the engine's kind, and the
     // golden one is "star" on the wire and "starfruit" to the sound: passing the

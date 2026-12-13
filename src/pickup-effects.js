@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 const palettes = {
+  superfruit: [0xab6cff, 0xfbe6ff],
   starfruit: [0xffb51c, 0xffed92],
   apple: [0xff4c46, 0xffcab0],
   pear: [0xb4e34c, 0xffef98],

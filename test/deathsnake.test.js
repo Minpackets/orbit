@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
 import { snakeContacts, seedTrail } from "../src/snake-contact.js";
-import { roundLength, MAX_LENGTH, STAR_BONUS, RACE_COUNTDOWN_SECONDS } from "../src/race-rules.js";
+import { roundLength, MAX_LENGTH, STAR_BONUS, RACE_COUNTDOWN_SECONDS, SUPERFRUIT, SUPERFRUIT_SPAWN_SECONDS } from "../src/race-rules.js";
 
 function snake(slot, x, y, z) {
   const p = { slot, length: 5, x, y, z, pitch: 0, yaw: 0 };
@@ -97,6 +97,63 @@ test("Harvest keeps its respawn and score rules after player contact", t => {
   assert.equal(last("lobby").phase, "playing");
   assert.equal(roundLength("deathsnake", 10, 120), 46);
   assert.equal(roundLength("deathsnake", 100, 12000), MAX_LENGTH);
+});
+
+test("the five-minute Superfruit is shared and consumed once, growing only its collector", t => {
+  const spawnTick = SUPERFRUIT_SPAWN_SECONDS * 30;
+  for (const catches of [3,20]) {
+    const { room, advance, last, messages } = startRoom(t, "deathsnake", 2);
+    const [collector,rival] = room.state.players.values();
+    Object.assign(collector, { score:73, catches, extra:5, burned:7, chain:4, chainUntil:spawnTick+90, effect:"double", time:4 });
+    for (const item of room.state.items) item.z = 999;
+    room.state.elapsed = spawnTick - 2;
+    advance(1);
+    assert.ok(!room.state.items.some(item=>item.kind===SUPERFRUIT));
+    advance(1);
+    const fruit = room.state.items.find(item=>item.kind===SUPERFRUIT);
+    assert.ok(fruit);
+    assert.deepEqual(last("drop").item,fruit);
+    room.add(0); // Reconnecting while it is available receives it in the board snapshot.
+    assert.ok(last("items").items.some(item=>item.id===fruit.id));
+
+    const previousLength = collector.length;
+    const rivalLength = rival.length;
+    Object.assign(fruit, { x:collector.x, y:collector.y, z:collector.z });
+    advance(1);
+    const doubled = Math.min(2*previousLength,MAX_LENGTH);
+    assert.equal(collector.length,doubled);
+    assert.equal(last("frame").players[0].length,doubled);
+    assert.equal(rival.length,rivalLength);
+    assert.equal(collector.score,73);
+    assert.equal(collector.catches,catches);
+    assert.equal(collector.chain,4);
+    assert.equal(collector.chainUntil,spawnTick+90);
+    assert.equal(collector.effect,"double");
+    assert.equal(last("pickup").lengthGain,doubled-previousLength);
+    assert.equal(last("pickup").points,0);
+    assert.ok(!room.state.items.some(item=>item.kind===SUPERFRUIT));
+    room.add(0);
+    assert.ok(!last("items").items.some(item=>item.id===fruit.id));
+
+    collector.burned += 8;
+    advance(2);
+    assert.equal(collector.length,doubled-8);
+    assert.equal(messages.filter(m=>m.type==="drop" && m.item.kind===SUPERFRUIT).length,1);
+    collector.y=999;
+    advance(1);
+    assert.equal(room.state.phase,"finished");
+    room.input(0,{ type:"start" });
+    assert.equal(last("frame").players[0].length,5);
+    assert.ok(!room.state.items.some(item=>item.kind===SUPERFRUIT));
+  }
+});
+
+test("Harvest never spawns the Superfruit", t => {
+  const { room, advance, messages } = startRoom(t, "harvest", 2);
+  room.state.elapsed = SUPERFRUIT_SPAWN_SECONDS * 30 - 1;
+  advance(1);
+  assert.ok(!room.state.items.some(item=>item.kind===SUPERFRUIT));
+  assert.ok(!messages.some(m=>m.type==="drop" && m.item.kind===SUPERFRUIT));
 });
 
 test("Beam bills the purse, grounds its own steering, and adds no speed", t => {

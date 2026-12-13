@@ -11,6 +11,8 @@ import {
   MAX_LENGTH,
   STAR,
   STAR_BONUS,
+  SUPERFRUIT,
+  SUPERFRUIT_SPAWN_SECONDS,
   BOMB,
   reward,
   roundLength,
@@ -26,6 +28,7 @@ import { CITY_ROOM_PROTOCOL, cityFruit, cityTrafficHit } from "./city-rules.js";
 import { PORTAL_ROOM_PROTOCOL, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView } from "./portal-rules.js";
 
 const dt = 1 / 30;
+const superfruitSpawnTick = Math.round(SUPERFRUIT_SPAWN_SECONDS / dt);
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const portalTraffic=(point,time)=>cityTrafficHit(point,time,.12);
@@ -82,7 +85,13 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   const frost=room.map==="ice" ? createFrostVolley(({x,y,z},victims)=>{
     publish(room,"frost-impact",{ x,y,z, slots:victims.map(p=>p.slot) });
   }) : null;
-  let nextBombId = 0;
+  let nextBombId = 0, nextFruitId = 0;
+  function refreshLength(player) {
+    const length = roundLength(mode, player.catches, room.elapsed) + player.extra - player.burned;
+    // Discard overflow so a snake at the cap still loses length when damaged.
+    if (length > MAX_LENGTH) player.extra -= length - MAX_LENGTH;
+    player.length = clamp(length,5,MAX_LENGTH);
+  }
   function applyProfile(player, profile, keepClass = false) {
     const clean = cleanProfile(profile);
     if (room.phase === "playing") {
@@ -204,6 +213,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     for (const p of room.players.values())
       if (classAt(p.cls).passive?.star)
         room.items.push({ id: room.items.length, kind: STAR, caster: p.slot, ...randomSpot(room,undefined,STAR) });
+    nextFruitId = room.items.length;
     room.countdown = RACE_COUNTDOWN_SECONDS;
     countdownEndsAt = now() + room.countdown * 1000;
     lobby(room);
@@ -263,10 +273,6 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     for (const { bomb,victims } of blasts)
       publish(room,"bomb-blast",{ bomb, victims:victims.map(slot=>({ slot,...injuries.get(slot) })) });
   }
-  // Ids are handed out by position in the list, which is unique because a fruit
-  // that is eaten gets moved rather than removed. The maximum is only for the one
-  // thing that can add a fruit mid-round: a Beam snake's first cinder.
-  const nextItemId = () => 1 + room.items.reduce((top, item) => Math.max(top, item.id), -1);
   function beamBurns(players) {
     // A beam is a ray, not an area. Whatever is held on the line pays 5/3 of
     // what the caster pays to keep it lit - body first, purse alongside it -
@@ -310,7 +316,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         if (taken) {
           v.segOwed -= taken;
           v.burned += taken;
-          v.length = Math.max(5, roundLength(mode, v.catches, room.elapsed) + v.extra - v.burned);
+          refreshLength(v);
           p.siphonSeg += taken * keep;
           p.cinders = (p.cinders || 0) + taken; // Cinders counts what came off
           cooked = v;
@@ -345,7 +351,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           // out with the board, so the first burn seats one at the point of contact
           // instead of quietly doing nothing. Clients meet a fruit they have never
           // seen with raceItem, so all it needs is an id nobody is holding.
-          const born = { id: nextItemId(), kind: STAR, caster: p.slot, x: cooked.x, y: cooked.y, z: cooked.z };
+          const born = { id: nextFruitId++, kind: STAR, caster: p.slot, x: cooked.x, y: cooked.y, z: cooked.z };
           room.items.push(born);
           publish(room, "drop", { item: { ...born } });
         }
@@ -356,7 +362,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       if (grown) {
         p.siphonSeg -= grown;
         p.extra += grown;
-        p.length = Math.max(5, roundLength(mode, p.catches, room.elapsed) + p.extra - p.burned);
+        refreshLength(p);
       }
       const kept = Math.floor(p.siphonScore + 1e-6);
       if (kept) { p.siphonScore -= kept; p.score += kept; }
@@ -373,7 +379,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       .map(p=>[p, Math.max(p.effect==="magnet" ? MAGNET_PULL : 0, p.act==="gather" ? MAGNET_PULL*1.5 : 0)]);
     if (!magnets.length && !displaced.size) return;
     for (const item of room.items) {
-      if (EFFECTS[item.kind]) continue;
+      if (EFFECTS[item.kind] || item.kind === SUPERFRUIT) continue;
       let target;
       let nearest = Infinity, nearestRange = MAGNET_PULL;
       for (const [player, range] of magnets) {
@@ -421,7 +427,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       p.grace = Math.max(0, p.grace - 1);
       // Boost burns are permanent until more fruit grows the snake back out;
       // Chain Pay's regrown segments (extra) are banked on top of the body.
-      p.length = Math.max(5, roundLength(mode, p.catches, room.elapsed) + p.extra - p.burned);
+      refreshLength(p);
       if (p.act && room.elapsed >= p.actUntil) p.act = null;
       const a = c.ability;
       // The held key always means "my class's ability": only Boost trades speed
@@ -514,6 +520,11 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       finishDeathsnake(hits);
       return;
     }
+    if (mode === "deathsnake" && room.elapsed === superfruitSpawnTick) {
+      const item = { id: nextFruitId++, kind: SUPERFRUIT, ...randomSpot(room,undefined,SUPERFRUIT) };
+      room.items.push(item);
+      publish(room, "drop", { item: { ...item } });
+    }
     pullFruit(players,hits);
     for (const p of players) {
       if (hits.has(p.slot)) {
@@ -526,13 +537,22 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         continue;
       }
       recordTrail(p);
-      for (const item of room.items) {
+      for (let index=0; index<room.items.length; index++) {
+        const item = room.items[index];
         const power = EFFECTS[item.kind];
         if (!claimed(item, p)) continue; // another snake's cinders are not on the menu
         if (distance(p, item) > (power ? 1.35 : FRUIT_CATCH_RADIUS * classAt(p.cls).catch))
           continue;
         let points = 0;
-        if (power) {
+        let lengthGain;
+        if (item.kind === SUPERFRUIT) {
+          refreshLength(p);
+          lengthGain = Math.min(p.length, MAX_LENGTH - p.length);
+          p.extra += lengthGain;
+          p.length += lengthGain;
+          room.items.splice(index,1);
+          index--;
+        } else if (power) {
           p.effect = item.kind;
           p.time = power.duration;
         } else {
@@ -553,10 +573,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
             if (extra) { p.grow -= extra; p.extra += extra; }
           }
           p.catches++;
-          p.length = Math.max(5, roundLength(mode, p.catches, room.elapsed) + p.extra - p.burned);
+          refreshLength(p);
         }
         const collectedAt = {x:item.x, y:item.y, z:item.z};
-        Object.assign(item, randomSpot(room, item));
+        if (lengthGain === undefined) Object.assign(item, randomSpot(room, item));
         displaced.delete(item.id);
         publish(room, "pickup", {
           slot: p.slot,
@@ -565,6 +585,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           chain: points ? p.chain : 0,
           collectedAt,
           item: { ...item },
+          ...(lengthGain === undefined ? {} : { lengthGain }),
         });
         if (mode === "harvest" && p.score >= GOAL) {
           room.phase = "finished";

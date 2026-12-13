@@ -105,7 +105,19 @@ export function createHarvestModels(loader) {
     model.userData.name = name;
     return model;
   });
-  return { produce, starfruit: createStarfruit(textures.get('Pear')) };
+  const superfruit = produce[0].clone();
+  const skin = superfruit.children[0];
+  skin.material = skin.material.clone();
+  skin.material.color.setHex(0xd997ee);
+  skin.material.emissive.setHex(0x5925a8);
+  skin.material.emissiveIntensity = .8;
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(.90,.035,6,36),
+    new THREE.MeshStandardMaterial({color:0xd6b4ff,emissive:0x9360ec,emissiveIntensity:.8,roughness:.48}));
+  halo.rotation.set(.76,.15,.38);
+  superfruit.add(halo);
+  superfruit.scale.setScalar(1.16);
+  superfruit.userData.name = 'Superfruit';
+  return { produce, starfruit: createStarfruit(textures.get('Pear')), superfruit };
 }
 
 // Five longitudinal ribs taper into the blossom end of a ripe carambola.

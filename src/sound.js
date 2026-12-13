@@ -294,6 +294,7 @@ export function createSound() {
         sprint: [7, 12, 16, 22, 28],
         stage: [7, 12, 16, 19],
         starfruit: [19, 26, 23, 31],
+        superfruit: [12, 19, 24, 28, 36],
         win: [12, 16, 19, 24, 28],
         unlock: [14, 19, 23, 26],
         finish: [19, 16, 12],

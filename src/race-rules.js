@@ -5,6 +5,8 @@ export const RACE_COUNTDOWN_SECONDS = 5;
 // STAR_BONUS on top of the fruit's base in solo and in a room alike.
 export const STAR = "star";
 export const STAR_BONUS = 25;
+export const SUPERFRUIT = "superfruit";
+export const SUPERFRUIT_SPAWN_SECONDS = 5 * 60;
 export const EFFECTS = {
   magnet: { name: "Fruit magnet", duration: 10, color: 0x64e0ff },
   double: { name: "Double harvest", duration: 8, color: 0xffbf52 },
