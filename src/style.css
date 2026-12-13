@@ -207,6 +207,18 @@ button:disabled { cursor:default; opacity:.48 }
 #bearing { bottom:max(24px,env(safe-area-inset-bottom)); border:1px solid rgb(224 190 110 / 46%); color:#ffe7af; font:600 12px var(--mono); white-space:nowrap }
 #active-power { bottom:65px; color:#ffe7af; font:12px var(--mono) }
 #standings { top:calc(var(--top) + 8px + env(safe-area-inset-top)); color:#e0f3e5; font:12px var(--mono) }
+#race-countdown {
+  position:absolute; z-index:30; inset:0; display:grid; align-content:center; justify-items:center; gap:7px;
+  pointer-events:none; color:#f4fff9; text-align:center;
+  background:radial-gradient(ellipse at center,rgb(4 16 20 / 75%) 0%,rgb(4 16 20 / 54%) 25%,transparent 68%);
+}
+#race-countdown span { font:700 12px var(--mono); letter-spacing:.15em; text-transform:uppercase }
+#race-countdown strong {
+  color:var(--accent); font-size:clamp(88px,min(24vw,32dvh),180px); font-weight:800; line-height:.86;
+  letter-spacing:-.07em; font-variant-numeric:tabular-nums; text-shadow:0 5px 22px #07171a;
+}
+#race-countdown.go { background:none }
+#race-countdown:not([hidden]):not(.go) ~ :is(.touch-controls,.arena-hold,.toast) { visibility:hidden }
 .toast { top:31%; color:#f1ffec; opacity:0; transition:opacity .14s; font:600 13px var(--mono) }
 .toast.show { opacity:1 }
 .racing :is(.top-map,#pause-button,#restart-button,.stage-display,.speed-label) { display:none }

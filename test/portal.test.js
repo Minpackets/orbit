@@ -5,7 +5,7 @@ import { createArenaLayout } from "../src/arena-layout.js";
 import { outsideArena } from "../src/arena-shape.js";
 import { createPortalCamera, PORTAL_DETAIL_LAYER, PORTAL_PREVIEW_LAYER, PORTAL_VIEW_EXTENT } from "../src/portal-camera.js";
 import { createPortalEffects } from "../src/portal-effects.js";
-import { CLASSES, SKINS, skinHex } from "../src/race-rules.js";
+import { CLASSES, SKINS, skinHex, RACE_COUNTDOWN_SECONDS } from "../src/race-rules.js";
 import { createRace } from "../src/race-engine.js";
 import { addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView, tracePortalShot,
   PORTAL, PORTAL_ROOM_PROTOCOL, portalColor } from "../src/portal-rules.js";
@@ -336,6 +336,8 @@ test("multiplayer sends linked portals, lets another class traverse, and restore
   room.add(0,undefined,PORTAL_ROOM_PROTOCOL,undefined,{cls:riftwalker,skin:4});
   room.add(1,undefined,PORTAL_ROOM_PROTOCOL,guestId,{cls:0});
   room.input(0,{type:"start"});
+  now += RACE_COUNTDOWN_SECONDS * 1000;
+  room.tick();
   const [host,guest]=room.state.players.values();
   for (const item of room.state.items) item.z=999;
   const pose=(p,x,y,z,yaw)=>{

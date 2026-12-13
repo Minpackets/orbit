@@ -1665,12 +1665,16 @@ function animate(time) {
   animate.last = time;
   if (arenaLoading.open) return;
   const screen=app.dataset.screen;
-  if (screen==='title' || screen==='results') {
+  const countingDown=race?.countingDown;
+  if (screen==='title' || screen==='results' || countingDown) {
     sampleRenderQuality(rawDt,false);
-    sound.scene(mixer.open,currentMap,screen==='title' ? 0 : Math.min(2,stageIndex(fruitEaten)));
-    // Keep the last presented frame behind the menu. Resizing the drawing
-    // buffer clears it, so paint a still frame again after a resize.
-    if (screen==='results' && animate.lastDraw===undefined) drawArena(time,0,false,false);
+    sound.scene(mixer.open,currentMap,screen==='results' ? Math.min(2,stageIndex(fruitEaten)) : 0);
+    // Show a still frame behind results and the countdown. A resize or new
+    // starting pose invalidates it.
+    if ((screen==='results' || countingDown) && animate.lastDraw===undefined) {
+      drawArena(time,0,countingDown,false);
+      if (countingDown) warmAbilityPrograms();
+    }
     return;
   }
   const playing=race?.joined ? race.playing : !paused && !gameOver && !mixer.open;
@@ -1725,6 +1729,7 @@ window.addEventListener('keydown', e => {
   if(document.querySelector('dialog[open]') || e.target.tagName==='INPUT')return;
   const key = e.key.toLowerCase();
   if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)) e.preventDefault();
+  if (race?.countingDown) return;
   keyboard.add(key);
   if (key === 'f') toggleFullscreen();
   const ability=classAt(soloClass).ability;
@@ -1755,7 +1760,7 @@ function moveJoy(e) {
 }
 joystick.addEventListener('pointerdown', e => {
   e.preventDefault();
-  if (joyPointer !== null || paused || gameOver) return;
+  if (joyPointer !== null || paused || gameOver || race?.countingDown) return;
   joyPointer = e.pointerId;
   try { joystick.setPointerCapture(e.pointerId); } catch {} // capture is an enhancement; never let it veto the first move
   moveJoy(e);
@@ -2271,10 +2276,17 @@ race=setupRooms({
     }
     raceBeam=0;
   },
-  start(mode){
+  start(){
     delete app.dataset.screen;
-    wardrobe.close();sound.cue('start');clearRace();soloEffect=null;setScore(0);runTime=0;effectHud(null,0);reskinRace();
+    wardrobe.close();clearRace();
+    keyboard.clear();releaseJoy();releaseAbility();
+    soloEffect=null;setScore(0);runTime=0;effectHud(null,0);reskinRace();
     raceBoost=0;raceBeam=0;boostOn=false;beamOn=false;soloBeam.reset();
+    bearingTime=1;
+    updateAbilityHud();
+  },
+  go(mode){
+    sound.cue('start');
     showToast((mode==='deathsnake'?'Survive the first crash':'First to 100')+' · '+nameOf(mySlot));
   },
   members(slots){ for(const [slot,peer] of peers)if(!slots.includes(slot)){removePeer(peer);peers.delete(slot);}},
@@ -2411,6 +2423,10 @@ race=setupRooms({
     if (QA_RECORD) {
       (window.__orbitFrames ??= []).push([...(window.__orbitLast?.values() ?? [])]);
       if (window.__orbitFrames.length > 1200) window.__orbitFrames.splice(0, 400);
+    }
+    if (race.countingDown) {
+      drawRace(0);
+      animate.lastDraw=undefined;
     }
   },
   leave(){

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
+import { RACE_COUNTDOWN_SECONDS } from "../src/race-rules.js";
 import { floorY, iglooRoofY, IGLOO_EAVES, RADIUS, outsideIgloo } from "../src/arena-shape.js";
 import { createArenaLayout, terrainHit } from "../src/arena-layout.js";
 import { FROST_BALL_RADIUS, FROST_FORTS, FROST_ROOM_PROTOCOL, FROST_SLOW, FROST_TOWER_Z, FROST_VOLLEY, frostFruit, frostVolleyAt } from "../src/frost-arena.js";
@@ -24,6 +25,8 @@ test("Frost Igloo rooms use the curved ceiling for racer collisions", t => {
   race.add(1);
   assert.equal(messages.find(m=>m.type==="joined").map,"ice");
   race.input(0,{type:"start"});
+  time += RACE_COUNTDOWN_SECONDS * 1000;
+  race.tick();
   race.input(0,{type:"steer",x:0,y:-1});
   let highest = 0;
   let finish;
@@ -81,6 +84,8 @@ test("the room broadcasts one snowball hit, slows the victim, and resets the vol
   assert.match(messages[1].at(-1).message,/Reload Orbit Snake/);
   assert.equal(race.add(1,undefined,FROST_ROOM_PROTOCOL),true);
   race.input(0,{type:"start"});
+  time += RACE_COUNTDOWN_SECONDS * 1000;
+  race.tick();
   const [victim,rival]=race.state.players.values();
   const last=(seat,type)=>messages[seat].findLast(message=>message.type===type);
   const step=()=>{time+=1000/30;race.tick();};

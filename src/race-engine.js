@@ -1,5 +1,6 @@
 import {
   GOAL,
+  RACE_COUNTDOWN_SECONDS,
   EFFECTS,
   RACERS,
   FRUIT_CATCH_RADIUS,
@@ -68,6 +69,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     players: new Map(),
     host: 0,
     phase: "waiting",
+    countdown: 0,
   };
   const seed = Number.isInteger(layoutSeed) ? layoutSeed >>> 0 : 0;
   const {blockers} = createArenaLayout(room.map,seed);
@@ -97,6 +99,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   function lobby(room, recipient) {
     publish(room, "lobby", {
       phase: room.phase,
+      ...(room.countdown ? { countdown: room.countdown } : {}),
       host: room.host,
       members: [...room.players.values()].map((p) => p.slot),
       profiles: [...room.players.values()].map((p) => ({ slot: p.slot, name: p.name ?? null, skin: p.skin ?? null, cls: p.cls, cosmetic: p.cosmetic, pet: p.pet })),
@@ -201,6 +204,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     for (const p of room.players.values())
       if (classAt(p.cls).passive?.star)
         room.items.push({ id: room.items.length, kind: STAR, caster: p.slot, ...randomSpot(room,undefined,STAR) });
+    room.countdown = RACE_COUNTDOWN_SECONDS;
+    countdownEndsAt = now() + room.countdown * 1000;
     lobby(room);
     publish(room, "items", { items: room.items });
     snapshot(room);
@@ -581,12 +586,23 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   // step when guest steer packets pump the loop, and long stalls resume in
   // bounded catch-up bursts. Every pump with anything due publishes one frame,
   // so guests render at the true rate even between the host's starved timers.
-  let lastRun = 0, lastSnap = 0;
+  const now = () => (typeof performance === "undefined" ? Date : performance).now();
+  let lastRun = 0, lastSnap = 0, countdownEndsAt = 0;
   function pump() {
     if (room.phase !== "playing") return;
-    const now = (typeof performance === "undefined" ? Date : performance).now();
-    if (!lastRun || now - lastRun > 250) lastRun = now - 33; // wake-up, not warp
-    const due = ((now - lastRun) * 30) / 1000;
+    const time = now();
+    if (room.countdown) {
+      const seconds = Math.max(0, Math.ceil((countdownEndsAt - time) / 1000));
+      if (seconds !== room.countdown) {
+        room.countdown = seconds;
+        publish(room, "countdown", { seconds });
+      }
+      // The round clock starts at GO, including hazards, fruit and cooldowns.
+      lastRun = lastSnap = time;
+      return;
+    }
+    if (!lastRun || time - lastRun > 250) lastRun = time - 33; // wake-up, not warp
+    const due = ((time - lastRun) * 30) / 1000;
     if (due < 0.5) return;
     const steps = Math.min(5, Math.round(due));
     lastRun += (steps * 1000) / 30;
@@ -596,8 +612,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }
     // Emit at most ~40 snapshots/s however busy the pump callers are: inputs
     // and timers both drive frames, and one frame per game is plenty.
-    if (now - lastSnap > 25) {
-      lastSnap = now;
+    if (time - lastSnap > 25) {
+      lastSnap = time;
       snapshot(room);
     }
   }
@@ -675,7 +691,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         lobby(room);
         return;
       }
-      if (msg.type === "act" && room.phase === "playing") {
+      if (msg.type === "act" && room.phase === "playing" && !room.countdown) {
         const ability=classAt(p.cls).ability.id;
         if (ability==="portal") {
           if ([...room.players.values()].some(player=>player.protocol<PORTAL_ROOM_PROTOCOL)) {
@@ -708,6 +724,11 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         Number.isFinite(msg.x) &&
         Number.isFinite(msg.y)
       ) {
+        if (room.countdown) {
+          // Input packets also keep the host clock moving in a background tab.
+          pump();
+          return;
+        }
         p.sx = clamp(msg.x, -1, 1);
         p.sy = clamp(msg.y, -1, 1);
         p.boost = msg.b === 1; // hold-state rides every steer, so drops self-heal
@@ -722,12 +743,13 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       if (!room.players.delete(socket) || !room.players.size) return;
       if (![...room.players.values()].some((p) => p.slot === room.host))
         room.host = room.players.values().next().value.slot;
-      if (mode === "deathsnake" && room.phase === "playing") {
+      if (mode === "deathsnake" && room.phase === "playing" && !room.countdown) {
         finishDeathsnake(new Map([[departed.slot, "left"]]));
         return;
       }
       if (room.phase === "playing" && room.players.size < 2) {
         room.phase = "waiting";
+        room.countdown = 0;
         bombs.clear();
         room.winner = null;
       }

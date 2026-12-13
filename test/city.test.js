@@ -7,6 +7,7 @@ import { CITY_BOUNDS, CITY_BRIDGE, CITY_CARS, CITY_ROAD, CITY_ROOM_PROTOCOL,
   cityTrafficHit, trafficApproaches } from "../src/city-rules.js";
 import { buildVehicle } from "../src/city-vehicles.js";
 import { createRace } from "../src/race-engine.js";
+import { RACE_COUNTDOWN_SECONDS } from "../src/race-rules.js";
 
 test("After Hours has navigable alleys, bridge clearance and reachable fruit",()=>{
   const {blockers}=createArenaLayout("city",0);
@@ -68,6 +69,8 @@ test("After Hours rooms share traffic timing and apply each mode's crash rules",
     assert.match(messages[1].at(-1).message,/Reload Orbit Snake/);
     assert.equal(race.add(1,undefined,CITY_ROOM_PROTOCOL),true);
     race.input(0,{type:"start"});
+    time += RACE_COUNTDOWN_SECONDS * 1000;
+    race.tick();
     assert.equal(last(0,"joined").map,"city");
     assert.equal(last(1,"frame").cityTime,0);
     const [victim]=race.state.players.values();

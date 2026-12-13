@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
 import { snakeContacts, seedTrail } from "../src/snake-contact.js";
-import { roundLength, MAX_LENGTH, STAR_BONUS } from "../src/race-rules.js";
+import { roundLength, MAX_LENGTH, STAR_BONUS, RACE_COUNTDOWN_SECONDS } from "../src/race-rules.js";
 
 function snake(slot, x, y, z) {
   const p = { slot, length: 5, x, y, z, pitch: 0, yaw: 0 };
@@ -54,18 +54,23 @@ function startRoom(t, mode, count, map = "reef", classes = []) {
   // Cinders star is laid out with the rest of the board in start().
   for (let i = 0; i < count; i++)
     room.add(i, undefined, undefined, undefined, Number.isInteger(classes[i]) ? { cls: classes[i] } : undefined);
+  function finishCountdown() {
+    elapsed += RACE_COUNTDOWN_SECONDS * 1000;
+    room.tick();
+  }
   room.input(0, { type: "start" });
+  finishCountdown();
   function advance(ticks) {
     for (let i = 0; i < ticks; i++) {
       elapsed += 1000 / 30;
       room.tick();
     }
   }
-  return { room, advance, messages, last: type => messages.findLast(m => m.type === type) };
+  return { room, advance, finishCountdown, messages, last: type => messages.findLast(m => m.type === type) };
 }
 
 test("first death ends a four-player round, shared result and clean rematch", t => {
-  const { room, advance, last } = startRoom(t, "deathsnake", 4, "ice");
+  const { room, advance, finishCountdown, last } = startRoom(t, "deathsnake", 4, "ice");
   advance(120);
   assert.equal(last("lobby").phase, "playing");
   assert.ok(last("frame").players.every(p => p.length >= 10));
@@ -76,6 +81,7 @@ test("first death ends a four-player round, shared result and clean rematch", t 
   assert.equal(last("lobby").phase, "playing");
   assert.equal(last("lobby").result, null);
   assert.ok(last("frame").players.every(p => p.length === 5 && p.score === 0));
+  finishCountdown();
   room.remove(2);
   assert.deepEqual(last("lobby").result, { out: [{ slot: 2, cause: "left" }], survivors: [0,1,3] });
 });
@@ -508,6 +514,8 @@ test("Deathsnake shares two power-ups and publishes the magnet's fruit motion to
   room.add(0);
   room.add(1);
   room.input(0,{type:"start"});
+  elapsed += RACE_COUNTDOWN_SECONDS * 1000;
+  room.tick();
   const items = clients[0].find(message=>message.type==="items").items;
   assert.deepEqual(items.filter(item=>["magnet","sprint","double"].includes(item.kind)).map(item=>item.kind),["magnet"]);
   const pear = items.find(item=>item.kind==="pear");

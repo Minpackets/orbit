@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
+import { RACE_COUNTDOWN_SECONDS } from "../src/race-rules.js";
 import { touchesGardenTree, woodPaths } from "../src/garden-tree.js";
 
 test("Oak branches have solid bark and open flight space above them", () => {
@@ -20,6 +21,8 @@ test("Cloud Garden racers get clear openings and the host enforces tree collisio
   }, "deathsnake");
   for (let i=0; i<4; i++) room.add(i);
   room.input(0, { type: "start" });
+  elapsed += RACE_COUNTDOWN_SECONDS * 1000;
+  room.tick();
   const latest = type => messages.findLast(msg => msg.type === type);
   for (const {x,y,z,yaw} of latest("frame").players) {
     for (let d=0; d<=12; d+=.25) {

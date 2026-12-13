@@ -28,6 +28,9 @@ export function setupRooms(game) {
   const field = document.querySelector("#room-input");
   const identity = document.querySelector("#race-profile");
   const board = document.querySelector("#standings");
+  const countdownPanel = document.querySelector("#race-countdown");
+  const countdownLabel = countdownPanel.querySelector("span");
+  const countdownNumber = countdownPanel.querySelector("strong");
   let socket,
     joined = false,
     slot,
@@ -35,6 +38,7 @@ export function setupRooms(game) {
     phase,
     boardText = "";
   const scores = new Map();
+  let countdown = 0, countdownTimer;
   let inviteHost, mode;
   const modes = document.querySelector("#room-modes");
   const selectedMode = () => modes.querySelector(":checked").value;
@@ -45,6 +49,24 @@ export function setupRooms(game) {
   }
   modes.onchange = () => displayMode(selectedMode());
   displayMode(selectedMode());
+  function clearCountdown() {
+    countdown = 0;
+    clearTimeout(countdownTimer);
+    countdownPanel.hidden = true;
+  }
+  function showCountdown(seconds) {
+    if (seconds === countdown) return;
+    countdown = seconds;
+    clearTimeout(countdownTimer);
+    countdownPanel.classList.toggle("go", !seconds);
+    countdownLabel.hidden = !seconds;
+    countdownNumber.textContent = seconds || "Go!";
+    countdownPanel.hidden = false;
+    if (!seconds) {
+      game.go(mode);
+      countdownTimer = setTimeout(clearCountdown, 650);
+    }
+  }
   function open() {
     game.pause();
     if (!dialog.open) dialog.showModal();
@@ -61,6 +83,7 @@ export function setupRooms(game) {
     }
     joined = false;
     phase = null;
+    clearCountdown();
     boardText = "";
     board.textContent = "";
     board.hidden = true;
@@ -150,14 +173,17 @@ export function setupRooms(game) {
                 ? "Ready to race."
                 : "Waiting for the host.";
         if (phase === "playing") {
+          showCountdown(m.countdown ?? 0);
           if (before !== "playing") {
             boardText = "";
-            game.start(mode);
+            game.start();
+            if (!countdown) game.go(mode);
             dialog.close();
             board.hidden = false;
             steerTimer(true);
           }
         } else {
+          clearCountdown();
           steerTimer(false);
           game.bombs([]);
           game.portals([]);
@@ -165,6 +191,7 @@ export function setupRooms(game) {
           if (!dialog.open) dialog.showModal(); // re-showing an open modal throws
         }
       }
+      if (m.type === "countdown" && phase === "playing") showCountdown(m.seconds);
       if (m.type === "items") game.items(m.items);
       if (m.type === "drop") game.drop(m.item);
       if (m.type === "ability") game.ability(m.slot, m.id);
@@ -269,7 +296,7 @@ export function setupRooms(game) {
     if (phase !== "playing" || !socket) return;
     // Read the axes live, not last-frame values: in a frozen tab the rAF
     // loop never refreshes, but key events keep landing in the keyboard set.
-    const live = dialog.open ? neutral : game.input ? game.input() : latest;
+    const live = dialog.open || countdown ? neutral : game.input ? game.input() : latest;
     const [x,y,b=0]=live;
     const changed=Math.abs(x-lastAxes[0])>.012 || Math.abs(y-lastAxes[1])>.012 || b!==lastAxes[2];
     if (time-lastInput<(changed ? 20 : 75)) return;
@@ -288,14 +315,15 @@ export function setupRooms(game) {
     }
   }
   return {
-    activate() { if (phase === "playing" && !dialog.open) socket?.send({ type:"act" }); },
+    activate() { if (phase === "playing" && !countdown && !dialog.open) socket?.send({ type:"act" }); },
     get mode() { return mode; },
     get joined() {
       return joined;
     },
     get playing() {
-      return phase === "playing";
+      return phase === "playing" && !countdown;
     },
+    get countingDown() { return phase === "playing" && countdown > 0; },
     shareProfile() {
       if (joined) socket?.send({ type: "profile", ...game.profile() });
     },

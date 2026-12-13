@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
-import { BOMB, CLASSES } from "../src/race-rules.js";
+import { BOMB, CLASSES, RACE_COUNTDOWN_SECONDS } from "../src/race-rules.js";
 import { FROST_ROOM_PROTOCOL } from "../src/frost-arena.js";
 import { blastHitsSnake, seedTrail, tailHasPassed } from "../src/snake-contact.js";
 
@@ -16,6 +16,8 @@ function raceFixture(t, mode) {
   race.add(0,undefined,FROST_ROOM_PROTOCOL,undefined,{ cls:bomber });
   race.add(1,undefined,FROST_ROOM_PROTOCOL,undefined,{ cls:0 });
   race.input(0,{ type:"start" });
+  time += RACE_COUNTDOWN_SECONDS * 1000;
+  race.tick();
   for (const item of race.state.items) Object.assign(item,{ x:9999,z:9999 });
   const [caster,victim] = race.state.players.values();
   function place(player,x,z,yaw) {
