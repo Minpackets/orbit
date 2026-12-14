@@ -58,6 +58,7 @@ const AMBIENCE = {
     { sprite: softSprite, color: 0xffdfb9, size: .10, opacity: .32, share: 1 },
   ] },
   station: {layers:[]},
+  cube: {layers:[]},
   tomb: {layers:[]}, // The tomb scatters its own warm dust.
   garden: { rise: 0.24, drift: 0.4, layers: [
     { sprite: softSprite, color: 0xffe9a8, size: 0.3, opacity: 0.55, share: 0.7 },

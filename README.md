@@ -82,6 +82,8 @@ The room uses the host's currently selected solo arena, including its terrain la
 
 **Harvest Race** ends at 100 points. Collisions cost 10 points and send you back to your starting lane.
 
+**Iron Reliquary** is a PvP-only arena available from the host's Habitat picker. Its six walls warn before closing from 52 to 18 metres across. The walls slide your body and tail inward, and touching one with your head counts as a crash.
+
 Choose **Bomber** under **Classes**, then press **Shift** or tap the arena away from the joystick to mark your head's current position. The bomb appears at that spot when your tail passes it. The five-second fuse and ten-second cooldown start when it appears. A blast defeats solo patrols and takes up to eight segments and 20 points from each snake it catches, including the Bomber.
 
 Choose **Riftwalker** and aim at scenery with your snake's head. Press **Shift** or tap the arena away from the joystick to fire. Shots fly until they meet scenery, and a clear surface has enough room for a portal. Fire at two surfaces to link them and see through either opening. The first matches your snake's color and the second uses its complementary hue. Any snake can fly through and keep its speed. Further shots replace the portals in order. The pair stays open for 20 seconds after the last successful impact.

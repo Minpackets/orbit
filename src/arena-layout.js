@@ -6,8 +6,13 @@ import { createFrostLayout } from './frost-arena.js';
 import { createCityLayout } from './city-rules.js';
 import { createTombLayout } from './tomb-rules.js';
 import { createStationLayout, stationOpening } from './station-rules.js';
+import { cubeOpening } from './cube-rules.js';
 
 export function soloOpening(key, blockers) {
+  if (key==='cube') {
+    const {x,y,z}=cubeOpening(0);
+    return {position:new THREE.Vector3(x,y,z),direction:new THREE.Vector3(0,0,-1)};
+  }
   if (key==='city') return {position:new THREE.Vector3(-3.4,-8.6,18),direction:new THREE.Vector3(.11,.025,-1).normalize()};
 
   if (key==='station') {
@@ -62,6 +67,7 @@ export function createArenaLayout(key,seed) {
   const random = () => ((state = (Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
   const rand = (lo,hi) => lo+(hi-lo)*random();
   const blockers=[], beds=[], ridges=[], stalEntries=[], vents=[], props=[], stems=[], crowns=[], rocks=[];
+  if (key==='cube') return {blockers,beds,ridges,stalEntries,vents,props,stems,crowns,rocks,rim:[],placements:[]};
   if (key==='city' || key==='tomb' || key==='station') {
     const layout = key==='city' ? createCityLayout() : key==='tomb' ? createTombLayout() : createStationLayout();
     return {...layout,beds,ridges,stalEntries,vents,props,stems,crowns,rocks,rim:[],placements:[]};
@@ -239,6 +245,7 @@ export function createArenaLayout(key,seed) {
 // Start with a clear route through the same terrain used in solo. Each
 // player's candidates stay in their quadrant, and are independent of join order.
 export function racingOpening(map,blockers,slot,mode) {
+  if (map==='cube') return cubeOpening(slot);
   if (map==='station') return stationOpening(slot);
   if (map==='city') {
     const [x,y,z,yaw]=[[-4.8,-8.6,17,0],[4.5,-8.6,-17,Math.PI],

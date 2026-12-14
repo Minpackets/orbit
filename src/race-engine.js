@@ -3,6 +3,7 @@ import {
   RACE_COUNTDOWN_SECONDS,
   CURRENT_ROOM_PROTOCOL,
   READY_ROOM_PROTOCOL,
+  CUBE_ROOM_PROTOCOL,
   EFFECTS,
   RACERS,
   FRUIT_CATCH_RADIUS,
@@ -30,10 +31,11 @@ import { cityFruit, cityTrafficHit } from "./city-rules.js";
 import { sunWardHit, tombFruit, tombLift } from "./tomb-rules.js";
 import { STATION_BOUNDS, stationCargoHit, stationFruit, stationSlipstream } from "./station-rules.js";
 import { createStationLasers } from "./station-lasers.js";
-import { addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView } from "./portal-rules.js";
+import { addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView, shrinkCubePortals } from "./portal-rules.js";
+import { CUBE_BODY_CLEARANCE, CUBE_FRUIT_CLEARANCE, cubeFruitSpot, cubeOpening, cubeState, slideCubeTrail, slideIntoCube } from "./cube-rules.js";
 
 const dt = 1 / 30;
-const habitats = ["reef", "garden", "crystal", "ice", "city", "tomb", "station"];
+const habitats = ["reef", "garden", "crystal", "ice", "city", "tomb", "station", "cube"];
 const superfruitIntervalTicks = Math.round(SUPERFRUIT_INTERVAL_SECONDS / dt);
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -85,7 +87,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   // leave a guest looking at the original spawn position.
   const displaced = new Map();
   const bombs = new Map();
-  let blockers, openings, city, tomb, station, stationLasers, frost, habitatFruit, movingHit, portalBlocker;
+  let blockers, openings, city, tomb, station, cube, stationLasers, frost, habitatFruit, movingHit, portalBlocker;
   function configureArena(map, seed) {
     const layout = createArenaLayout(map,seed);
     openings = Array.from({length:4},(_,slot)=>racingOpening(map,layout.blockers,slot,mode));
@@ -95,6 +97,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     city = map === "city";
     tomb = map === "tomb";
     station = map === "station";
+    cube = map === "cube";
     stationLasers = station ? createStationLasers(seed) : null;
     movingHit = movingObstacles[map];
     portalBlocker = movingHit ? (point,time)=>movingHit(point,time,.12) : undefined;
@@ -156,6 +159,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       ...(city ? {cityTime:time} : {}),
       ...(tomb ? {tombTime:time} : {}),
       ...(station ? {stationTime:time} : {}),
+      ...(cube ? {cubeTime:time} : {}),
       ...(bombs.size ? { bombs: [...bombs.values()].map(({ expires,...bomb }) => ({
         ...bomb, remaining: (expires-room.elapsed)*dt,
       })) } : {}),
@@ -181,7 +185,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         beam: p.beam ? 1 : 0,
         ...(p.queuedBomb ? { bombQueued:true } : {}),
         ...(p.portals?.readyAt>time ? { portalCd:p.portals.readyAt-time } : {}),
-        ...(recipient!==undefined && p.trail.some(point=>point.portalBreak) ? {portalTrail:portalTrailForReconnect(p)} : {}),
+        ...(recipient!==undefined && (cube || p.trail.some(point=>point.portalBreak)) ? {portalTrail:portalTrailForReconnect(p,cube)} : {}),
         ...(p.knockoutCount ? { knockouts:[p.knockoutSeries,p.knockoutCount] } : {}),
         cd: Math.max(0, Math.ceil((p.readyAt - room.elapsed) / 30)),
         // The chain ring is drawn by the client, so the chain clock has to come from
@@ -192,6 +196,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }, recipient);
   }
   function randomSpot(room, item, kind=item?.kind, opening) {
+    if (cube) return cubeFruitSpot(cubeState(room.elapsed*dt).half,room.items,room.players,item);
     const clear=spot=>!outsideArena(room.map,spot,1.5) && !terrainHit(room.map,blockers,spot,2)
       && room.items.every(o=>o===item || distance(spot,o)>3)
       && [...room.players.values()].every(p=>distance(spot,p)>5);
@@ -223,6 +228,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     room.elapsed = 0;
     for (const p of room.players.values()) {
       home(p, openings[p.slot]);
+      if (cube) slideCubeTrail(p.trail,cubeState(0).half);
       Object.assign(p, { score: 0, catches: 0, length: 5, grace: 0, effect: null, time: 0, act: null, actUntil: 0, readyAt: 0, boost: false, boosting: false, beam: false, segOwed: 0, coinOwed: 0, siphonSeg: 0, siphonScore: 0, cinders: 0, burn: 0, burned: 0, scoreBurn: 0, extra: 0, grow: 0, chain: 0, chainUntil: 0 });
       const appleDistance = Math.min(10,openings[p.slot].runway-1);
       const opening = mode === "deathsnake" ? [["apple",appleDistance]]
@@ -409,7 +415,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   // lands on the rival holding the line, so without this the passive would hand
   // the victim a fruit the tick it drops: eight segments off them for +35 to them.
   const claimed = (item, p) => item.caster === undefined || item.caster === p.slot;
-  function pullFruit(players, hits) {
+  function pullFruit(players, hits, cubeHalf) {
     // Magnet power-ups pull at stock range; Gather is a Forager's wider field.
     const magnets = players.filter(p=>(p.effect==="magnet"||p.act==="gather") && !hits.has(p.slot))
       .map(p=>[p, Math.max(p.effect==="magnet" ? MAGNET_PULL : 0, p.act==="gather" ? MAGNET_PULL*1.5 : 0)]);
@@ -437,7 +443,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         y:item.y+(target.y-item.y)*fraction,
         z:item.z+(target.z-item.z)*fraction,
       };
-      if (outsideArena(room.map,next,.30) || terrainHit(room.map,blockers,next,.30)) {
+      if (outsideArena(room.map,next,.30,cubeHalf) || terrainHit(room.map,blockers,next,.30)) {
         if (displaced.has(item.id)) displaced.set(item.id,false);
         continue;
       }
@@ -449,6 +455,18 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     const players = [...room.players.values()];
     room.elapsed++;
     const time=room.elapsed*dt;
+    const half=cube ? cubeState(time).half : undefined;
+    if (cube) {
+      const before=cubeState(time-dt).half;
+      for (const p of players) {
+        slideCubeTrail(p.trail,half);
+        shrinkCubePortals(p.portals,before,half);
+        if (p.queuedBomb) slideIntoCube(p.queuedBomb,half-CUBE_BODY_CLEARANCE);
+      }
+      for (const bomb of bombs.values()) slideIntoCube(bomb,half-CUBE_BODY_CLEARANCE);
+      for (const item of room.items)
+        if (slideIntoCube(item,half-CUBE_FRUIT_CLEARANCE) && !displaced.has(item.id)) displaced.set(item.id,false);
+    }
     for (const p of players) {
       const impact=advancePortalShot(p.portals,time,portalBlocker);
       if (impact) publish(room,"portal-impact",{slot:p.slot,...impact});
@@ -491,7 +509,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       p.z += direction.z*travel;
       if (portals.length) {
         const transit=portalCrossing(portals,p.previous,p,direction,time,room.map,blockers,
-          movingHit ? point=>movingHit(point,time) : undefined);
+          movingHit ? point=>movingHit(point,time) : undefined,half);
         if (transit) {
           p.portalApproach={from:{...p.previous},to:transit.entry,fraction:transit.fraction};
           Object.assign(p,transit.destination);
@@ -525,7 +543,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     const burned = beamBurns(players), attackers = new Map();
     const hits = snakeContacts(players, mode === "deathsnake", attackers);
     for (const p of players) {
-      const blocked = outsideArena(room.map,p,.45) ? "wall" : terrainHit(room.map,blockers,p,.42)
+      const blocked = outsideArena(room.map,p,.45,half) ? "wall" : terrainHit(room.map,blockers,p,.42)
         || (movingHit && !p.grace && movingHit(p,time) ? (station ? "cargo" : "traffic") : null)
         || (tomb && !p.grace && sunWardHit(p,time) ? "sunward" : null)
         || (!p.grace && stationLasers?.hit(p.previous,p,time-dt,time,p.portalApproach) ? "station-laser" : null);
@@ -570,11 +588,12 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       }
       publish(room, "drop", { item: { ...item } });
     }
-    pullFruit(players,hits);
+    pullFruit(players,hits,half);
     for (const p of players) {
       if (hits.has(p.slot)) {
         p.grace = 30;
-        home(p, openings[p.slot]);
+        home(p, cube ? cubeOpening(p.slot,half) : openings[p.slot]);
+        if (cube) slideCubeTrail(p.trail,half);
         if (hits.get(p.slot) !== "bombed") p.score = Math.max(0, p.score - Math.round(10 * classAt(p.cls).penalty));
         p.effect = null;
         p.time = 0;
@@ -582,6 +601,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         continue;
       }
       recordTrail(p);
+      if (cube) slideIntoCube(p.trail[0],half-CUBE_BODY_CLEARANCE);
       for (let index=0; index<room.items.length; index++) {
         const item = room.items[index];
         const power = EFFECTS[item.kind];
@@ -690,8 +710,13 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         send(socket,{type:"error",message:"Reload Orbit Snake to join rooms with Ready Up."});
         return false;
       }
+      if (cube && protocol<CUBE_ROOM_PROTOCOL) {
+        send(socket,{type:"error",message:"Reload Orbit Snake to join Iron Reliquary."});
+        return false;
+      }
       const current = room.players.get(socket);
       if (current) {
+        current.protocol=protocol;
         const readinessChanged = profile && applyProfile(current,profile);
         confirmSeat(socket, current.slot, lanAddress);
         lobby(room, readinessChanged ? undefined : socket);
@@ -709,6 +734,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           // switch hands the old link's close first, but not always). Hand the
           // seat over instead of refusing, so reconnects never lose progress.
           room.players.delete(prior[0]);
+          prior[1].protocol=protocol;
           const readinessChanged = profile && applyProfile(prior[1],profile);
           room.players.set(socket, prior[1]);
           confirmSeat(socket, prior[1].slot, lanAddress);
@@ -727,7 +753,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       }
       const used = new Set([...room.players.values()].map((p) => p.slot));
       const slot = [0, 1, 2, 3].find((i) => !used.has(i));
-      room.players.set(socket, { slot, life: 0, playerId, ready: false, ...cleanProfile(profile) });
+      room.players.set(socket, { slot, life: 0, playerId, protocol, ready: false, ...cleanProfile(profile) });
       confirmSeat(socket, slot, lanAddress);
       lobby(room);
       return true;
@@ -751,6 +777,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       }
       if (msg.type === "map") {
         if (p.slot !== room.host || room.phase === "playing" || msg.map === room.map || !habitats.includes(msg.map)) return;
+        if (msg.map === "cube" && [...room.players.values()].some(player=>player.protocol<CUBE_ROOM_PROTOCOL)) {
+          publish(room,"map-blocked",{message:"Everyone must reload Orbit Snake before switching to Iron Reliquary."},socket);
+          return;
+        }
         configureArena(msg.map,Math.floor(Math.random()*0x100000000));
         clearReadiness();
         lobby(room);
@@ -761,9 +791,12 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         if (ability==="portal") {
           p.portals ??= createPortalPair(p.slot);
           const facing={x:Math.sin(p.yaw)*Math.cos(p.pitch),y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
-          if (firePortal(p.portals,room.map,blockers,p,facing,room.elapsed*dt,skinHex(p.skin ?? p.slot+1))) snapshot(room);
+          const time=room.elapsed*dt;
+          if (firePortal(p.portals,room.map,blockers,p,facing,time,skinHex(p.skin ?? p.slot+1),cube ? cubeState(time).half : undefined)) snapshot(room);
         } else if (ability === "bomb" && !p.queuedBomb && room.elapsed >= p.readyAt) {
-          p.queuedBomb = queueBombAtHead(room.map,blockers,{x:p.x,y:p.y,z:p.z},p.trail);
+          const anchor={x:p.x,y:p.y,z:p.z};
+          const half=cube ? cubeState(room.elapsed*dt).half : undefined;
+          p.queuedBomb = outsideArena(room.map,anchor,.55,half) ? null : queueBombAtHead(room.map,blockers,anchor,p.trail);
           if (!p.queuedBomb) {
             publish(room,"bomb-blocked",{},socket);
             return;

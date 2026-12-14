@@ -3,6 +3,7 @@ import { floorY, outsideArena, RADIUS, roofY, wallClearance } from './arena-shap
 import { blockerAt, terrainHit } from './arena-layout.js';
 import { touchesGardenTree } from './garden-tree.js';
 import { CLASSIC_COLOR } from './race-rules.js';
+import { CUBE_HALF, slideIntoCube } from './cube-rules.js';
 
 export const PORTAL={radius:1.82,speed:58,lifetime:20,recharge:.75,exitOffset:.22};
 export const PORTAL_TRAIL_SAMPLES=24;
@@ -43,11 +44,12 @@ export function createPortalPair(owner=0) {
   return {owner,gates:[null,null],next:0,serial:0,readyAt:0,endAt:0,shot:null};
 }
 
-function clearSpace(map,blockers,point,margin) {
-  return !outsideArena(map,point,margin) && !terrainHit(map,blockers,point,margin);
+function clearSpace(map,blockers,point,margin,cubeHalf) {
+  return !outsideArena(map,point,margin,cubeHalf) && !terrainHit(map,blockers,point,margin);
 }
 
-function shellFaces(map) {
+function shellFaces(map,cubeHalf=CUBE_HALF) {
+  if (map==='cube') return [p=>cubeHalf+p.x,p=>cubeHalf-p.x,p=>cubeHalf+p.y,p=>cubeHalf-p.y,p=>cubeHalf+p.z,p=>cubeHalf-p.z];
   const floor=p=>p.y-floorY(p.x,p.z,map);
   // The city's sky and open street ends are outside the playable space but
   // have no surface to hold a gate.
@@ -76,9 +78,9 @@ function terrainNormal(blocker,hit) {
   return unit({x:x/radial,y:taper && height>0 && height<1 ? .88*radius/(1.52*verticalRadius) : 0,z:z/radial});
 }
 
-export function tracePortalShot(map,blockers,from,direction) {
-  const faces=shellFaces(map);
-  const collision=point=>outsideArena(map,point,0) || terrainHit(map,blockers,point,0);
+export function tracePortalShot(map,blockers,from,direction,cubeHalf) {
+  const faces=shellFaces(map,cubeHalf);
+  const collision=point=>outsideArena(map,point,0,cubeHalf) || terrainHit(map,blockers,point,0);
   for (let distance=.16;distance<=RADIUS*3;distance+=.16) {
     if (!collision(offset(from,direction,distance))) continue;
     let a=distance-.16,b=distance;
@@ -117,14 +119,14 @@ function projectToSurface(point,normal,surface) {
   return offset(point,normal,front);
 }
 
-function mountPortal(map,blockers,impact,other,direction) {
+function mountPortal(map,blockers,impact,other,direction,cubeHalf) {
   const {hit,normal,surface,wall}=impact;
   if (!normal) return null;
   // A ledge can have a steep local normal while the wall as a whole faces inwards.
-  const average=wall ? unit({x:-hit.x,y:0,z:-hit.z}) : surface ? gradient(hit,surface,normal,.85) : normal;
+  const average=map==='cube' ? normal : wall ? unit({x:-hit.x,y:0,z:-hit.z}) : surface ? gradient(hit,surface,normal,.85) : normal;
   const orientations=(dot(normal,average)>.995 ? [normal] : [normal,average])
     .filter(axis=>dot(direction,axis)<-.015).map(portalBasis);
-  const solid=surface ? point=>surface(point)<0 : point=>!clearSpace(map,blockers,point,0);
+  const solid=surface ? point=>surface(point)<0 : point=>!clearSpace(map,blockers,point,0,cubeHalf);
   for (const [x,y] of mountShifts) for (const {normal:axis,right,up} of orientations) {
     const shifted=x!==0 || y!==0;
     const center=shifted ? offset(offset(hit,right,x),up,y) : hit;
@@ -138,30 +140,53 @@ function mountPortal(map,blockers,impact,other,direction) {
     for (const depth of mountOffsets) {
       const gate=offset(anchor,axis,depth);
       if (other && Math.hypot(gate.x-other.x,gate.y-other.y,gate.z-other.z)<PORTAL.radius*2+.85) continue;
-      if (clearSpace(map,blockers,gate,.50) &&
-          clearSpace(map,blockers,offset(gate,axis,PORTAL.exitOffset),.53) &&
-          rim.every(edge=>clearSpace(map,blockers,offset(edge,axis,depth),.45) &&
-            clearSpace(map,blockers,offset(edge,axis,depth+PORTAL.exitOffset),.53))) return {...gate,normal:axis};
+      if (clearSpace(map,blockers,gate,.50,cubeHalf) &&
+          clearSpace(map,blockers,offset(gate,axis,PORTAL.exitOffset),.53,cubeHalf) &&
+          rim.every(edge=>clearSpace(map,blockers,offset(edge,axis,depth),.45,cubeHalf) &&
+            clearSpace(map,blockers,offset(edge,axis,depth+PORTAL.exitOffset),.53,cubeHalf))) return {...gate,normal:axis};
     }
   }
   return null;
 }
 
-export function firePortal(pair,map,blockers,head,direction,time,snakeColor=CLASSIC_COLOR) {
+export function firePortal(pair,map,blockers,head,direction,time,snakeColor=CLASSIC_COLOR,cubeHalf) {
   if (pair.shot || time<pair.readyAt) return false;
   if (time>=pair.endAt) {
     pair.gates=[null,null];
     pair.next=0;
   }
   const from={x:head.x,y:head.y,z:head.z};
-  const impact=tracePortalShot(map,blockers,from,direction);
+  const impact=tracePortalShot(map,blockers,from,direction,cubeHalf);
   if (!impact) return false;
   const side=pair.next,id=++pair.serial,color=portalColor(snakeColor,side);
-  const mount=mountPortal(map,blockers,impact,pair.gates[1-side],direction);
+  const mount=mountPortal(map,blockers,impact,pair.gates[1-side],direction,cubeHalf);
   pair.shot={from,to:impact.hit,mount:mount ? {...mount,owner:pair.owner,side,id,color} : null,
     start:time,checked:time,arrives:time+impact.distance/PORTAL.speed,side,id,color};
   pair.readyAt=time+PORTAL.recharge;
   return true;
+}
+
+export function shrinkCubePortals(pair,before,half) {
+  if (!pair || before===half) return;
+  function move(gate) {
+    if (!gate) return null;
+    const {normal}=gate;
+    const moved=offset(gate,normal,before-half);
+    const rim=half-PORTAL.radius-.45;
+    // Keep the doorway on its face and its rim away from the moving edges.
+    for (const axis of ['x','y','z']) if (Math.abs(normal[axis])<.5)
+      moved[axis]=Math.max(-rim,Math.min(rim,moved[axis]));
+    return {...gate,...moved};
+  }
+  pair.gates=pair.gates.map(move);
+  const [a,b]=pair.gates;
+  if (a && b && Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)<PORTAL.radius*2+.85) pair.gates[pair.next]=null;
+  if (pair.shot) {
+    const shot=pair.shot;
+    shot.mount=move(shot.mount);
+    slideIntoCube(shot.to,half);
+    shot.arrives=shot.start+Math.hypot(shot.from.x-shot.to.x,shot.from.y-shot.to.y,shot.from.z-shot.to.z)/PORTAL.speed;
+  }
 }
 
 export function advancePortalShot(pair,time,occupied) {
@@ -200,7 +225,7 @@ export function portalView(pair,time) {
       progress:Math.min(1,(time-shot.start)/Math.max(.001,shot.arrives-shot.start))}} : {})};
 }
 
-export function portalCrossing(pairs,from,to,direction,time,map,blockers,occupied) {
+export function portalCrossing(pairs,from,to,direction,time,map,blockers,occupied,cubeHalf) {
   let earliest=1, transit=null;
   for (const pair of pairs) {
     if (time>=pair.endAt || !pair.gates[0] || !pair.gates[1]) continue;
@@ -216,7 +241,7 @@ export function portalCrossing(pairs,from,to,direction,time,map,blockers,occupie
       const before=portalBasis(entrance.normal), after=portalBasis(exit.normal);
       const emerge=offset(offset(exit,rotateThrough(local,before,after)),exit.normal,PORTAL.exitOffset);
       const destination=offset(emerge,rotateThrough(delta(to,hit),before,after));
-      if (!clearSpace(map,blockers,destination,.53) || occupied?.(emerge) || occupied?.(destination)) continue;
+      if (!clearSpace(map,blockers,destination,.53,cubeHalf) || occupied?.(emerge) || occupied?.(destination)) continue;
       earliest=t;
       transit={entry:hit,exit:emerge,destination,fraction:t,direction:rotateThrough(direction,before,after),
         entryGate:entrance,exitGate:exit};

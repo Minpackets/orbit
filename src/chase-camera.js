@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { floorY, roofY, wallClearance } from "./arena-shape.js";
 import { touchesGardenTree } from "./garden-tree.js";
+import { cubeClearance } from "./cube-rules.js";
 
 // Cache solid instances once per layout. Raycasting their individual bounds skips
 // whole thickets without traversing every triangle in every instance each frame.
@@ -52,7 +53,7 @@ export function createCameraGuard() {
         candidates.push(solid.proxy);
     }
   }
-  function solve(camera, anchor, wanted, map, movingObstacle) {
+  function solve(camera, anchor, wanted, map, movingObstacle, cubeHalf) {
     direction.subVectors(wanted, anchor);
     let length = direction.length();
     if (length < 0.001) {
@@ -67,6 +68,7 @@ export function createCameraGuard() {
     const shellClearance = clearance + (map === "garden" ? 0.32 : 0); // Allow for the inward face of each glazing bar.
     function margin(d) {
       sample.copy(anchor).addScaledVector(direction, d);
+      if (map === "cube") return cubeClearance(sample,cubeHalf)-shellClearance;
       const { x, y, z } = sample;
       return (
         Math.min(

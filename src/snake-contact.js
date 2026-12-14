@@ -153,8 +153,9 @@ export function snakeContacts(players, selfCollision, attackers) {
 }
 
 
-// Rejoining clients need the visible trail if a snake is still split at a gate.
-export function portalTrailForReconnect(p) {
+// Rejoining clients need the visible trail if it is split at a gate or has
+// been compressed by the cube walls.
+export function portalTrailForReconnect(p,includeBody=false) {
   let from=p, arc=0, split=false;
   const path=[];
   for (const to of p.trail) {
@@ -164,5 +165,5 @@ export function portalTrailForReconnect(p) {
     if (arc>bodyEnd(p.length)+.7) break;
     from=to;
   }
-  return split ? path : undefined;
+  return split || includeBody ? path : undefined;
 }

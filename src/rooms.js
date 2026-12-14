@@ -1,4 +1,4 @@
-import { GOAL, MAX_LENGTH, MODE_NAMES, CURRENT_ROOM_PROTOCOL, READY_ROOM_PROTOCOL, SUPERFRUIT_INTERVAL_SECONDS } from "./race-rules.js";
+import { GOAL, MAX_LENGTH, MODE_NAMES, CURRENT_ROOM_PROTOCOL, READY_ROOM_PROTOCOL, CUBE_ROOM_PROTOCOL, SUPERFRUIT_INTERVAL_SECONDS } from "./race-rules.js";
 
 import { newPlayerId, roomPlayerId } from "./room-identity.js";
 
@@ -16,6 +16,9 @@ function survivalResult(result, nameOf) {
 export function setupRooms(game) {
   const raceUrl = import.meta.env.VITE_RACE_URL;
   const peerRooms = import.meta.env.VITE_PAGES_BUILD === "true" && !raceUrl;
+  const params = new URLSearchParams(location.search);
+  const cubePreset = params.get("pvp") === "cube";
+  const invite = params.get("room");
   let attempt = 0;
   const dialog = document.querySelector("#race-dialog");
   const outcome = document.querySelector("#race-outcome");
@@ -32,6 +35,7 @@ export function setupRooms(game) {
   const identity = document.querySelector("#race-profile");
   const raceSetup = document.querySelector("#race-setup");
   const habitatButton = document.querySelector("#race-map-toggle");
+  const cubePreview = document.querySelector("#cube-preview");
   const board = document.querySelector("#standings");
   const countdownPanel = document.querySelector("#race-countdown");
   const countdownLabel = countdownPanel.querySelector("span");
@@ -44,15 +48,22 @@ export function setupRooms(game) {
     boardText = "";
   const scores = new Map();
   let countdown = 0, countdownTimer;
-  let inviteHost, mode, roomMap, roomSeed, hostSlot, localReady = false;
+  let inviteHost, mode, roomMap, roomSeed, roomProtocol, hostSlot, localReady = false;
   const canChooseClass = () => joined && phase !== "playing";
   const canChangeMap = () => canChooseClass() && hostSlot === slot;
   const modes = document.querySelector("#room-modes");
+  if (cubePreset && !invite) modes.querySelector('[value="deathsnake"]').checked=true;
   const selectedMode = () => modes.querySelector(":checked").value;
+  function displayRules() {
+    const cube = roomMap === "cube" || (!joined && cubePreset && !invite);
+    cubePreview.hidden = !cube || phase === "playing";
+    document.querySelector("#room-rules").textContent = rules[mode] + (cube
+      ? " All six walls close in. Your body slides inward, and head strikes still count as crashes." : "");
+  }
   function displayMode(value) {
     mode = value === "deathsnake" ? value : "harvest";
     document.querySelector("#room-title").textContent = MODE_NAMES[mode];
-    document.querySelector("#room-rules").textContent = rules[mode];
+    displayRules();
   }
   modes.onchange = () => displayMode(selectedMode());
   displayMode(selectedMode());
@@ -94,6 +105,7 @@ export function setupRooms(game) {
     }
     joined = false;
     phase = null;
+    roomMap = roomProtocol = null;
     localReady = false;
     clearCountdown();
     boardText = "";
@@ -126,7 +138,8 @@ export function setupRooms(game) {
       document.querySelector("#racer-name").focus();
       return;
     }
-    const request = { type, protocol:CURRENT_ROOM_PROTOCOL, code:roomCode, playerId, profile, map:game.map(), seed:game.layoutSeed(), mode:selectedMode() };
+    const map = type === "create" && cubePreset ? "cube" : game.map();
+    const request = { type, protocol:CURRENT_ROOM_PROTOCOL, code:roomCode, playerId, profile, map, seed:game.layoutSeed(), mode:selectedMode() };
     info.textContent = "Connecting…";
     function receive(m) {
       if (attempt !== id) return;
@@ -138,6 +151,8 @@ export function setupRooms(game) {
         if (joined) return;
         if (!(m.protocol >= READY_ROOM_PROTOCOL))
           return disconnected("The room host or server needs the latest Orbit Snake build for Ready Up.");
+        if ((m.map === "cube" || (type === "create" && map === "cube")) && !(m.protocol >= CUBE_ROOM_PROTOCOL))
+          return disconnected("The room host or server needs the latest Orbit Snake build for Iron Reliquary.");
         if (!Number.isInteger(m.seed)) {
           info.textContent = "The room host needs the latest Orbit Snake build.";
           return;
@@ -149,6 +164,7 @@ export function setupRooms(game) {
         code = m.code;
         roomMap = m.map;
         roomSeed = m.seed;
+        roomProtocol = m.protocol;
         game.roomHabitat(roomMap);
         joinPanel.hidden = true;
         lobby.hidden = false;
@@ -166,6 +182,7 @@ export function setupRooms(game) {
           roomSeed = m.seed;
           game.roomHabitat(roomMap);
         }
+        displayRules();
         raceSetup.hidden = phase === "playing";
         habitatButton.disabled = !canChangeMap();
         habitatButton.querySelector("small").textContent = hostSlot === slot ? "Habitat" : "Host habitat";
@@ -233,6 +250,7 @@ export function setupRooms(game) {
           if (!outcome.open && !dialog.open) dialog.showModal();
         }
       }
+      if (m.type === "map-blocked") info.textContent = m.message;
       if (m.type === "countdown" && phase === "playing") showCountdown(m.seconds);
       if (m.type === "items") game.items(m.items);
       if (m.type === "drop") game.drop(m.item);
@@ -244,7 +262,7 @@ export function setupRooms(game) {
       if (m.type === "frost-impact") game.frostImpact(m,m.slots.includes(slot));
       if (m.type === "pickup") game.pickup(m, slot);
       if (m.type === "frame") {
-        game.frame(m.players, slot, m.fruitMoves, m.frost, m.cityTime ?? m.tombTime ?? m.stationTime);
+        game.frame(m.players, slot, m.fruitMoves, m.frost, m.cityTime ?? m.tombTime ?? m.stationTime ?? m.cubeTime);
         game.bombs(m.bombs ?? []);
         game.portals(m.portals ?? []);
         for (const p of m.players) scores.set(p.slot, p.score);
@@ -319,7 +337,6 @@ export function setupRooms(game) {
   start.onclick = () => {
     if (hostSlot === slot && canChooseClass() && !start.disabled) socket?.send({ type: "start" });
   };
-  const invite = new URLSearchParams(location.search).get("room");
   if (invite) field.value = invite.toUpperCase().slice(0, 6);
   document.querySelector("#copy-invite").onclick = async () => {
     const url = new URL(location.href);
@@ -358,7 +375,7 @@ export function setupRooms(game) {
     }
   }
   return {
-    openInvite() { if (invite) open(); },
+    openInvite() { if (invite || cubePreset) open(); },
     activate() { if (phase === "playing" && !countdown && !dialog.open) socket?.send({ type:"act" }); },
     get mode() { return mode; },
     get joined() {
@@ -369,6 +386,7 @@ export function setupRooms(game) {
     },
     get countingDown() { return phase === "playing" && countdown > 0; },
     get habitat() { return roomMap; },
+    get supportsCube() { return joined && roomProtocol>=CUBE_ROOM_PROTOCOL; },
     canChooseClass,
     canChangeMap,
     chooseMap(map) {

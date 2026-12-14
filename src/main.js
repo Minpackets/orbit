@@ -38,6 +38,8 @@ import { createTombScenery } from './tomb-scenery.js';
 import { sunWardHit, tombFruit, tombLift } from './tomb-rules.js';
 import { createStationScenery } from './station-scenery.js';
 import { STATION_BOUNDS, stationCargoHit, stationFruit, stationSlipstream, stationWaypoint } from './station-rules.js';
+import { createCubeScenery } from './cube-scenery.js';
+import { CUBE_FRUIT_CLEARANCE, cubeState, slideCubeTrail, slideIntoCube } from './cube-rules.js';
 import { cityPatrolAnchor, createSidewalkCats, stepCityPatrol } from './city-cats.js';
 import { outsideArena } from './arena-shape.js';
 import { createArenaLayout, soloOpening, terrainHit } from './arena-layout.js';
@@ -67,6 +69,7 @@ const MAPS = {
     enemy:{model:'scarab',name:'scarab sentries',hit:'Struck by a scarab sentry'} },
   station: { title:'Kepler Ring', tag:'KEPLER RING', color:0x050b1c, fog:0x233748, light:0xc7e5ff,
     enemy:{model:'drone',name:'security drones',hit:'Clipped by a security drone'} },
+  cube: { title:'Iron Reliquary', tag:'IRON RELIQUARY', color:0x160b10, fog:0x321b1c, light:0xffc6a2 },
 };
 const WORLD_RADIUS = RADIUS;
 const WORLD_HALF_HEIGHT = HEIGHT;
@@ -251,7 +254,10 @@ const state = {
   rider: createPetRider(snakeRoot),
 };
 let frostEffects, soloFrostTime=0, raceFrostClock;
-let cityScenery, sidewalkCats, tombScenery, stationScenery, raceArenaClock, movingHit, obstacleTime=0;
+let cityScenery, sidewalkCats, tombScenery, stationScenery, cubeScenery, raceArenaClock, movingHit, obstacleTime=0;
+let lastCubePhase;
+const cubeClock=document.querySelector('#cube-clock');
+const cubeLabel=document.querySelector('#cube-clock-label'), cubeSeconds=document.querySelector('#cube-clock-time');
 let inSlipstream=false, inTombLift=false;
 let letterHunt, letterPickups, letterHudAt=0, letterShownIndex=-1;
 const letterHud=document.querySelector('#letter-hunt'), letterClock=document.querySelector('#letter-clock');
@@ -328,7 +334,9 @@ function clearMap(retiredMaterials) {
   resetPortals();
   frostEffects=null;
   sidewalkCats?.dispose(retiredMaterials);
-  cityScenery=sidewalkCats=tombScenery=stationScenery=raceArenaClock=movingHit=null;
+  cityScenery=sidewalkCats=tombScenery=stationScenery=cubeScenery=raceArenaClock=movingHit=null;
+  lastCubePhase=null;
+  cubeClock.hidden=true;
   inSlipstream=inTombLift=false;
   clearLetterHunt(retiredMaterials);
   soloFrostTime=frostPlayer.frostUntil=0;
@@ -408,6 +416,7 @@ function selectHabitat(key,seed=Math.floor(Math.random()*0x100000000)) {
 }
 function syncHabitatPicker(key) {
   for (const button of document.querySelectorAll('.map-option[data-map]')) {
+    if (button.dataset.map==='cube') button.hidden=!race?.supportsCube;
     const selected=button.dataset.map===key;
     button.classList.toggle('active',selected);
     button.setAttribute('aria-pressed',String(selected));
@@ -436,8 +445,8 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
   scene.fog.color.setHex(data.fog);
   keyLight.position.set(-23,30,-17);
   keyLight.color.setHex(key==='garden'?0xffdfa3:data.light);
-  ambient.color.setHex(key==='station'?0xc4e9ff:key==='tomb'?0xffe6c5:key==='city'?0xcbd6ff:key==='garden'||key==='ice'?0xd4edff:key==='reef'?0x9fe6ed:0xa19bc3);
-  ambient.groundColor.setHex(key==='station'?0x5a8590:key==='tomb'?0x9c5930:key==='city'?0x645673:key==='ice'?0x738bc4:key==='garden'?0xa6ac71:key==='reef'?0x30615e:0x1b1727);
+  ambient.color.setHex(key==='cube'?0xffd8c0:key==='station'?0xc4e9ff:key==='tomb'?0xffe6c5:key==='city'?0xcbd6ff:key==='garden'||key==='ice'?0xd4edff:key==='reef'?0x9fe6ed:0xa19bc3);
+  ambient.groundColor.setHex(key==='cube'?0x744443:key==='station'?0x5a8590:key==='tomb'?0x9c5930:key==='city'?0x645673:key==='ice'?0x738bc4:key==='garden'?0xa6ac71:key==='reef'?0x30615e:0x1b1727);
   for (const light of rimLights) {
     light.color.setHex(data.light);
     light.visible = !data.dark;
@@ -485,7 +494,7 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     return mesh;
   };
 
-  const rockStyle = {map:key==='city'||key==='tomb'||key==='station'?null:surface(key==='ice'?'ice-frost':key,1,1),roughness:.9,vertexColors:true};
+  const rockStyle = {map:key==='city'||key==='tomb'||key==='station'||key==='cube'?null:surface(key==='ice'?'ice-frost':key,1,1),roughness:.9,vertexColors:true};
   function addRockForms(entries,style) {
     if (!entries.length) return;
     const rocks=addInstances(landform(key),new THREE.MeshStandardMaterial(style),entries,e=>e);
@@ -515,7 +524,11 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
       map:rockStyle.map,roughness:.95,flatShading:true,
     }),stalEntries,e=>e);
   }
-  if (key==='city') {
+  if (key==='cube') {
+    cubeScenery=createCubeScenery(MOBILE,reducedMotion,surface('cube-plate',1,1));
+    world.add(cubeScenery.root);
+    mapVisuals.push(cubeScenery.root);
+  } else if (key==='city') {
     cityScenery=createCityScenery(MOBILE,reducedMotion,surface('after-hours-panorama',1,1));
     sidewalkCats=createSidewalkCats(world,MOBILE,stages.at(-1).hazards);
     sidewalkCats.update(0,reducedMotion);
@@ -579,14 +592,14 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     mapVisuals.push(oak);
   }
   const firstDecoration=mapVisuals.length;
-  if (key !== 'ice' && key !== 'city' && key !== 'tomb' && key !== 'station') scatterHabitat(key,beds,addInstances,habitat.clock,MOBILE);
+  if (key !== 'ice' && key !== 'city' && key !== 'tomb' && key !== 'station' && key !== 'cube') scatterHabitat(key,beds,addInstances,habitat.clock,MOBILE);
   schools.setMap(key, placements, obstacleMeshes);
   for (const mesh of mapVisuals.slice(firstDecoration)) {
     mesh.userData.softFoliage = true;
     mesh.castShadow = false;
     mesh.layers.set(PORTAL_DETAIL_LAYER);
   }
-  if (!race?.joined) {
+  if (!race?.joined && key!=='cube') {
     for (let i = 0; i < SOLO_FRUIT_COUNT; i++) spawnFruit(i===0,(key==='tomb' || key==='station') && i===1);
     placeSoloBoost();
     const route=(preloading || (!PREVIEW_RUN && !progression.letterTime(key))) && createLetterRoute(key,blockers,opening);
@@ -670,7 +683,7 @@ const uiTextures=[
 for (const [variable,file] of uiTextures)
   document.documentElement.style.setProperty(variable,`url("${textureURL(file)}")`);
 const imageURLs=[...uiTextures.map(([,file])=>file),'reef','garden','garden-lawn','ice-frost','scales',
-  'kepler-panorama','after-hours-panorama','tomb-sun-mural','tomb-sand','tomb-limestone',
+  'kepler-panorama','after-hours-panorama','tomb-sun-mural','tomb-sand','tomb-limestone','cube-plate',
   ...produce.map(model=>model.userData.name.toLowerCase()),
 ].map(textureURL);
 const levelText = document.querySelector('#level');
@@ -1708,29 +1721,32 @@ function arenaTime() {
 }
 const obstacleClipsCamera=(point,clearance)=>movingHit(point,obstacleTime,clearance);
 const portalMovingObstacle=(point,time)=>movingHit(point,time,.12);
-function chase(dt) {
+function chase(dt,cubeHalf=cubeScenery ? cubeState(arenaTime()).half : undefined) {
   cameraOffset.copy(state.direction).multiplyScalar(-7.5);
   cameraOffset.y += 2.9;
   cameraOffset.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
   desiredCamera.copy(state.position).add(cameraOffset);
   desiredCamera.lerpVectors(camera.position,desiredCamera,1-Math.exp(-dt*4.2));
   if (movingHit) obstacleTime=arenaTime()+(race?.joined ? 0 : dt);
-  cameraGuard.solve(camera,state.position,desiredCamera,currentMap,movingHit ? obstacleClipsCamera : undefined);
+  cameraGuard.solve(camera,state.position,desiredCamera,currentMap,movingHit ? obstacleClipsCamera : undefined,cubeHalf);
   // A view must never end up inside or beyond the arena shell: snakes die hard
   // against the boundary, and a frozen camera pressed through the wall rendered
   // the aftermath as a black void. Only the radial case needs enforcing - the
   // guard's own view-ray march keeps floor and ceiling clearance, and a hard y
   // clamp here floated the view above rugged terrain and made honest contacts
   // look like phantom hits (the snake read as airborne over rock it grazed).
-  const camFlat = Math.hypot(camera.position.x, camera.position.z);
-  const camInside = wallR(currentMap, Math.atan2(camera.position.z, camera.position.x), camera.position.y) - 1.1;
-  const camOutside = stationScenery ? STATION_BOUNDS.inner+1.1 : 0;
-  const camRadius = clamp(camFlat,camOutside,camInside);
-  if (camFlat>0 && camRadius!==camFlat) {
-    camera.position.x *= camRadius/camFlat;
-    camera.position.z *= camRadius/camFlat;
+  if (cubeHalf!==undefined) slideIntoCube(camera.position,cubeHalf-.75);
+  else {
+    const camFlat = Math.hypot(camera.position.x, camera.position.z);
+    const camInside = wallR(currentMap, Math.atan2(camera.position.z, camera.position.x), camera.position.y) - 1.1;
+    const camOutside = stationScenery ? STATION_BOUNDS.inner+1.1 : 0;
+    const camRadius = clamp(camFlat,camOutside,camInside);
+    if (camFlat>0 && camRadius!==camFlat) {
+      camera.position.x *= camRadius/camFlat;
+      camera.position.z *= camRadius/camFlat;
+    }
+    camera.position.y = Math.min(camera.position.y, roofY(currentMap, camera.position.x, camera.position.z) - .6);
   }
-  camera.position.y = Math.min(camera.position.y, roofY(currentMap, camera.position.x, camera.position.z) - .6);
   aim.copy(state.position).addScaledVector(state.direction, 5.5);
   aim.y += .45;
   camera.lookAt(aim);
@@ -1749,6 +1765,18 @@ const letterRevealed = point => (state.position.distanceToSquared(point)<5.5**2 
 
 function drawArena(time,dt,inPlay,moving) {
   const dark = MAPS[currentMap].dark;
+  if (cubeScenery) {
+    const {phase,left}=cubeScenery.update(arenaTime());
+    cubeClock.hidden=!moving;
+    if (moving && phase!==lastCubePhase) {
+      cubeLabel.textContent=phase==='warning' ? 'Contraction imminent' : phase==='closing' ? 'Walls closing' : phase==='final' ? 'Final size' : 'Next squeeze';
+      cubeClock.dataset.phase=phase;
+      if (phase==='warning' || phase==='closing') sound.cue('cube-'+phase);
+      lastCubePhase=phase;
+    }
+    const seconds=phase==='final' ? '' : Math.ceil(left)+'s';
+    if (cubeSeconds.textContent!==seconds) cubeSeconds.textContent=seconds;
+  }
   beamLighting.update(dark,bombEffects.flash);
   // One drawing, two clocks: solo counts its own wall time, a room is told how
   // much chain the engine has left. The meshes are shared already - raceItem
@@ -2006,7 +2034,7 @@ document.querySelectorAll('.map-option[data-map]').forEach(button => button.addE
     race.chooseMap(map);
     return;
   }
-  if (map===currentMap) return;
+  if (map===currentMap || map==='cube') return;
   if (app.dataset.screen==='title') {
     showTitle(map);
     return;
@@ -2269,8 +2297,9 @@ function updateAbilityHud(){
 }
 syncClasses();
 const collarGeometry = new THREE.TorusGeometry(.38,.045,7,28);
-function racerCollar(skin, map) {
-  const color = skinHex(skin);
+const collarColor=(skin,map,slot)=>skinHex(map==='cube' ? slot+1 : skin);
+function racerCollar(skin,map,slot) {
+  const color = collarColor(skin,map,slot);
   const material = map === 'crystal' ? new THREE.MeshStandardMaterial({color})
     : new THREE.MeshBasicMaterial({color});
   const mesh=new THREE.Mesh(collarGeometry,material);
@@ -2286,7 +2315,7 @@ function clearLocalCollar() {
 }
 function equipLocalCollar(map) {
   clearLocalCollar();
-  localCollar=racerCollar(skinOf(mySlot),map);
+  localCollar=racerCollar(skinOf(mySlot),map,mySlot);
   localCollar.name='local-collar';
   headRoot.add(localCollar);
 }
@@ -2312,6 +2341,8 @@ function clearRace() {
   frostEffects?.clear();
   raceFrostClock=null;
   raceArenaClock=null;
+  lastCubePhase=null;
+  cubeClock.hidden=true;
   raceBombCooldown=0;
   raceBombQueued=false;
   raceBlastRespawn=false;
@@ -2332,7 +2363,7 @@ function makePeer(slot) {
     headTint=racerSkin(headMaterial,skin,true,dark);
     swapHeadSkin(head,raceHeadSkin,headTint);
     effects=createPowerFx(world);
-    collar=racerCollar(skin,currentMap);
+    collar=racerCollar(skin,currentMap,slot);
     if(localCollar)head.remove(head.getObjectByName('local-collar'));
     head.add(collar);
     body=new THREE.Mesh(geometry,tint);body.frustumCulled=false;
@@ -2363,7 +2394,7 @@ function reskinRace() {
   raceBodySkin=racerSkin(bodyMaterial,mine,false,dark);
   swapHeadSkin(headRoot,headMaterial,raceHeadSkin);
   bodyMesh.material=raceBodySkin;
-  if(localCollar)localCollar.material.color.setHex(skinHex(mine));
+  if(localCollar)localCollar.material.color.setHex(collarColor(mine,currentMap,mySlot));
   soloBeam.tint(skinHex(mine));
   document.querySelector('#status-text').textContent=nameOf(mySlot);
   for(const [slot,peer] of peers) {
@@ -2376,7 +2407,7 @@ function reskinRace() {
     if(peer.body)peer.body.material=tint;else peer.geometry.material=tint;
     peer.tint.dispose();peer.headTint.dispose();
     peer.tint=tint;peer.headTint=headTint;
-    if(peer.collar)peer.collar.material.color.setHex(skinHex(skin));
+    if(peer.collar)peer.collar.material.color.setHex(collarColor(skin,currentMap,slot));
     peer.beamFx.tint(skinHex(skin));
   }
 }
@@ -2408,10 +2439,15 @@ function removeRaceItem(id) {
 }
 function drawRace(dt) {
   runTime+=dt;
+  const half=cubeScenery ? cubeState(arenaTime()).half : undefined;
   const alpha=1-Math.exp(-dt*22);
   for(const peer of peers.values()) {
     const {snake,head,root,geometry}=peer;
     snake.position.lerp(peer.target,alpha);snake.direction.lerp(peer.facing,alpha).normalize();
+    if (half!==undefined) {
+      slideIntoCube(snake.position,half-.44);
+      slideCubeTrail(snake.trail,half);
+    }
     root.position.copy(snake.position);
     head.quaternion.setFromUnitVectors(forward,snake.direction);
     updateSnakeBody(snake,geometry);
@@ -2421,9 +2457,10 @@ function drawRace(dt) {
   }
   for (const mesh of raceItems.values()) {
     mesh.position.lerp(mesh.userData.raceTarget,alpha);
+    if (half!==undefined) slideIntoCube(mesh.position,half-CUBE_FRUIT_CLEARANCE);
     mesh.rotation.y+=dt*(mesh.userData.pulling ? 3.4 : .7);
   }
-  chase(dt);updateBearing(dt);
+  chase(dt,half);updateBearing(dt);
 }
 race=setupRooms({
   pause:pauseForMenu,
@@ -2453,6 +2490,7 @@ race=setupRooms({
   },
   finish(won){
     app.dataset.screen = 'results';
+    cubeClock.hidden=true;
     sound.cue(won?'win':'finish');
     sparks.clear();
     bombEffects.clear();
@@ -2570,7 +2608,7 @@ race=setupRooms({
   },
   frame(players,slot,fruitMoves=[],frost,habitatTime){
     if (frostEffects && frost) raceFrostClock={time:frost[0],spent:frost[1],arrived:performance.now()};
-    if ((movingHit || tombScenery) && Number.isFinite(habitatTime)) raceArenaClock={time:habitatTime,arrived:performance.now()};
+    if ((movingHit || tombScenery || cubeScenery) && Number.isFinite(habitatTime)) raceArenaClock={time:habitatTime,arrived:performance.now()};
     for(const {id,x,y,z,pulling} of fruitMoves){
       const mesh=raceItems.get(id);
       if(!mesh)continue;
@@ -2740,8 +2778,9 @@ async function prepareGame(initialMap) {
         await nextFrame(); // Paint the updated status before building geometry.
         buildMap(map,0,startupMaterials,true);
         samples.traverse(part=>{if (part.isMesh) part.receiveShadow = !!MAPS[map].dark;});
-        addPatrol(fruitMeshes.at(-1));
-        if (MAPS[map].dark || map===initialMap || (map==='reef' && waterPass)) {
+        if (map!=='cube') addPatrol(fruitMeshes.at(-1));
+        else renderer.initTexture(surface('cube-plate',1,1));
+        if (MAPS[map].dark || map===initialMap || map==='cube' || (map==='reef' && waterPass)) {
           const culledCasters = [];
           world.traverse(object=>{
             if (object.castShadow && object.frustumCulled) {
@@ -2795,12 +2834,12 @@ async function prepareGame(initialMap) {
     startupLoading.hidden = true;
     app.inert = false;
     race.openInvite();
-    if (params.get('run') && !params.get('room')) startSoloRun(initialMap);
+    if (params.get('run') && !params.get('room') && params.get('pvp')!=='cube') startSoloRun(initialMap);
   }
 }
 
 const requestedMap=params.get('map');
-const initialMap=Object.hasOwn(MAPS,requestedMap) ? requestedMap : 'reef';
+const initialMap=requestedMap!=='cube' && Object.hasOwn(MAPS,requestedMap) ? requestedMap : 'reef';
 showTitle(initialMap);
 animate(0);
 prepareGame(initialMap);

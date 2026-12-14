@@ -220,7 +220,7 @@ export function createHabitat(scene, world, surface, mobile, textureLoader) {
     grass = seals = null;
     world.add(current);
     scene.background = new THREE.Color(data.color);
-    if (key === "city" || key === "tomb" || key === "station") return;
+    if (key === "city" || key === "tomb" || key === "station" || key === "cube") return;
     if ((key === "garden" || key === "reef") && !panorama) {
       panorama = textureLoader.load(
         import.meta.env.BASE_URL + "textures/garden-sky.webp",

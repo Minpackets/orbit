@@ -8,6 +8,8 @@ const arrangements = {
   station: { root: 47, bpm: 113, hook: [12, 16, 19, 23, 21, 19, 16, 14], swing: 0.07 },
   tomb: { root: 50, bpm: 102, hook: [0, 1, 5, 7, 8, 7, 5, 1], swing: 0.12,
     chords: [[0,3,7,14],[-4,0,3,7],[-5,0,2,7],[-7,1,4,10]] },
+  cube: { root: 41, bpm: 128, hook: [0, 1, 6, 3, 0, 7, 6, 1], swing: .03,
+    chords: [[0,3,6,12],[-1,1,6,10],[-4,0,3,8],[-6,-1,1,6]] },
 };
 const harmony = [
   [0, 4, 7, 11],
@@ -289,6 +291,13 @@ export function createSound() {
       play(0,12,.52,.19,"triangle",1.3);
       play(.16,19,.42,.12,"sine");
       brush(effects,t+.12,.30,.13,1950);
+    } else if (kind === "cube-warning") {
+      play(0,16,.36,.19,"triangle",-4);
+      play(.28,16,.39,.22,"triangle",-5);
+    } else if (kind === "cube-closing") {
+      play(0,-3,.77,.26,"sawtooth",-9);
+      play(0,-17,1.05,.27,"sine",-7);
+      brush(effects,t,.22,.25,1300);
     } else if (kind === "cat-hiss") {
       brush(effects,t,.28,.23,3400);
       brush(effects,t+.065,.24,.13,1800);

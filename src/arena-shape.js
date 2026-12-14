@@ -1,8 +1,10 @@
 import { CITY_BOUNDS } from './city-rules.js';
 import { TOMB_BOUNDS } from './tomb-rules.js';
 import { STATION_BOUNDS } from './station-rules.js';
+import { CUBE_HALF, cubeClearance } from './cube-rules.js';
 
-const roomBounds = { city:CITY_BOUNDS, tomb:TOMB_BOUNDS, station:STATION_BOUNDS };
+const roomBounds = { city:CITY_BOUNDS, tomb:TOMB_BOUNDS, station:STATION_BOUNDS,
+  cube:{halfX:CUBE_HALF,halfZ:CUBE_HALF,floor:-CUBE_HALF,roof:CUBE_HALF} };
 
 // The renderer, chase camera and room simulation share these arena boundaries.
 export const RADIUS = 40;
@@ -86,7 +88,9 @@ export function wallR(map, a, y) {
   );
 }
 
-export function outsideArena(map,{x,y,z},clearance) {
+export function outsideArena(map,point,clearance,cubeHalf) {
+  if (map === "cube") return cubeClearance(point,cubeHalf)<clearance;
+  const {x,y,z}=point;
   return wallClearance(map,x,y,z)<clearance || y<floorY(x,z,map)+clearance || y>roofY(map,x,z)-clearance;
 }
 export function wallClearance(map,x,y,z) {

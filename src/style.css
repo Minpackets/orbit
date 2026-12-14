@@ -32,6 +32,7 @@ button:disabled { cursor:default; opacity:.48 }
 #app[data-habitat="city"] { --accent:#f7be85; --title-artwork:var(--tex-title-city) }
 #app[data-habitat="tomb"] { --accent:#f3c478; --title-artwork:var(--tex-title-tomb) }
 #app[data-habitat="station"] { --accent:#b5fff0; --title-artwork:var(--tex-title-station) }
+#app[data-habitat="cube"] { --accent:#ffc19b; --title-artwork:var(--tex-title-cube) }
 #game, .title-art, .vignette { position:absolute; inset:0; width:100%; height:100% }
 #game { display:block; z-index:-3; touch-action:none }
 .title-art { display:none; z-index:-2; pointer-events:none }
@@ -134,6 +135,10 @@ button:disabled { cursor:default; opacity:.48 }
 .city-thumb { background-image:var(--tex-city-thumb,linear-gradient(145deg,#e18e66,#38405b 58%,#2b2530)) }
 .tomb-thumb { background-image:var(--tex-title-tomb); background-position:68% 45% }
 .station-thumb { background-image:var(--tex-title-station); background-position:64% 36% }
+.cube-thumb { background-image:var(--tex-title-cube); background-position:48% 45% }
+#cube-clock { display:flex; align-items:center; gap:7px; padding:6px 8px; border:1px solid #a16049; border-radius:7px; color:#ffe3cd; font:650 9px var(--mono); text-transform:uppercase; letter-spacing:.08em }
+#cube-clock strong:empty { display:none }
+#cube-clock[data-phase="warning"], #cube-clock[data-phase="closing"] { border-color:#ff895d; background:#53231c; color:#fff0dd }
 .map-option strong, .map-option small { display:block }
 .map-option strong { font-size:13px; font-weight:700 }
 .map-option small { margin-top:1px; font-size:10px; color:#b7cbc2 }
@@ -287,6 +292,7 @@ dialog h2 { font-size:30px }
 @keyframes arena-loading-spin { to { transform:rotate(1turn) } }
 @media (prefers-reduced-motion:reduce) { .arena-loading-spinner { animation:none } }
 #race-dialog p, #race-dialog label { color:#d0ded5; font-size:13px; line-height:1.5 }
+#cube-preview { height:86px; border:1px solid #845341; border-radius:8px; background:#261718 var(--tex-title-cube) center 53% / cover no-repeat }
 #room-modes { display:flex; gap:6px; margin:0 0 12px; padding:0; border:0 }
 #room-modes legend, #join-form label { margin-bottom:6px; padding:0; color:#e1eae3; font-size:13px }
 #room-modes label { position:relative; flex:1; cursor:pointer }
