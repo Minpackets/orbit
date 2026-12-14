@@ -2,6 +2,7 @@ import {
   GOAL,
   RACE_COUNTDOWN_SECONDS,
   RACE_MAP_PROTOCOL,
+  CURRENT_ROOM_PROTOCOL,
   EFFECTS,
   RACERS,
   FRUIT_CATCH_RADIUS,
@@ -26,7 +27,7 @@ import { bombDamage, queueBombAtHead } from "./bomb-rules.js";
 import { validCosmetic, validPet } from "./progression.js";
 import { createFrostVolley, FROST_ROOM_PROTOCOL, FROST_SLOW, frostFruit } from "./frost-arena.js";
 import { CITY_ROOM_PROTOCOL, cityFruit, cityTrafficHit } from "./city-rules.js";
-import { TOMB_ROOM_PROTOCOL, sunWardHit, tombFruit } from "./tomb-rules.js";
+import { TOMB_ROOM_PROTOCOL, sunWardHit, tombFruit, tombLift } from "./tomb-rules.js";
 import { STATION_BOUNDS, STATION_ROOM_PROTOCOL, stationCargoHit, stationFruit, stationSlipstream } from "./station-rules.js";
 import { createStationLasers } from "./station-lasers.js";
 import { PORTAL_ROOM_PROTOCOL, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView } from "./portal-rules.js";
@@ -181,12 +182,12 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       })),
     }, recipient);
   }
-  function randomSpot(room, item, kind=item?.kind) {
+  function randomSpot(room, item, kind=item?.kind, opening) {
     const clear=spot=>!outsideArena(room.map,spot,1.5) && !terrainHit(room.map,blockers,spot,2)
       && room.items.every(o=>o===item || distance(spot,o)>3)
       && [...room.players.values()].every(p=>distance(spot,p)>5);
     if (habitatFruit && kind && !EFFECTS[kind] && (kind===STAR || Math.random()<.68)) {
-      const route=habitatFruit(kind===STAR,clear);
+      const route=habitatFruit(kind===STAR,clear,opening);
       if (route) return route;
     }
     for (;;) {
@@ -228,7 +229,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }
     const powers = mode === "deathsnake" ? ["magnet"]
       : ["double","double","magnet","magnet"];
-    if (tomb) room.items.push({id:room.items.length,kind:STAR,...randomSpot(room,undefined,STAR)});
+    if (tomb) room.items.push({id:room.items.length,kind:STAR,...randomSpot(room,undefined,STAR,true)});
     for (const kind of ["pear","mandarin","apple","pear",...powers])
       room.items.push({ id: room.items.length, kind, ...randomSpot(room,undefined,kind) });
     if (frost || city || station) room.items.push({ id:room.items.length, kind:STAR, ...randomSpot(room,undefined,STAR) });
@@ -474,8 +475,9 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       const travel = (6.6 + 0.12 * Math.min(p.catches, 12)) * dt * c.speed * (p.boosting ? (a.mult ?? 1.5) : 1)
         * (p.frostUntil>time ? FROST_SLOW.speed : 1) * (station ? stationSlipstream(p) : 1);
       const direction={x:Math.sin(p.yaw)*Math.cos(p.pitch),y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
+      const lift=tomb ? tombLift(p) : 0;
       p.x += direction.x*travel;
-      p.y += direction.y*travel;
+      p.y += direction.y*travel+lift*dt;
       p.z += direction.z*travel;
       if (portals.length) {
         const transit=portalCrossing(portals,p.previous,p,direction,time,room.map,blockers,
@@ -633,7 +635,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }
   }
   function confirmSeat(socket, slot, lanAddress) {
-    send(socket, { type:"joined", slot, code:room.code, map:room.map, mode, seed:room.seed, lanAddress, protocol:STATION_ROOM_PROTOCOL });
+    send(socket, { type:"joined", slot, code:room.code, map:room.map, mode, seed:room.seed, lanAddress, protocol:CURRENT_ROOM_PROTOCOL });
   }
   // Time as 30 Hz steps come due on the wall clock, never as fast as whatever
   // called us: a host tab backgrounded to a 1 Hz timer still simulates every
@@ -673,7 +675,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   }
   return {
     get size() { return room.players.size; },
-    add(socket, lanAddress, protocol = STATION_ROOM_PROTOCOL, playerId, profile) {
+    add(socket, lanAddress, protocol = CURRENT_ROOM_PROTOCOL, playerId, profile) {
       if (station && !(protocol >= STATION_ROOM_PROTOCOL)) {
         send(socket,{type:"error",message:"Reload Orbit Snake to join Kepler Ring."});
         return false;

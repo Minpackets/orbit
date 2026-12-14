@@ -5,7 +5,6 @@ import { createArenaLayout, terrainHit } from '../src/arena-layout.js';
 import { tracePortalShot } from '../src/portal-rules.js';
 import { createRace } from '../src/race-engine.js';
 import { STAR, classAt } from '../src/race-rules.js';
-import { TOMB_ROOM_PROTOCOL } from '../src/tomb-rules.js';
 import { createProgression } from '../src/progression.js';
 import {
   CARGO_RAILS, SLIPSTREAM, SLIPSTREAM_LANES, STATION_BOUNDS, STATION_ROOM_PROTOCOL,
@@ -49,7 +48,7 @@ test('the host uses the same station boost, cargo and runway layout as the clien
   const room=createRace('D154CA','reef',(to,msg)=>messages.push({to,msg}),'deathsnake',42);
   const last=(to,type)=>messages.findLast(entry=>entry.to===to && entry.msg.type===type)?.msg;
   room.add('host',undefined,STATION_ROOM_PROTOCOL,undefined,{cosmetic:'space-helmet',pet:'alien'});
-  room.add('guest',undefined,TOMB_ROOM_PROTOCOL);
+  room.add('guest',undefined,STATION_ROOM_PROTOCOL-1);
   room.input('host',{type:'map',map:'station'});
   assert.equal(room.state.map,'reef');
   assert.ok(last('host','map-blocked'));
@@ -60,7 +59,7 @@ test('the host uses the same station boost, cargo and runway layout as the clien
   assert.equal(lobby.map,'station');
   assert.equal(lobby.profiles[0].cosmetic,'space-helmet');
   assert.equal(lobby.profiles[0].pet,'alien');
-  assert.equal(room.add('old',undefined,TOMB_ROOM_PROTOCOL),false);
+  assert.equal(room.add('old',undefined,STATION_ROOM_PROTOCOL-1),false);
   assert.match(last('old','error').message,/Kepler Ring/);
 
   room.input('host',{type:'start'});

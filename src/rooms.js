@@ -1,4 +1,4 @@
-import { GOAL, MAX_LENGTH, MODE_NAMES, RACE_MAP_PROTOCOL, SUPERFRUIT_INTERVAL_SECONDS, classAt } from "./race-rules.js";
+import { GOAL, MAX_LENGTH, MODE_NAMES, RACE_MAP_PROTOCOL, CURRENT_ROOM_PROTOCOL, SUPERFRUIT_INTERVAL_SECONDS, classAt } from "./race-rules.js";
 import { FROST_ROOM_PROTOCOL } from "./frost-arena.js";
 import { CITY_ROOM_PROTOCOL } from "./city-rules.js";
 import { TOMB_ROOM_PROTOCOL } from "./tomb-rules.js";
@@ -124,7 +124,7 @@ export function setupRooms(game) {
       document.querySelector("#racer-name").focus();
       return;
     }
-    const request = { type, protocol:STATION_ROOM_PROTOCOL, code:roomCode, playerId, profile, map:game.map(), seed:game.layoutSeed(), mode:selectedMode() };
+    const request = { type, protocol:CURRENT_ROOM_PROTOCOL, code:roomCode, playerId, profile, map:game.map(), seed:game.layoutSeed(), mode:selectedMode() };
     info.textContent = "Connecting…";
     function receive(m) {
       if (attempt !== id) return;

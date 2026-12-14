@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SUN_WARDS, TOMB_BOUNDS, sunWardState } from './tomb-rules.js';
+import { SUN_WARDS, TOMB_BOUNDS, TOMB_UPDRAFTS, sunWardState } from './tomb-rules.js';
+import { createLightPools } from './arena-backdrop.js';
+import { TOMB_POOL, createReflectingPool, createSunShafts } from './tomb-atmosphere.js';
 
 const {halfX,halfZ,floor,roof} = TOMB_BOUNDS;
 const width = 2*halfX, depth = 2*halfZ, height = roof-floor;
@@ -188,11 +190,13 @@ function addDust(root,clock,mobile) {
   root.add(new THREE.Points(geometry,material));
 }
 
-export function createTombScenery(blockers,mobile,reducedMotion) {
+export function createTombScenery(blockers,mobile,reducedMotion,muralTexture) {
   const root = new THREE.Group();
   root.name = 'Tomb of the Sun';
   const clock = {value:0};
-  const stone = new THREE.MeshStandardMaterial({map:stoneTexture(),vertexColors:true,roughness:.92});
+  const stoneMap=stoneTexture();
+  const stone = new THREE.MeshStandardMaterial({map:stoneMap,bumpMap:mobile ? null : stoneMap,
+    bumpScale:.115,vertexColors:true,roughness:.87});
   stone.userData.ownsMap = true;
   const relief = new THREE.MeshStandardMaterial({map:friezeTexture(),roughness:.78,
     emissive:0x45321b,emissiveIntensity:.28});
@@ -203,22 +207,29 @@ export function createTombScenery(blockers,mobile,reducedMotion) {
   const lapis = new THREE.MeshStandardMaterial({color:0x256983,roughness:.51,metalness:.17,
     emissive:0x0d354a,emissiveIntensity:.20});
   const amber = new THREE.MeshBasicMaterial({color:0xffb75f});
+  const solar = new THREE.MeshBasicMaterial({color:0xffd793});
+  const obsidian = new THREE.MeshStandardMaterial({color:0x3b303b,roughness:.53,metalness:.18});
+  const papyrus = new THREE.MeshStandardMaterial({color:0x657442,roughness:.87,side:THREE.DoubleSide});
+  const mural = new THREE.MeshStandardMaterial({map:muralTexture,roughness:.94,
+    emissive:0x6e4b37,emissiveIntensity:.34});
   const brazierPositions = [[-32,-22],[-32,22],[32,-22],[32,22],[-20,-32],[20,-32],[-20,32],[20,32]];
+  const shadedStone = new THREE.Color(0x969080), litStone = new THREE.Color(0xffce8e);
+  const poolTint = new THREE.Color(0x6eafb4), tint = new THREE.Color();
   const batches = new Map();
   function add(material,geometry) {
     if (material===stone) {
       const positions = geometry.attributes.position;
       const colors = [];
-      const low = new THREE.Color(0x998879);
-      const lit = new THREE.Color(0xffcf8e);
-      const tint = new THREE.Color();
       for (let i=0;i<positions.count;i++) {
         const x=positions.getX(i), y=positions.getY(i), z=positions.getZ(i);
         let light = .07 + .45*Math.exp(-(x*x+(z-2)**2)/430)*(1-.47*(y-floor)/height);
         for (const [bx,bz] of brazierPositions) {
           light += .91*Math.exp(-((x-bx)**2+(z-bz)**2+(y+5)**2)/74);
         }
-        tint.copy(low).lerp(lit,Math.min(1,light));
+        for (const shaft of TOMB_UPDRAFTS)
+          light += .67*Math.exp(-((x-shaft.x)**2+(z-shaft.z)**2)/48);
+        const pondDistance = (x-TOMB_POOL.x)**2+(z-TOMB_POOL.z)**2+(y-floor)**2;
+        tint.copy(shadedStone).lerp(litStone,Math.min(1,light)).lerp(poolTint,.66*Math.exp(-pondDistance/115));
         colors.push(tint.r,tint.g,tint.b);
       }
       geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
@@ -274,17 +285,44 @@ export function createTombScenery(blockers,mobile,reducedMotion) {
     plane(relief,width-10,.84,0,floor+.018,side*29.25,-Math.PI/2,0,8);
   }
 
-  // A gilded winged sun anchors the far end of the main vault.
-  const muralZ = -halfZ+.16, muralY = 2.4;
-  oval(lapis,0,muralY,muralZ,3.17,3.17,.18);
-  oval(gold,0,muralY,muralZ+.17,2.25,2.25,.24);
-  add(bronze,new THREE.TorusGeometry(2.49,.115,8,48).translate(0,muralY,muralZ+.14));
+  const muralZ=-halfZ+.24, muralY=2.15;
+  plane(mural,30,15,0,muralY,muralZ,0,0);
   for (const side of [-1,1]) {
-    for (let i=0;i<11;i++) {
-      const x=side*(2.65+i*.99), y=muralY+.30+i*.089;
-      const shape = new THREE.SphereGeometry(1,10,6).scale(.55,2.05-i*.086,.12)
-        .rotateZ(side*(.25+i*.068)).translate(x,y,muralZ+.03);
-      add(i%3===1 ? lapis : gold,shape);
+    box(stone,side*15.35,muralY,muralZ-.03,.71,15.75,.20);
+    box(gold,side*15.01,muralY,muralZ+.015,.11,15.05,.10);
+    box(stone,0,muralY+side*7.79,muralZ-.03,31.41,.60,.20);
+    box(gold,0,muralY+side*7.53,muralZ+.015,30.12,.10,.10);
+  }
+
+  // Low glazed edging, a band of papyrus and water rippling under the west aisle.
+  const {x:poolX,z:poolZ,width:poolW,depth:poolD}=TOMB_POOL;
+  root.add(createReflectingPool(clock));
+  for (const side of [-1,1]) {
+    box(lapis,poolX+side*(poolW*.5+.09),floor+.082,poolZ,.20,.165,poolD+.35);
+    box(lapis,poolX,floor+.082,poolZ+side*(poolD*.5+.09),poolW+.35,.165,.20);
+    box(gold,poolX+side*(poolW*.5+.09),floor+.172,poolZ,.055,.022,poolD+.25);
+  }
+  for (let bunch=0;bunch<5;bunch++) {
+    const z=poolZ-4.8+bunch*2.4;
+    for (let leaf=0;leaf<5;leaf++) {
+      const blade=new THREE.ConeGeometry(.094,.74+(leaf%3)*.22,5,1)
+        .rotateZ((leaf-2)*.23).rotateY(bunch*1.9).translate(poolX-poolW*.5-.51,floor+.46,z+(leaf-2)*.072);
+      add(papyrus,blade);
+      oval(papyrus,poolX-poolW*.5-.51-(leaf-2)*.09,floor+.88+(leaf%3)*.1,z+(leaf-2)*.1,.102,.039,.09);
+    }
+  }
+
+  for (const {x,z,radius} of TOMB_UPDRAFTS) {
+    add(gold,new THREE.TorusGeometry(radius*.57,.115,7,36).rotateX(Math.PI/2).translate(x,roof-.10,z));
+    add(solar,new THREE.CircleGeometry(radius*.53,36).rotateX(Math.PI/2).translate(x,roof-.07,z));
+    for (const side of [-1,1]) {
+      box(bronze,x+side*.66,roof-.17,z,.10,.045,radius*.96);
+      box(bronze,x,roof-.17,z+side*.66,radius*.96,.045,.10);
+    }
+    add(gold,new THREE.RingGeometry(radius*.88,radius*.91,40).rotateX(-Math.PI/2).translate(x,floor+.06,z));
+    for (const side of [-1,1]) {
+      box(lapis,x+side*radius*.70,floor+.084,z,.27,.16,.45);
+      box(gold,x+side*radius*.70,floor+.174,z,.13,.022,.29);
     }
   }
   for (const x of [-25,-13,0,13,25]) {
@@ -308,10 +346,19 @@ export function createTombScenery(blockers,mobile,reducedMotion) {
       for (const level of [y-hy+.42,y+hy-2.3,y+hy-.39]) {
         box(stone,x,level,z,2*hx,.78,2*hz);
       }
+      box(lapis,x,roof-1.22,z,2*hx,1.15,2*hz);
+      box(gold,x,roof-.91,z,2*hx+.016,.10,2*hz+.016);
+      box(gold,x,roof-1.68,z,2*hx+.016,.08,2*hz+.016);
+      for (const side of [-1,1]) {
+        for (const offset of [-.83,-.42,0,.42,.83]) {
+          box(gold,x+offset,roof-1.27,z+side*(hz+.015),.073,.61,.06);
+          box(gold,x+side*(hx+.015),roof-1.27,z+offset,.06,.61,.073);
+        }
+      }
       for (const side of [-1,1]) {
         for (const level of [-8,6.8,roof-1.35]) {
-          plane(relief,2.92,level>13?1:1.4,x,level,z+side*(hz-.05),0,side===1?0:Math.PI);
-          plane(relief,2.92,level>13?1:1.4,x+side*(hx-.05),level,z,0,side*Math.PI/2);
+          plane(relief,2.92,level>13?1:1.4,x,level,z+side*(level>13 ? hz+.016 : hz-.05),0,side===1?0:Math.PI);
+          plane(relief,2.92,level>13?1:1.4,x+side*(level>13 ? hx+.016 : hx-.05),level,z,0,side*Math.PI/2);
         }
       }
     } else if (kind==='dais') {
@@ -330,6 +377,51 @@ export function createTombScenery(blockers,mobile,reducedMotion) {
       oval(lapis,x,y+1.13,z-3.3,1.31,.73,1.18);
       oval(gold,x,y+1.42,z-3.51,.85,.67,.78);
       for (let i=0;i<6;i++) box(lapis,x,y+.99-i*.014,z-.43+i*.73,3.24,.085,.23);
+      for (const side of [-1,1]) {
+        oval(obsidian,x+side*.29,y+1.78,z-3.78,.10,.038,.084);
+        oval(gold,x+side*.20,y+1.66,z-3.55,.13,.10,.21);
+        box(gold,x+side*.63,y+1.61,z-2.37,.25,.18,1.33);
+        box(bronze,x+side*.63,y+1.71,z-2.07,.30,.047,.31);
+      }
+    } else if (kind==='gateway-post') {
+      box(stone,x,y,z,2*hx,2*hy,2*hz);
+      box(lapis,x,y+hy-1.12,z,2*hx+.014,1.23,2*hz+.014);
+      box(gold,x,y+hy-1.68,z,2*hx+.025,.12,2*hz+.025);
+      box(obsidian,x,y-hy+.42,z,2*hx+.02,.84,2*hz+.02);
+      for (const side of [-1,1]) {
+        plane(relief,1.65,1.06,x,y+.87,z+side*(hz+.024),0,side===1?0:Math.PI);
+      }
+    } else if (kind==='gateway-lintel') {
+      box(stone,x,y,z,2*hx,2*hy,2*hz);
+      box(lapis,x,y+.43,z,2*hx,1.23,2*hz+.016);
+      box(gold,x,y+hy-.16,z,2*hx+.05,.19,2*hz+.04);
+      for (const side of [-1,1]) {
+        plane(relief,2*hx-.48,1.18,x,y+.40,z+side*(hz+.028),0,side===1?0:Math.PI,1.25);
+        oval(gold,x,y+.36,z+side*(hz+.06),.54,.49,.11);
+      }
+    } else if (kind==='guardian') {
+      box(stone,x,y-hy+.88,z,2*hx,1.76,2*hz);
+      box(lapis,x,y-hy+1.77,z,2*hx-.15,.31,2*hz-.15);
+      oval(obsidian,x,y-.52,z,1.23,3.58,1.23);
+      oval(obsidian,x,y+2.58,z,1.55,1.11,1.22);
+      oval(gold,x,y+2.81,z+.15,1.42,.46,1.12);
+      oval(obsidian,x,y+3.76,z+.24,.89,1.08,1.01);
+      oval(obsidian,x,y+3.53,z+.94,.64,.40,.67);
+      for (const side of [-1,1]) {
+        add(obsidian,new THREE.ConeGeometry(.38,1.96,5).scale(1,1,.76)
+          .rotateZ(-side*.14).translate(x+side*.54,y+4.89,z+.07));
+        oval(gold,x+side*.38,y+3.93,z+1.04,.15,.099,.12);
+        oval(obsidian,x+side*1.04,y-.35,z+.94,.38,2.41,.49);
+        oval(gold,x+side*1.04,y-2.48,z+1.05,.40,.16,.43);
+      }
+    } else if (kind==='relic-altar') {
+      box(stone,x,y-hy+1.24,z,2*hx,2.48,2*hz);
+      box(lapis,x,y-hy+2.45,z,2*hx-.15,.27,2*hz-.15);
+      for (const [dx,dz,s] of [[-1.05,-.68,1],[.94,-.63,.83],[.08,.98,.73]]) {
+        profile(bronze,x+dx,y-hy+2.58,z+dz,
+          [[0,0],[.36*s,0],[.65*s,.54*s],[.54*s,1.08*s],[.30*s,1.27*s],[.32*s,1.51*s],[0,1.51*s]]);
+        profile(gold,x+dx,y-hy+2.58,z+dz,[[.52*s,.89*s],[.56*s,.94*s],[.54*s,.99*s]]);
+      }
     } else {
       box(stone,x,y,z,2*hx,2*hy,2*hz);
       box(lapis,x,y+hy-.44,z,2*hx,.84,2*hz);
@@ -352,6 +444,11 @@ export function createTombScenery(blockers,mobile,reducedMotion) {
   }
 
   addDust(root,clock,mobile);
+  root.add(createSunShafts(clock,mobile));
+  root.add(createLightPools('Warm light on the tomb floor',[
+    ...TOMB_UPDRAFTS.map(({x,z,radius})=>({x,y:floor+.11,z,width:radius*2.9,depth:radius*2.9,color:0xffc66f,intensity:.51})),
+    ...brazierPositions.map(([x,z])=>({x,y:floor+.055,z,width:8.8,depth:8.8,color:0xff9c49,intensity:.25})),
+  ]));
   const wardGroup = new THREE.Group();
   root.add(wardGroup);
   const wards = SUN_WARDS.map(data=>{

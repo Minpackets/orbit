@@ -281,6 +281,10 @@ export function createSound() {
       play(0,22,.19,.13,"triangle",-13);
       play(.018,10,.19,.17,"sawtooth",-19);
       brush(effects,t,.15,.21,3500);
+    } else if (kind === "sun-shaft") {
+      brush(effects,t,.37,.15,1760);
+      play(0,10,.29,.11,"sine",9);
+      play(.115,17,.46,.11,"triangle",4);
     } else if (kind === "sun-ward") {
       play(0,12,.52,.19,"triangle",1.3);
       play(.16,19,.42,.12,"sine");

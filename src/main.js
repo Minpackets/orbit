@@ -35,7 +35,7 @@ import { createFrostEffects } from './frost-effects.js';
 import { cityFruit, cityTrafficHit } from './city-rules.js';
 import { createCityScenery } from './city-scenery.js';
 import { createTombScenery } from './tomb-scenery.js';
-import { sunWardHit, tombFruit } from './tomb-rules.js';
+import { sunWardHit, tombFruit, tombLift } from './tomb-rules.js';
 import { createStationScenery } from './station-scenery.js';
 import { STATION_BOUNDS, stationCargoHit, stationFruit, stationSlipstream, stationWaypoint } from './station-rules.js';
 import { cityPatrolAnchor, createSidewalkCats, stepCityPatrol } from './city-cats.js';
@@ -252,7 +252,7 @@ const state = {
 };
 let frostEffects, soloFrostTime=0, raceFrostClock;
 let cityScenery, sidewalkCats, tombScenery, stationScenery, raceArenaClock, movingHit, obstacleTime=0;
-let inSlipstream=false;
+let inSlipstream=false, inTombLift=false;
 let letterHunt, letterPickups, letterHudAt=0, letterShownIndex=-1;
 const letterHud=document.querySelector('#letter-hunt'), letterClock=document.querySelector('#letter-clock');
 const letterWord=document.querySelector('#letter-word');
@@ -329,7 +329,7 @@ function clearMap(retiredMaterials) {
   frostEffects=null;
   sidewalkCats?.dispose(retiredMaterials);
   cityScenery=sidewalkCats=tombScenery=stationScenery=raceArenaClock=movingHit=null;
-  inSlipstream=false;
+  inSlipstream=inTombLift=false;
   clearLetterHunt(retiredMaterials);
   soloFrostTime=frostPlayer.frostUntil=0;
   raceFrostClock=null;
@@ -524,7 +524,7 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     habitatSolids=cityScenery.solids;
     movingHit=cityTrafficHit;
   } else if (key==='tomb') {
-    tombScenery=createTombScenery(blockers,MOBILE,reducedMotion);
+    tombScenery=createTombScenery(blockers,MOBILE,reducedMotion,surface('tomb-sun-mural',1,1));
     world.add(tombScenery.root);
     mapVisuals.push(tombScenery.root);
     habitatSolids=tombScenery.solids;
@@ -669,7 +669,7 @@ const uiTextures=[
 for (const [variable,file] of uiTextures)
   document.documentElement.style.setProperty(variable,`url("${textureURL(file)}")`);
 const imageURLs=[...uiTextures.map(([,file])=>file),'reef','garden','garden-lawn','ice-frost','scales',
-  'kepler-panorama','after-hours-panorama',
+  'kepler-panorama','after-hours-panorama','tomb-sun-mural',
   ...produce.map(model=>model.userData.name.toLowerCase()),
 ].map(textureURL);
 const levelText = document.querySelector('#level');
@@ -715,14 +715,13 @@ function spawnFruit(starter = false, bonus = false, at = null) {
     p.copy(state.position).addScaledVector(state.direction, openingDistance);
   } else {
     const habitatFruit=currentMap==='city' ? cityFruit : currentMap==='ice' ? frostFruit : currentMap==='tomb' ? tombFruit : currentMap==='station' ? stationFruit : null;
-    // Keep Kepler's opening starfruit around the first bend. Later spawns
-    // sample the whole ring, as they do in multiplayer.
-    const openingArc=currentMap==='station' && bonus && runTime===0
+    // The opening starfruit introduces each habitat's landmark.
+    const openingRoute=currentMap==='tomb' ? runTime===0 : currentMap==='station' && bonus && runTime===0
       ? Math.atan2(state.position.z,state.position.x)+.61 : undefined;
     const route=habitatFruit && (bonus || Math.random()<.72) ? habitatFruit(bonus,position=>{
       const distance=state.position.distanceToSquared(position);
       return distance>81 && (bonus || distance<25**2) && clearForFruit(position);
-    },openingArc) : null;
+    },openingRoute) : null;
     if (route) p.copy(route);
     let chosen = !!route;
     for (let i = 0; !chosen && i < 48; i++) {
@@ -1532,7 +1531,9 @@ function updateSnake(dt, elapsed) {
   const velocity = 7.4 * speed * (cls ? cls.speed : 1) * (boostOn ? (ab.mult ?? 1.5) : 1)
     * (ice && frostPlayer.frostUntil>soloFrostTime ? FROST_SLOW.speed : 1)
     * (stationScenery ? stationSlipstream(state.position) : 1);
+  const lift=tombScenery ? tombLift(state.position) : 0;
   state.position.addScaledVector(state.direction, velocity * dt);
+  state.position.y+=lift*dt;
   if (linked) {
     const transit=portalCrossing([soloPortals],prePortalStep,state.position,state.direction,time,currentMap,obstacleMeshes,
       movingHit ? point=>movingHit(point,time) : undefined);
@@ -1751,7 +1752,15 @@ function drawArena(time,dt,inPlay,moving) {
     cityScenery.update(trafficTime,state.position);
     sidewalkCats.update(trafficTime,reducedMotion,hazards);
   }
-  if (tombScenery?.update(arenaTime(),moving ? state.position : null)) sound.cue('sun-ward');
+  if (tombScenery) {
+    if (tombScenery.update(arenaTime(),moving ? state.position : null)) sound.cue('sun-ward');
+    const rising=moving && tombLift(state.position)>.65;
+    if (rising && !inTombLift) {
+      sound.cue('sun-shaft');
+      showToast('Updraft');
+    }
+    inTombLift=rising;
+  }
   if (stationScenery) {
     if (stationScenery.update(arenaTime(),moving ? state.position : null)) sound.cue('station-zap');
     const slipstream = moving && stationSlipstream(state.position)>1;
@@ -1960,7 +1969,7 @@ for (const button of document.querySelectorAll('[data-open-classes]')) button.ad
 });
 function habitatIntro() {
   if (currentMap==='station') return 'Ride the turquoise slipstreams and dodge cargo shuttles. Faint red lasers mark where the next pulse will fire.';
-  if (currentMap==='tomb') return 'Sun Wards glow before they strike. Slip through while they’re dark or climb above them. Look for starfruit over the sarcophagus.';
+  if (currentMap==='tomb') return 'Time the Sun Wards or climb over them. Glowing sun shafts lift you to the routes above the stone gateways.';
   if (currentMap==='city') return 'Weave through alleys, dive between cars, or climb to the rooftops for starfruit. Watch for cats crouching before they pounce.';
   return currentMap === 'crystal' ? 'Sweep your flashlight through the cavern to find fruit. Bats start patrolling after three catches.'
     : `Collect the fruit. After three catches, angry ${MAPS[currentMap].enemy.name} start patrolling the harvest.`;
