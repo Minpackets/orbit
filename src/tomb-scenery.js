@@ -190,7 +190,7 @@ function addDust(root,clock,mobile) {
   root.add(new THREE.Points(geometry,material));
 }
 
-export function createTombScenery(blockers,mobile,reducedMotion,muralTexture) {
+export function createTombScenery(blockers,mobile,reducedMotion,muralTexture,desertTexture) {
   const root = new THREE.Group();
   root.name = 'Tomb of the Sun';
   const clock = {value:0};
@@ -212,6 +212,9 @@ export function createTombScenery(blockers,mobile,reducedMotion,muralTexture) {
   const papyrus = new THREE.MeshStandardMaterial({color:0x657442,roughness:.87,side:THREE.DoubleSide});
   const mural = new THREE.MeshStandardMaterial({map:muralTexture,roughness:.94,
     emissive:0x6e4b37,emissiveIntensity:.34});
+  const windowZ=1, windowY=-2.5, windowWidth=28.8, windowHeight=9.6, revealDepth=3.2;
+  const jambs=[windowZ-windowWidth/2,windowZ+windowWidth/2];
+  const sill=windowY-windowHeight/2, lintel=windowY+windowHeight/2;
   const brazierPositions = [[-32,-22],[-32,22],[32,-22],[32,22],[-20,-32],[20,-32],[-20,32],[20,32]];
   const shadedStone = new THREE.Color(0x969080), litStone = new THREE.Color(0xffce8e);
   const poolTint = new THREE.Color(0x6eafb4), tint = new THREE.Color();
@@ -228,6 +231,7 @@ export function createTombScenery(blockers,mobile,reducedMotion,muralTexture) {
         }
         for (const shaft of TOMB_UPDRAFTS)
           light += .67*Math.exp(-((x-shaft.x)**2+(z-shaft.z)**2)/48);
+        light += .64*Math.exp(-((x+halfX)**2+(y-windowY)**2+.16*(z-windowZ)**2)/94);
         const pondDistance = (x-TOMB_POOL.x)**2+(z-TOMB_POOL.z)**2+(y-floor)**2;
         tint.copy(shadedStone).lerp(litStone,Math.min(1,light)).lerp(poolTint,.66*Math.exp(-pondDistance/115));
         colors.push(tint.r,tint.g,tint.b);
@@ -270,16 +274,58 @@ export function createTombScenery(blockers,mobile,reducedMotion,muralTexture) {
   plane(stone,width,depth,0,roof,0,Math.PI/2,0,7,7);
   for (const side of [-1,1]) {
     plane(stone,width,height,0,(floor+roof)/2,side*halfZ,0,side===1?Math.PI:0,6,3);
-    plane(stone,depth,height,side*halfX,(floor+roof)/2,0,0,-side*Math.PI/2,6,3);
+    if (side===1) plane(stone,depth,height,halfX,(floor+roof)/2,0,0,-Math.PI/2,6,3);
     for (const y of [-5.8,9.5]) {
       plane(relief,width,2.4,0,y,side*(halfZ-.02),0,side===1?Math.PI:0,6);
-      plane(relief,depth,2.4,side*(halfX-.02),y,0,0,-side*Math.PI/2,6);
+      if (side===1 || y>lintel) plane(relief,depth,2.4,side*(halfX-.02),y,0,0,-side*Math.PI/2,6);
     }
     for (const y of [floor+.66,roof-.84]) {
       box(stone,0,y,side*(halfZ-.12),width,1.28,.24);
       box(stone,side*(halfX-.12),y,0,.24,1.28,depth);
     }
   }
+
+  // The west wall has a real opening, with a stone reveal between the
+  // chamber and the desert image. The analytic arena boundary still closes it.
+  const sidePanels=[[-halfZ,jambs[0]],[jambs[1],halfZ]];
+  for (const [start,end,bottom,top] of [
+    ...sidePanels.map(([start,end])=>[start,end,floor,roof]),
+    [...jambs,floor,sill], [...jambs,lintel,roof],
+  ]) {
+    plane(stone,end-start,top-bottom,-halfX,(bottom+top)/2,(start+end)/2,0,Math.PI/2,
+      6*(end-start)/depth,3*(top-bottom)/height);
+  }
+  for (const [start,end] of sidePanels) {
+    plane(relief,end-start,2.4,-halfX+.02,-5.8,(start+end)/2,0,Math.PI/2,6*(end-start)/depth);
+  }
+
+  const revealX=-halfX-revealDepth/2;
+  for (const [i,z] of jambs.entries()) {
+    const outward=i===0 ? -1 : 1;
+    box(stone,revealX+.06,windowY,z+outward*.44,revealDepth+.36,windowHeight,.88);
+    box(lapis,-halfX+.065,windowY,z+outward*.62,.22,windowHeight,.32);
+  }
+  box(stone,revealX+.05,sill-.33,windowZ,revealDepth+.38,.66,windowWidth+1.76);
+  box(stone,revealX+.05,lintel+.55,windowZ,revealDepth+.38,1.1,windowWidth+1.76);
+  plane(relief,windowWidth+1.57,.81,-halfX+.252,lintel+.55,windowZ,0,Math.PI/2,2.8);
+  box(gold,-halfX+.19,sill-.23,windowZ,.10,.08,windowWidth+1.27);
+
+  const barsX=-halfX-1.23;
+  for (let bar=-4;bar<=4;bar++) {
+    const z=windowZ+bar*2.88;
+    add(bronze,new THREE.CylinderGeometry(.14,.17,windowHeight,8)
+      .rotateY(Math.PI/8).translate(barsX,windowY,z));
+    for (const y of [sill+.37,lintel-.37]) box(obsidian,barsX,y,z,.41,.52,.41);
+  }
+  for (const y of [sill+.66,lintel-.66]) box(bronze,barsX-.06,y,windowZ,.24,.20,windowWidth+.12);
+
+  const desert=new THREE.Mesh(new THREE.PlaneGeometry(windowWidth+.12,windowHeight+.12),
+    new THREE.MeshBasicMaterial({map:desertTexture,fog:false,toneMapped:false}));
+  desert.name='Desert beyond the tomb';
+  desert.rotation.y=Math.PI/2;
+  desert.position.set(-halfX-revealDepth,windowY,windowZ);
+  root.add(desert);
+
   for (const side of [-1,1]) {
     plane(relief,depth-10,.84,side*9.6,floor+.018,0,-Math.PI/2,Math.PI/2,8);
     plane(relief,width-10,.84,0,floor+.018,side*29.25,-Math.PI/2,0,8);
@@ -446,6 +492,7 @@ export function createTombScenery(blockers,mobile,reducedMotion,muralTexture) {
   addDust(root,clock,mobile);
   root.add(createSunShafts(clock,mobile));
   root.add(createLightPools('Warm light on the tomb floor',[
+    {x:-halfX+5.2,y:floor+.065,z:windowZ,width:15,depth:windowWidth+4,color:0xffd093,intensity:.34},
     ...TOMB_UPDRAFTS.map(({x,z,radius})=>({x,y:floor+.11,z,width:radius*2.9,depth:radius*2.9,color:0xffc66f,intensity:.51})),
     ...brazierPositions.map(([x,z])=>({x,y:floor+.055,z,width:8.8,depth:8.8,color:0xff9c49,intensity:.25})),
   ]));
