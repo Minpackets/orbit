@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SUN_WARDS, TOMB_BOUNDS, TOMB_UPDRAFTS, sunWardState } from './tomb-rules.js';
 import { createLightPools } from './arena-backdrop.js';
 import { TOMB_POOL, createReflectingPool, createSunShafts } from './tomb-atmosphere.js';
+import { createTombDesert } from './tomb-desert.js';
 
 const {halfX,halfZ,floor,roof} = TOMB_BOUNDS;
 const width = 2*halfX, depth = 2*halfZ, height = roof-floor;
@@ -190,7 +191,7 @@ function addDust(root,clock,mobile) {
   root.add(new THREE.Points(geometry,material));
 }
 
-export function createTombScenery(blockers,mobile,reducedMotion,muralTexture,desertTexture) {
+export function createTombScenery(blockers,mobile,reducedMotion,muralTexture,sandTexture,limestoneTexture) {
   const root = new THREE.Group();
   root.name = 'Tomb of the Sun';
   const clock = {value:0};
@@ -212,7 +213,7 @@ export function createTombScenery(blockers,mobile,reducedMotion,muralTexture,des
   const papyrus = new THREE.MeshStandardMaterial({color:0x657442,roughness:.87,side:THREE.DoubleSide});
   const mural = new THREE.MeshStandardMaterial({map:muralTexture,roughness:.94,
     emissive:0x6e4b37,emissiveIntensity:.34});
-  const windowZ=1, windowY=-2.5, windowWidth=28.8, windowHeight=9.6, revealDepth=3.2;
+  const windowZ=1, windowY=-3, windowWidth=28.8, windowHeight=10.6, revealDepth=3.2;
   const jambs=[windowZ-windowWidth/2,windowZ+windowWidth/2];
   const sill=windowY-windowHeight/2, lintel=windowY+windowHeight/2;
   const brazierPositions = [[-32,-22],[-32,22],[32,-22],[32,22],[-20,-32],[20,-32],[-20,32],[20,32]];
@@ -285,8 +286,8 @@ export function createTombScenery(blockers,mobile,reducedMotion,muralTexture,des
     }
   }
 
-  // The west wall has a real opening, with a stone reveal between the
-  // chamber and the desert image. The analytic arena boundary still closes it.
+  // The stone reveal separates the chamber from the exterior geometry.
+  // The analytic arena boundary still closes the opening.
   const sidePanels=[[-halfZ,jambs[0]],[jambs[1],halfZ]];
   for (const [start,end,bottom,top] of [
     ...sidePanels.map(([start,end])=>[start,end,floor,roof]),
@@ -319,12 +320,7 @@ export function createTombScenery(blockers,mobile,reducedMotion,muralTexture,des
   }
   for (const y of [sill+.66,lintel-.66]) box(bronze,barsX-.06,y,windowZ,.24,.20,windowWidth+.12);
 
-  const desert=new THREE.Mesh(new THREE.PlaneGeometry(windowWidth+.12,windowHeight+.12),
-    new THREE.MeshBasicMaterial({map:desertTexture,fog:false,toneMapped:false}));
-  desert.name='Desert beyond the tomb';
-  desert.rotation.y=Math.PI/2;
-  desert.position.set(-halfX-revealDepth,windowY,windowZ);
-  root.add(desert);
+  root.add(createTombDesert(mobile,sandTexture,limestoneTexture));
 
   for (const side of [-1,1]) {
     plane(relief,depth-10,.84,side*9.6,floor+.018,0,-Math.PI/2,Math.PI/2,8);

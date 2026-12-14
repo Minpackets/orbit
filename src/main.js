@@ -525,7 +525,7 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     movingHit=cityTrafficHit;
   } else if (key==='tomb') {
     tombScenery=createTombScenery(blockers,MOBILE,reducedMotion,
-      surface('tomb-sun-mural',1,1),surface('tomb-desert',1,1));
+      surface('tomb-sun-mural',1,1),surface('tomb-sand',1,1),surface('tomb-limestone',1,1));
     world.add(tombScenery.root);
     mapVisuals.push(tombScenery.root);
     habitatSolids=tombScenery.solids;
@@ -670,7 +670,7 @@ const uiTextures=[
 for (const [variable,file] of uiTextures)
   document.documentElement.style.setProperty(variable,`url("${textureURL(file)}")`);
 const imageURLs=[...uiTextures.map(([,file])=>file),'reef','garden','garden-lawn','ice-frost','scales',
-  'kepler-panorama','after-hours-panorama','tomb-sun-mural','tomb-desert',
+  'kepler-panorama','after-hours-panorama','tomb-sun-mural','tomb-sand','tomb-limestone',
   ...produce.map(model=>model.userData.name.toLowerCase()),
 ].map(textureURL);
 const levelText = document.querySelector('#level');
