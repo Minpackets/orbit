@@ -7,8 +7,9 @@ import { createPortalCamera, PORTAL_DETAIL_LAYER, PORTAL_PREVIEW_LAYER, PORTAL_V
 import { createPortalEffects } from "../src/portal-effects.js";
 import { CLASSES, SKINS, skinHex, RACE_COUNTDOWN_SECONDS } from "../src/race-rules.js";
 import { createRace } from "../src/race-engine.js";
+import { startRound } from './support/round.js';
 import { addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView, tracePortalShot,
-  PORTAL, PORTAL_ROOM_PROTOCOL, portalColor } from "../src/portal-rules.js";
+  PORTAL, portalColor } from "../src/portal-rules.js";
 import { blastHitsSnake, portalTrailForReconnect, seedTrail, snakeContacts, tailHasPassed } from "../src/snake-contact.js";
 
 const point=(x,y,z)=>({x,y,z});
@@ -333,9 +334,9 @@ test("multiplayer sends linked portals, lets another class traverse, and restore
   const messages=[[],[],[]];
   const room=createRace("RIFT42","city",(slot,msg)=>messages[slot].push(msg),"harvest",42);
   const guestId="a".repeat(32);
-  room.add(0,undefined,PORTAL_ROOM_PROTOCOL,undefined,{cls:riftwalker,skin:4});
-  room.add(1,undefined,PORTAL_ROOM_PROTOCOL,guestId,{cls:0});
-  room.input(0,{type:"start"});
+  room.add(0,undefined,undefined,undefined,{cls:riftwalker,skin:4});
+  room.add(1,undefined,undefined,guestId,{cls:0});
+  startRound(room,0);
   now += RACE_COUNTDOWN_SECONDS * 1000;
   room.tick();
   const [host,guest]=room.state.players.values();
@@ -378,7 +379,7 @@ test("multiplayer sends linked portals, lets another class traverse, and restore
   assert.ok(Math.abs(guest.z-(exit.z+1.42))<1e-8);
   assert.equal(guest.life,transit.life);
   assert.ok(guest.trail.some(sample=>sample.portalBreak));
-  assert.ok(room.add(2,undefined,PORTAL_ROOM_PROTOCOL,guestId,{cls:0}));
+  assert.ok(room.add(2,undefined,undefined,guestId,{cls:0}));
   const restored=latest(2,"frame").players.find(player=>player.slot===1);
   assert.ok(restored.portalTrail.some(sample=>sample[3]));
   assert.ok(latest(2,"frame").portals[0].gates.every(Boolean));

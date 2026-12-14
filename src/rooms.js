@@ -1,9 +1,4 @@
-import { GOAL, MAX_LENGTH, MODE_NAMES, RACE_MAP_PROTOCOL, CURRENT_ROOM_PROTOCOL, SUPERFRUIT_INTERVAL_SECONDS, classAt } from "./race-rules.js";
-import { FROST_ROOM_PROTOCOL } from "./frost-arena.js";
-import { CITY_ROOM_PROTOCOL } from "./city-rules.js";
-import { TOMB_ROOM_PROTOCOL } from "./tomb-rules.js";
-import { STATION_ROOM_PROTOCOL } from "./station-rules.js";
-import { PORTAL_ROOM_PROTOCOL } from "./portal-rules.js";
+import { GOAL, MAX_LENGTH, MODE_NAMES, CURRENT_ROOM_PROTOCOL, READY_ROOM_PROTOCOL, SUPERFRUIT_INTERVAL_SECONDS } from "./race-rules.js";
 
 import { newPlayerId, roomPlayerId } from "./room-identity.js";
 
@@ -27,7 +22,11 @@ export function setupRooms(game) {
   const outcomeTitle = document.querySelector("#race-outcome-title");
   const joinPanel = document.querySelector("#race-entry");
   const lobby = document.querySelector("#race-lobby");
+  const roster = document.querySelector("#room-members");
   const info = document.querySelector("#room-info");
+  const readyControls = document.querySelector("#race-ready-controls");
+  const readyStatus = document.querySelector("#race-ready-status");
+  const readyButton = document.querySelector("#race-ready");
   const start = document.querySelector("#race-start");
   const field = document.querySelector("#room-input");
   const identity = document.querySelector("#race-profile");
@@ -45,9 +44,9 @@ export function setupRooms(game) {
     boardText = "";
   const scores = new Map();
   let countdown = 0, countdownTimer;
-  let inviteHost, mode, roomMap, roomSeed, roomProtocol, hostSlot;
+  let inviteHost, mode, roomMap, roomSeed, hostSlot, localReady = false;
   const canChooseClass = () => joined && phase !== "playing";
-  const canChangeMap = () => canChooseClass() && hostSlot === slot && roomProtocol >= RACE_MAP_PROTOCOL;
+  const canChangeMap = () => canChooseClass() && hostSlot === slot;
   const modes = document.querySelector("#room-modes");
   const selectedMode = () => modes.querySelector(":checked").value;
   function displayMode(value) {
@@ -95,6 +94,7 @@ export function setupRooms(game) {
     }
     joined = false;
     phase = null;
+    localReady = false;
     clearCountdown();
     boardText = "";
     board.textContent = "";
@@ -102,6 +102,8 @@ export function setupRooms(game) {
     joinPanel.hidden = false;
     identity.hidden = false;
     lobby.hidden = true;
+    readyControls.hidden = true;
+    start.disabled = true;
     info.textContent = "";
     outcome.close();
     dialog.close();
@@ -134,19 +136,8 @@ export function setupRooms(game) {
       }
       if (m.type === "joined") {
         if (joined) return;
-        if (classAt(profile.cls).ability.id==="portal" && !(m.protocol>=PORTAL_ROOM_PROTOCOL))
-          return disconnected("The room host or server needs the latest Orbit Snake build for Riftwalker.");
-        if ((m.map === "station" && !(m.protocol >= STATION_ROOM_PROTOCOL)) ||
-          (type === "create" && request.map === "station" && m.map !== "station"))
-          return disconnected("The room server needs the latest Orbit Snake build to load Kepler Ring.");
-        if ((m.map === "tomb" && !(m.protocol >= TOMB_ROOM_PROTOCOL)) ||
-          (type === "create" && request.map === "tomb" && m.map !== "tomb"))
-          return disconnected("The room server needs the latest Orbit Snake build to load Tomb of the Sun.");
-        if ((m.map === "city" && !(m.protocol >= CITY_ROOM_PROTOCOL)) ||
-          (type === "create" && request.map === "city" && m.map !== "city"))
-          return disconnected("The room server needs the latest Orbit Snake build to load After Hours.");
-        if (m.map === "ice" && !(m.protocol >= FROST_ROOM_PROTOCOL))
-          return disconnected("The room host needs to reload Orbit Snake for the updated Frost Igloo.");
+        if (!(m.protocol >= READY_ROOM_PROTOCOL))
+          return disconnected("The room host or server needs the latest Orbit Snake build for Ready Up.");
         if (!Number.isInteger(m.seed)) {
           info.textContent = "The room host needs the latest Orbit Snake build.";
           return;
@@ -158,7 +149,6 @@ export function setupRooms(game) {
         code = m.code;
         roomMap = m.map;
         roomSeed = m.seed;
-        roomProtocol = m.protocol;
         game.roomHabitat(roomMap);
         joinPanel.hidden = true;
         lobby.hidden = false;
@@ -190,26 +180,39 @@ export function setupRooms(game) {
         document.querySelector("#back-race").hidden = phase !== "playing";
         identity.hidden = phase === "playing"; // identity is lobby-only: locked mid-match
         if (m.profiles) game.profiles(m.profiles, m.phase !== "playing"); // mid-race echoes record for next match, never re-skin
-        document.querySelector("#room-members").textContent = m.members
-          .map(
-            (i) =>
-              game.racerName(i) +
-              (i === slot ? " (you)" : "") +
-              (phase === "finished" && mode === "harvest" ? " " + (scores.get(i) || 0) : ""),
-          )
-          .join(" · ");
+        const ready = new Set(m.ready);
+        localReady = ready.has(slot);
+        roster.replaceChildren(...m.members.map(i => {
+          const row = document.createElement("li");
+          const name = document.createElement("span");
+          name.textContent = game.racerName(i) + (i === slot ? " (you)" : "")
+            + (phase === "finished" && mode === "harvest" ? " · " + (scores.get(i) || 0) : "");
+          row.append(name);
+          if (phase !== "playing") {
+            const status = document.createElement("span");
+            status.className = "racer-ready-status";
+            status.dataset.ready = ready.has(i);
+            status.textContent = ready.has(i) ? "Ready" : "Not ready";
+            row.append(status);
+          }
+          return row;
+        }));
         game.members(m.members);
-        start.hidden = m.host !== slot || phase === "playing";
-        start.disabled = m.members.length < 2;
+        readyControls.hidden = phase === "playing";
+        readyButton.dataset.ready = localReady;
+        readyButton.textContent = localReady ? "Cancel ready" : "Ready up";
+        start.hidden = m.host !== slot;
+        start.disabled = !m.canStart;
         start.textContent = phase === "finished" ? "Play again" : mode === "deathsnake" ? "Start Deathsnake" : "Start race";
+        const readiness = m.canStart ? (m.host === slot ? "Everyone is ready." : "Waiting for the host to start.")
+          : ready.size + " of " + m.members.length + " ready";
+        if (readyStatus.textContent !== readiness) readyStatus.textContent = readiness;
         info.textContent =
           phase === "finished"
             ? (m.result ? survivalResult(m.result, game.racerName) : game.racerName(m.winner) + " wins!")
             : m.members.length < 2
               ? (peerRooms && m.host === slot ? "Share the code and keep this game open while hosting." : "Waiting for a second racer.")
-              : m.host === slot
-                ? "Ready to race."
-                : "Waiting for the host.";
+              : "";
         if (phase === "playing") {
           showCountdown(m.countdown ?? 0);
           if (before !== "playing") {
@@ -230,14 +233,12 @@ export function setupRooms(game) {
           if (!outcome.open && !dialog.open) dialog.showModal();
         }
       }
-      if (m.type === "map-blocked") info.textContent = m.message;
       if (m.type === "countdown" && phase === "playing") showCountdown(m.seconds);
       if (m.type === "items") game.items(m.items);
       if (m.type === "drop") game.drop(m.item);
       if (m.type === "ability") game.ability(m.slot, m.id);
       if (m.type === "bomb-blast") game.bombBlast(m.bomb,m.victims,slot);
       if (m.type === "bomb-blocked") game.bombBlocked();
-      if (m.type === "portal-blocked") game.portalBlocked(m.message);
       if (m.type === "portal-impact") game.portalImpact(m);
       if (m.type === "portal-transit") game.portalTransit(m);
       if (m.type === "frost-impact") game.frostImpact(m,m.slots.includes(slot));
@@ -312,7 +313,12 @@ export function setupRooms(game) {
       if (phase === "playing") dialog.close();
     } else close();
   });
-  start.onclick = () => socket?.send({ type: "start" });
+  readyButton.onclick = () => {
+    if (canChooseClass()) socket?.send({ type: "ready", ready: !localReady });
+  };
+  start.onclick = () => {
+    if (hostSlot === slot && canChooseClass() && !start.disabled) socket?.send({ type: "start" });
+  };
   const invite = new URLSearchParams(location.search).get("room");
   if (invite) field.value = invite.toUpperCase().slice(0, 6);
   document.querySelector("#copy-invite").onclick = async () => {

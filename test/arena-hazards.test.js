@@ -4,8 +4,8 @@ import { outsideArena } from '../src/arena-shape.js';
 import { createCityBoundary, CITY_BOUNDARY_FADE_DISTANCE } from '../src/city-boundary.js';
 import { CITY_BOUNDS } from '../src/city-rules.js';
 import { createRace } from '../src/race-engine.js';
+import { startRound } from './support/round.js';
 import { createStationLasers, LASER_WARNING_SECONDS } from '../src/station-lasers.js';
-import { STATION_ROOM_PROTOCOL } from '../src/station-rules.js';
 
 const midpoint = (a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2});
 
@@ -47,10 +47,9 @@ test('the multiplayer host rejects a client missing lasers and applies the same 
   t.mock.method(performance,'now',()=>now);
   const seed=14259, messages=[];
   const room=createRace('314EF7','station',(to,msg)=>messages.push({to,msg}),'deathsnake',seed);
-  assert.equal(room.add('outdated',undefined,STATION_ROOM_PROTOCOL-1),false);
   room.add('host');
   room.add('guest');
-  room.input('host',{type:'start'});
+  startRound(room,'host');
   now+=5000;
   room.tick();
 

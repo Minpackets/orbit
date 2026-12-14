@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
+import { startRound } from './support/round.js';
 import { RACE_COUNTDOWN_SECONDS } from "../src/race-rules.js";
 import { touchesGardenTree, woodPaths } from "../src/garden-tree.js";
 
@@ -20,7 +21,7 @@ test("Cloud Garden racers get clear openings and the host enforces tree collisio
     if (slot === 0) messages.push(msg);
   }, "deathsnake");
   for (let i=0; i<4; i++) room.add(i);
-  room.input(0, { type: "start" });
+  startRound(room,0);
   elapsed += RACE_COUNTDOWN_SECONDS * 1000;
   room.tick();
   const latest = type => messages.findLast(msg => msg.type === type);

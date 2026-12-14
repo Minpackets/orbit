@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createArenaLayout, terrainHit } from "../src/arena-layout.js";
 import { outsideArena } from "../src/arena-shape.js";
-import { CITY_BOUNDS, CITY_BRIDGE, CITY_CARS, CITY_ROAD, CITY_ROOM_PROTOCOL,
+import { CITY_BOUNDS, CITY_BRIDGE, CITY_CARS, CITY_ROAD,
   CAR_HALF_LENGTH, CAR_HALF_WIDTH, CAR_HEIGHT, cityCarZ, cityFruit,
   cityTrafficHit, trafficApproaches } from "../src/city-rules.js";
 import { buildVehicle } from "../src/city-vehicles.js";
 import { createRace } from "../src/race-engine.js";
+import { startRound } from './support/round.js';
 import { RACE_COUNTDOWN_SECONDS } from "../src/race-rules.js";
 
 test("After Hours has navigable alleys, bridge clearance and reachable fruit",()=>{
@@ -64,11 +65,9 @@ test("After Hours rooms share traffic timing and apply each mode's crash rules",
     const messages=[[],[]];
     const race=createRace("CITY01","city",(slot,message)=>messages[slot].push(message),mode,93725);
     const last=(slot,type)=>messages[slot].findLast(message=>message.type===type);
-    race.add(0,undefined,CITY_ROOM_PROTOCOL);
-    assert.equal(race.add(1,undefined,CITY_ROOM_PROTOCOL-1),false);
-    assert.match(messages[1].at(-1).message,/Reload Orbit Snake/);
-    assert.equal(race.add(1,undefined,CITY_ROOM_PROTOCOL),true);
-    race.input(0,{type:"start"});
+    race.add(0);
+    race.add(1);
+    startRound(race,0);
     time += RACE_COUNTDOWN_SECONDS * 1000;
     race.tick();
     assert.equal(last(0,"joined").map,"city");
@@ -85,7 +84,7 @@ test("After Hours rooms share traffic timing and apply each mode's crash rules",
     race.tick();
     if (mode==="deathsnake") {
       assert.deepEqual(last(1,"lobby").result,{out:[{slot:0,cause:"traffic"}],survivors:[1]});
-      race.input(0,{type:"start"});
+      startRound(race,0);
       assert.equal(last(1,"frame").cityTime,0);
     } else {
       assert.equal(race.state.phase,"playing");

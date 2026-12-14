@@ -2511,7 +2511,6 @@ race=setupRooms({
     if (current?.shot && current.shot.id!==previous?.shot?.id) sound.cue('portal-cast');
     racePortals=views;
   },
-  portalBlocked,
   portalImpact(impact){portalImpact(impact,impact.slot===mySlot);},
   portalTransit({slot,life,transit}){
     const peer=peers.get(slot);

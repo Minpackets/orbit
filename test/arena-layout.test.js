@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createArenaLayout, racingOpening, soloOpening, terrainHit } from "../src/arena-layout.js";
 import { outsideArena } from "../src/arena-shape.js";
 import { createRace } from "../src/race-engine.js";
+import { startRound } from './support/round.js';
 
 test("both clients receive the host's arena seed and start on that terrain", () => {
   const map = "crystal", seed = 0xf319bc27;
@@ -10,7 +11,7 @@ test("both clients receive the host's arena seed and start on that terrain", () 
   const race = createRace("B300CE", map, (seat, message) => messages[seat].push(message), "harvest", seed);
   race.add(0);
   race.add(1);
-  race.input(0, { type: "start" });
+  startRound(race,0);
 
   const layout = createArenaLayout(map, seed);
   for (const client of messages) {

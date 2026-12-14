@@ -1,4 +1,3 @@
-export const CITY_ROOM_PROTOCOL = 5;
 export const CITY_BOUNDS = { halfX:34, halfZ:36, floor:-13, roof:23 };
 export const CITY_ROAD = { halfWidth:8.4, lanes:[-3.75,3.75], crossings:[-13,13] };
 

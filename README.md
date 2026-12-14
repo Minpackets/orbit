@@ -74,7 +74,7 @@ npm run build      # static build in dist/
 1. Open [Orbit Snake](https://dcbz.github.io/orbit/) and tap **Multiplayer** on the start screen.
 2. Choose **Harvest Race** or **Deathsnake** and tap **Create room**, then **Copy invite** and send the link to a friend.
 3. Your friend opens the link and taps **Join**. They can also enter the six-character room code in Multiplayer.
-4. When both names appear, the host starts the round. Rooms hold two to four players.
+4. Each player taps **Ready up**. Once everyone is ready, the host can start the round. Rooms hold two to four players. Ready up again before a rematch.
 
 The room uses the host's currently selected solo arena, including its terrain layout. Each player has a distinct snake color, and active power-up effects are visible to everyone.
 

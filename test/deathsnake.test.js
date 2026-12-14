@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
+import { startRound } from './support/round.js';
 import { snakeContacts, seedTrail } from "../src/snake-contact.js";
 import { roundLength, MAX_LENGTH, STAR_BONUS, RACE_COUNTDOWN_SECONDS, SUPERFRUIT, SUPERFRUIT_INTERVAL_SECONDS } from "../src/race-rules.js";
 
@@ -58,7 +59,7 @@ function startRoom(t, mode, count, map = "reef", classes = []) {
     elapsed += RACE_COUNTDOWN_SECONDS * 1000;
     room.tick();
   }
-  room.input(0, { type: "start" });
+  startRound(room,0);
   finishCountdown();
   function advance(ticks) {
     for (let i = 0; i < ticks; i++) {
@@ -77,7 +78,7 @@ test("first death ends a four-player round, shared result and clean rematch", t 
   room.input(0, { type: "steer", x: 0, y: -1 });
   advance(180);
   assert.deepEqual(last("lobby").result, { out: [{ slot: 0, cause: "wall" }], survivors: [1,2,3] });
-  room.input(0, { type: "start" });
+  startRound(room,0);
   assert.equal(last("lobby").phase, "playing");
   assert.equal(last("lobby").result, null);
   assert.ok(last("frame").players.every(p => p.length === 5 && p.score === 0));
@@ -142,7 +143,7 @@ test("Superfruit is shared and consumed once, growing only its collector", t => 
     collector.y=999;
     advance(1);
     assert.equal(room.state.phase,"finished");
-    room.input(0,{ type:"start" });
+    startRound(room,0);
     assert.equal(last("frame").players[0].length,5);
     assert.ok(!room.state.items.some(item=>item.kind===SUPERFRUIT));
   }
@@ -365,7 +366,7 @@ test("A rival drained down to six segments is finished where they hang", t => {
       const [series,total] = last("frame").players[0].knockouts;
       assert.match(series,/^[a-f0-9]{16}$/);
       assert.equal(total,1);
-      room.input(0,{ type:"start" });
+      startRound(room,0);
       assert.deepEqual(last("frame").players[0].knockouts,[series,1]);
       continue;
     }
@@ -599,7 +600,7 @@ test("Deathsnake shares two power-ups and publishes the magnet's fruit motion to
   },"deathsnake");
   room.add(0);
   room.add(1);
-  room.input(0,{type:"start"});
+  startRound(room,0);
   elapsed += RACE_COUNTDOWN_SECONDS * 1000;
   room.tick();
   const items = clients[0].find(message=>message.type==="items").items;

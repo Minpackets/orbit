@@ -304,6 +304,14 @@ dialog h2 { font-size:30px }
 #join-form input { width:8em; min-height:44px; padding:8px 10px; margin-right:6px; border:1px solid #748e80; border-radius:7px; background:#0c191c; letter-spacing:.11em; text-transform:uppercase; user-select:text; -webkit-user-select:text }
 #room-code { display:inline-block; margin:5px 12px 5px 0; font:25px var(--mono); letter-spacing:.075em }
 #race-lobby small { color:#c4d5cb; font:10px var(--mono); letter-spacing:.1em }
+#room-members { display:grid; gap:5px; list-style:none; margin:10px 0; padding:0 }
+#room-members li { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; border:1px solid var(--line); border-radius:7px; font-size:13px }
+.racer-ready-status { flex:none; color:#bbc9c0; font:11px var(--mono) }
+.racer-ready-status[data-ready="true"] { color:#a8eac4 }
+#race-ready-status { margin:0 0 8px }
+.race-ready-actions { display:flex; flex-wrap:wrap; gap:8px }
+#race-dialog #race-ready { min-height:44px; border-color:var(--accent); color:#e5f6ea }
+#race-dialog #race-ready[data-ready="true"] { border-color:var(--line); color:#c4d5cb }
 #room-info:empty { margin:0 0 12px }
 #room-info:not(:empty) { padding:8px 10px; border-left:2px solid var(--accent); background:rgb(171 220 191 / 8%) }
 #audio-mixer { max-width:325px }

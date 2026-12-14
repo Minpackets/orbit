@@ -1,6 +1,5 @@
 import { floorY } from "./arena-shape.js";
 
-export const FROST_ROOM_PROTOCOL = 4;
 const point = (x,y,z) => ({x,y,z});
 const fortX = 21.2;
 const fortDeck = -4.25;

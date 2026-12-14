@@ -220,7 +220,7 @@
         </section>
         <section id="race-lobby" hidden>
           <small>ROOM CODE</small><strong id="room-code"></strong><button id="copy-invite">Copy invite</button>
-          <p id="room-members"></p>
+          <ul id="room-members" aria-label="Room players"></ul>
           <div id="race-setup" class="race-setup">
             <button type="button" class="launch-option" id="race-class-toggle" data-open-classes aria-haspopup="dialog" aria-controls="class-dialog">
               <span class="class-icon launch-class-icon" data-ability="boost" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><use href="#class-icon-boost"/></svg></span>
@@ -233,7 +233,13 @@
               <span class="launch-arrow" aria-hidden="true">›</span>
             </button>
           </div>
-          <button class="primary-button" id="race-start">Start race</button>
+          <div id="race-ready-controls" hidden>
+            <p id="race-ready-status" role="status"></p>
+            <div class="race-ready-actions">
+              <button type="button" id="race-ready">Ready up</button>
+              <button type="button" class="primary-button" id="race-start" disabled>Start race</button>
+            </div>
+          </div>
         </section>
         <p id="room-info" role="status"></p><button id="back-race" hidden>Back to game</button><button id="exit-room">Return to solo</button>
       </dialog>

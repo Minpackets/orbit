@@ -1,8 +1,8 @@
 import {
   GOAL,
   RACE_COUNTDOWN_SECONDS,
-  RACE_MAP_PROTOCOL,
   CURRENT_ROOM_PROTOCOL,
+  READY_ROOM_PROTOCOL,
   EFFECTS,
   RACERS,
   FRUIT_CATCH_RADIUS,
@@ -25,12 +25,12 @@ import { createArenaLayout, racingOpening, terrainHit } from "./arena-layout.js"
 import { seedTrail, recordTrail, snakeContacts, blastHitsSnake, tailHasPassed, portalTrailForReconnect } from "./snake-contact.js";
 import { bombDamage, queueBombAtHead } from "./bomb-rules.js";
 import { validCosmetic, validPet } from "./progression.js";
-import { createFrostVolley, FROST_ROOM_PROTOCOL, FROST_SLOW, frostFruit } from "./frost-arena.js";
-import { CITY_ROOM_PROTOCOL, cityFruit, cityTrafficHit } from "./city-rules.js";
-import { TOMB_ROOM_PROTOCOL, sunWardHit, tombFruit, tombLift } from "./tomb-rules.js";
-import { STATION_BOUNDS, STATION_ROOM_PROTOCOL, stationCargoHit, stationFruit, stationSlipstream } from "./station-rules.js";
+import { createFrostVolley, FROST_SLOW, frostFruit } from "./frost-arena.js";
+import { cityFruit, cityTrafficHit } from "./city-rules.js";
+import { sunWardHit, tombFruit, tombLift } from "./tomb-rules.js";
+import { STATION_BOUNDS, stationCargoHit, stationFruit, stationSlipstream } from "./station-rules.js";
 import { createStationLasers } from "./station-lasers.js";
-import { PORTAL_ROOM_PROTOCOL, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView } from "./portal-rules.js";
+import { addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView } from "./portal-rules.js";
 
 const dt = 1 / 30;
 const habitats = ["reef", "garden", "crystal", "ice", "city", "tomb", "station"];
@@ -38,7 +38,6 @@ const superfruitIntervalTicks = Math.round(SUPERFRUIT_INTERVAL_SECONDS / dt);
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const movingObstacles = {city:cityTrafficHit,station:stationCargoHit};
-const protocolForMap = { tomb:TOMB_ROOM_PROTOCOL, station:STATION_ROOM_PROTOCOL };
 function clearPull(map, blockers, item, player, length) {
   if (length <= .65) return true;
   const samples = Math.ceil(length / .65);
@@ -119,7 +118,15 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       clean.pet = player.pet;
       clean.cls = player.cls;
     }
+    const readinessChanged = player.ready && player.cls !== clean.cls;
+    if (readinessChanged) player.ready = false;
     Object.assign(player,clean);
+    return readinessChanged;
+  }
+  const canStart = () => room.phase !== "playing" && room.players.size >= 2
+    && [...room.players.values()].every(p=>p.ready);
+  function clearReadiness() {
+    for (const p of room.players.values()) p.ready = false;
   }
   function publish(room, type, fields, recipient) {
     if (recipient !== undefined) return send(recipient, { type, ...fields });
@@ -133,6 +140,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       map: room.map,
       seed: room.seed,
       members: [...room.players.values()].map((p) => p.slot),
+      ready: [...room.players.values()].filter(p=>p.ready).map(p=>p.slot),
+      canStart: canStart(),
       profiles: [...room.players.values()].map((p) => ({ slot: p.slot, name: p.name ?? null, skin: p.skin ?? null, cls: p.cls, cosmetic: p.cosmetic, pet: p.pet })),
       winner: room.winner,
       result: room.result,
@@ -203,6 +212,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }
   }
   function start(room) {
+    clearReadiness();
     room.items = [];
     displaced.clear();
     bombs.clear();
@@ -676,33 +686,15 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   return {
     get size() { return room.players.size; },
     add(socket, lanAddress, protocol = CURRENT_ROOM_PROTOCOL, playerId, profile) {
-      if (station && !(protocol >= STATION_ROOM_PROTOCOL)) {
-        send(socket,{type:"error",message:"Reload Orbit Snake to join Kepler Ring."});
-        return false;
-      }
-      if (tomb && !(protocol >= TOMB_ROOM_PROTOCOL)) {
-        send(socket,{type:"error",message:"Reload Orbit Snake to join Tomb of the Sun."});
-        return false;
-      }
-      if (city && !(protocol >= CITY_ROOM_PROTOCOL)) {
-        send(socket,{ type:"error", message:"Reload Orbit Snake to join After Hours." });
-        return false;
-      }
-      if (frost && !(protocol >= FROST_ROOM_PROTOCOL)) {
-        send(socket,{ type:"error", message:"Reload Orbit Snake to join the updated Frost Igloo." });
-        return false;
-      }
-      if (protocol<PORTAL_ROOM_PROTOCOL && room.phase==="playing"
-        && [...room.players.values()].some(p=>p.portals)) {
-        send(socket,{type:"error",message:"Reload Orbit Snake to rejoin a round with portals."});
+      if (!Number.isInteger(protocol) || protocol<READY_ROOM_PROTOCOL) {
+        send(socket,{type:"error",message:"Reload Orbit Snake to join rooms with Ready Up."});
         return false;
       }
       const current = room.players.get(socket);
       if (current) {
-        current.protocol=protocol;
-        if (profile) applyProfile(current,profile);
+        const readinessChanged = profile && applyProfile(current,profile);
         confirmSeat(socket, current.slot, lanAddress);
-        lobby(room, socket);
+        lobby(room, readinessChanged ? undefined : socket);
         if (room.phase === "playing") {
           send(socket, { type: "items", items: room.items });
           snapshot(room, socket);
@@ -717,21 +709,16 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           // switch hands the old link's close first, but not always). Hand the
           // seat over instead of refusing, so reconnects never lose progress.
           room.players.delete(prior[0]);
-          prior[1].protocol=protocol;
-          if (profile) applyProfile(prior[1],profile);
+          const readinessChanged = profile && applyProfile(prior[1],profile);
           room.players.set(socket, prior[1]);
           confirmSeat(socket, prior[1].slot, lanAddress);
-          lobby(room, socket);
+          lobby(room, readinessChanged ? undefined : socket);
           if (room.phase === "playing") {
             send(socket, { type: "items", items: room.items });
             snapshot(room, socket);
           }
           return true;
         }
-      }
-      if (mode === "deathsnake" && protocol < 2) {
-        send(socket, { type: "error", message: "Reload Orbit Snake to join this Deathsnake room." });
-        return false;
       }
       if (room.players.size >= 4 || room.phase === "playing") {
         send(socket, { type: "error", message: room.phase === "playing"
@@ -740,7 +727,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       }
       const used = new Set([...room.players.values()].map((p) => p.slot));
       const slot = [0, 1, 2, 3].find((i) => !used.has(i));
-      room.players.set(socket, { slot, life: 0, playerId, protocol, ...cleanProfile(profile) });
+      room.players.set(socket, { slot, life: 0, playerId, ready: false, ...cleanProfile(profile) });
       confirmSeat(socket, slot, lanAddress);
       lobby(room);
       return true;
@@ -748,6 +735,13 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     input(socket, msg) {
       const p = room.players.get(socket);
       if (!p) return;
+      if (msg.type === "ready") {
+        if (room.phase !== "playing" && typeof msg.ready === "boolean" && p.ready !== msg.ready) {
+          p.ready = msg.ready;
+          lobby(room);
+        }
+        return;
+      }
       if (msg.type === "profile") {
         // Names, skins and classes may change between matches; the rebroadcast
         // lobby is what clients render from, and clients ignore swaps mid-race.
@@ -757,22 +751,14 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       }
       if (msg.type === "map") {
         if (p.slot !== room.host || room.phase === "playing" || msg.map === room.map || !habitats.includes(msg.map)) return;
-        const protocol = protocolForMap[msg.map] ?? RACE_MAP_PROTOCOL;
-        if ([...room.players.values()].some(player=>player.protocol<protocol)) {
-          publish(room,"map-blocked",{ message:"Everyone needs the latest Orbit Snake build to change habitats in this room." },socket);
-          return;
-        }
         configureArena(msg.map,Math.floor(Math.random()*0x100000000));
+        clearReadiness();
         lobby(room);
         return;
       }
       if (msg.type === "act" && room.phase === "playing" && !room.countdown) {
         const ability=classAt(p.cls).ability.id;
         if (ability==="portal") {
-          if ([...room.players.values()].some(player=>player.protocol<PORTAL_ROOM_PROTOCOL)) {
-            publish(room,"portal-blocked",{message:"Everyone needs the latest Orbit Snake build to use portals."},socket);
-            return;
-          }
           p.portals ??= createPortalPair(p.slot);
           const facing={x:Math.sin(p.yaw)*Math.cos(p.pitch),y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
           if (firePortal(p.portals,room.map,blockers,p,facing,room.elapsed*dt,skinHex(p.skin ?? p.slot+1))) snapshot(room);
@@ -786,13 +772,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         }
         return;
       }
-      if (
-        msg.type === "start" &&
-        p.slot === room.host &&
-        room.players.size >= 2 &&
-        room.phase !== "playing"
-      )
-        start(room);
+      if (msg.type === "start") {
+        if (p.slot === room.host && canStart()) start(room);
+        return;
+      }
       if (
         msg.type === "steer" &&
         room.phase === "playing" &&

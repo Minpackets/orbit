@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { ACHIEVEMENTS, ALL_STAR_ACHIEVEMENT, ARENA_RATINGS, CLASS_SCORE_ACHIEVEMENTS, MULTIPLAYER_ACHIEVEMENT, PROGRESS_KEY,
   SOLO_SCORE_ACHIEVEMENT, createProgression, starsForScore } from "../src/progression.js";
 import { createRace } from "../src/race-engine.js";
+import { startRound } from './support/round.js';
 
 function memoryStorage(initial) {
   const saved=new Map(initial);
@@ -301,9 +302,9 @@ test("saved hunt completions and equipped pets survive shorter timers",()=>{
 test("multiplayer relays gear and pet slots and preserves the round's equipment on reconnect",()=>{
   const messages=[];
   const room=createRace("BEEF42","reef",(_,message)=>messages.push(message));
-  room.add(0,undefined,3,undefined,{ cosmetic:"top-hat",pet:"penguin" });
+  room.add(0,undefined,undefined,undefined,{ cosmetic:"top-hat",pet:"penguin" });
   const playerId="a".repeat(32);
-  room.add(1,undefined,3,playerId,{ cosmetic:"unknown",pet:"unknown" });
+  room.add(1,undefined,undefined,playerId,{ cosmetic:"unknown",pet:"unknown" });
   const profiles=messages.findLast(message=>message.type==="lobby").profiles;
   assert.deepEqual(profiles.map(player=>player.cosmetic),["top-hat",null]);
   assert.deepEqual(profiles.map(player=>player.pet),["penguin",null]);
@@ -311,11 +312,11 @@ test("multiplayer relays gear and pet slots and preserves the round's equipment 
   room.input(1,{ type:"profile",cosmetic:"arctic-hood",pet:"bat-pup" });
   assert.equal(latestProfile().cosmetic,"arctic-hood");
   assert.equal(latestProfile().pet,"bat-pup");
-  room.input(0,{ type:"start" });
+  startRound(room,0);
   room.input(1,{ type:"profile",cosmetic:"pirate-hat",pet:"kitten" });
   assert.equal(latestProfile().cosmetic,"arctic-hood");
   assert.equal(latestProfile().pet,"bat-pup");
-  room.add(2,undefined,3,playerId,{ cosmetic:"pirate-hat",pet:"kitten" });
+  room.add(2,undefined,undefined,playerId,{ cosmetic:"pirate-hat",pet:"kitten" });
   assert.equal(latestProfile().cosmetic,"arctic-hood");
   assert.equal(latestProfile().pet,"bat-pup");
 });

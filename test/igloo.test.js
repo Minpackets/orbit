@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
+import { startRound } from './support/round.js';
 import { RACE_COUNTDOWN_SECONDS } from "../src/race-rules.js";
 import { floorY, iglooRoofY, IGLOO_EAVES, RADIUS, outsideIgloo } from "../src/arena-shape.js";
 import { createArenaLayout, terrainHit } from "../src/arena-layout.js";
-import { FROST_BALL_RADIUS, FROST_FORTS, FROST_ROOM_PROTOCOL, FROST_SLOW, FROST_TOWER_Z, FROST_VOLLEY, frostFruit, frostVolleyAt } from "../src/frost-arena.js";
+import { FROST_BALL_RADIUS, FROST_FORTS, FROST_SLOW, FROST_TOWER_Z, FROST_VOLLEY, frostFruit, frostVolleyAt } from "../src/frost-arena.js";
 
 test("the igloo ceiling meets the walls and bounds follow the dome", () => {
   assert.equal(iglooRoofY(0,RADIUS),IGLOO_EAVES);
@@ -24,7 +25,7 @@ test("Frost Igloo rooms use the curved ceiling for racer collisions", t => {
   race.add(0);
   race.add(1);
   assert.equal(messages.find(m=>m.type==="joined").map,"ice");
-  race.input(0,{type:"start"});
+  startRound(race,0);
   time += RACE_COUNTDOWN_SECONDS * 1000;
   race.tick();
   race.input(0,{type:"steer",x:0,y:-1});
@@ -79,11 +80,9 @@ test("the room broadcasts one snowball hit, slows the victim, and resets the vol
   t.mock.method(performance,"now",()=>time);
   const messages=[[],[]];
   const race=createRace("FROST0","ice",(seat,message)=>messages[seat].push(message),"deathsnake");
-  race.add(0,undefined,FROST_ROOM_PROTOCOL);
-  assert.equal(race.add(1,undefined,FROST_ROOM_PROTOCOL-1),false);
-  assert.match(messages[1].at(-1).message,/Reload Orbit Snake/);
-  assert.equal(race.add(1,undefined,FROST_ROOM_PROTOCOL),true);
-  race.input(0,{type:"start"});
+  race.add(0);
+  race.add(1);
+  startRound(race,0);
   time += RACE_COUNTDOWN_SECONDS * 1000;
   race.tick();
   const [victim,rival]=race.state.players.values();
@@ -115,7 +114,7 @@ test("the room broadcasts one snowball hit, slows the victim, and resets the vol
   victim.y=26;
   step();
   assert.equal(race.state.phase,"finished");
-  race.input(0,{type:"start"});
+  startRound(race,0);
   assert.deepEqual(last(1,"frame").frost,[0,-1]);
   assert.equal(victim.frostUntil,0);
 });

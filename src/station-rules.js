@@ -1,4 +1,3 @@
-export const STATION_ROOM_PROTOCOL = 11;
 export const STATION_BOUNDS = {inner:16,outer:42,floor:-10,roof:13};
 export const SLIPSTREAM = {inner:24,outer:33,bottom:-7,top:-2,halfAngle:.19,multiplier:1.26};
 

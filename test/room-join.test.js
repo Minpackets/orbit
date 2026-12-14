@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
-import { CLASSES, RACE_MAP_PROTOCOL } from "../src/race-rules.js";
+import { startRound } from './support/round.js';
+import { CLASSES, READY_ROOM_PROTOCOL } from "../src/race-rules.js";
 import { createArenaLayout, racingOpening } from "../src/arena-layout.js";
 
 test("only the host can switch habitats between rounds and the new seed drives the next start", t => {
@@ -22,7 +23,7 @@ test("only the host can switch habitats between rounds and the new seed drives t
   assert.equal(ice.map,"ice");
   assert.equal(last("host","lobby").seed,ice.seed);
   room.input("guest",{ type:"profile",cls:2 });
-  room.input("host",{ type:"start" });
+  startRound(room,"host");
   const opening = racingOpening("ice",createArenaLayout("ice",ice.seed).blockers,1,"deathsnake");
   const spawn = last("guest","frame").players[1];
   assert.deepEqual([spawn.x,spawn.y,spawn.z,spawn.yaw],[opening.x,opening.y,opening.z,opening.yaw]);
@@ -31,7 +32,7 @@ test("only the host can switch habitats between rounds and the new seed drives t
 
   room.input("host",{ type:"map",map:"garden" });
   room.input("guest",{ type:"profile",cls:1 });
-  room.add("guest",undefined,RACE_MAP_PROTOCOL,undefined,{ cls:1 });
+  room.add("guest",undefined,undefined,undefined,{ cls:1 });
   assert.equal(last("guest","joined").map,"ice");
   assert.equal(last("guest","joined").seed,ice.seed);
   assert.equal(last("guest","lobby").profiles[1].cls,2);
@@ -41,26 +42,85 @@ test("only the host can switch habitats between rounds and the new seed drives t
   now += 1000 / 30;
   room.tick();
   assert.equal(room.state.phase,"finished");
+  assert.deepEqual(last("host","lobby").ready,[]);
+  room.input("host",{ type:"start" });
+  assert.equal(room.state.phase,"finished");
 
   room.input("host",{ type:"map",map:"city" });
   room.input("guest",{ type:"profile",cls:1 });
   assert.equal(last("guest","lobby").map,"city");
   assert.equal(last("host","lobby").profiles[1].cls,1);
-  room.input("host",{ type:"start" });
+  startRound(room,"host");
   assert.equal(last("guest","frame").cityTime,0);
   assert.equal(last("guest","frame").frost,undefined);
 });
 
-test("a guest on an older build keeps the lobby on its current habitat", () => {
+test("older clients receive upgrade guidance before occupying a Ready Up seat", () => {
   const messages = [];
   const room = createRace("A1B2C3","reef",(to,msg)=>messages.push({to,msg}));
   room.add("host");
-  room.add("guest",undefined,RACE_MAP_PROTOCOL-1);
-  room.input("host",{ type:"map",map:"city" });
-  assert.equal(room.state.map,"reef");
-  assert.deepEqual(messages.at(-1),{
-    to:"host",msg:{ type:"map-blocked",message:"Everyone needs the latest Orbit Snake build to change habitats in this room." },
-  });
+  assert.equal(room.add("guest",undefined,READY_ROOM_PROTOCOL-1),false);
+  assert.equal(room.size,1);
+  assert.equal(messages.at(-1).to,"guest");
+  assert.match(messages.at(-1).msg.message,/Reload Orbit Snake.*Ready Up/);
+});
+
+test("only the host can start, after every connected racer explicitly readies up", () => {
+  for (const mode of ["harvest", "deathsnake"]) {
+    const messages = [];
+    const room = createRace("A1B2C3","reef",(to,msg)=>messages.push({to,msg}),mode);
+    const lobby = to => messages.findLast(entry=>entry.to===to && entry.msg.type==="lobby").msg;
+    const ready = (to,value) => room.input(to,{ type:"ready",ready:value });
+    room.add("host");
+    room.add("guest");
+    room.add("third");
+    room.input("guest",{ type:"ready",ready:true,slot:0 });
+    ready("third",true);
+    assert.deepEqual(lobby("host").ready,[1,2]);
+    assert.equal(lobby("guest").canStart,false);
+    room.input("host",{ type:"start" });
+    assert.equal(room.state.phase,"waiting");
+
+    ready("host",true);
+    assert.equal(lobby("host").canStart,true);
+    room.input("guest",{ type:"start" });
+    assert.equal(room.state.phase,"waiting");
+    ready("guest",false);
+    ready("guest",1);
+    room.input("host",{ type:"start" });
+    assert.equal(room.state.phase,"waiting");
+    assert.equal(lobby("host").canStart,false);
+
+    room.add("fourth");
+    room.remove("guest");
+    assert.equal(lobby("host").canStart,false);
+    ready("fourth",true);
+    assert.equal(lobby("host").canStart,true);
+    room.input("host",{ type:"start" });
+    assert.equal(lobby("fourth").countdown,5);
+    assert.deepEqual(lobby("fourth").ready,[]);
+    ready("host",true);
+    assert.equal(room.state.players.get("host").ready,false);
+  }
+});
+
+test("switching class clears that player's readiness and switching maps clears everyone's", () => {
+  const messages = [];
+  const room = createRace("A1B2C3","reef",(to,msg)=>messages.push({to,msg}));
+  const lobby = () => messages.findLast(({to,msg})=>to==="host" && msg.type==="lobby").msg;
+  room.add("host");
+  room.add("guest");
+  room.input("host",{ type:"ready",ready:true });
+  room.input("guest",{ type:"ready",ready:true });
+  room.input("guest",{ type:"profile",name:"New name",cls:0 });
+  assert.deepEqual(lobby().ready,[0,1]);
+  room.input("guest",{ type:"profile",cls:1 });
+  assert.deepEqual(lobby().ready,[0]);
+  room.input("guest",{ type:"ready",ready:true });
+  room.input("host",{ type:"map",map:"tomb" });
+  assert.equal(lobby().map,"tomb");
+  assert.deepEqual(lobby().ready,[]);
+  assert.equal(lobby().canStart,false);
 });
 
 test("both race modes count down from five before movement, abilities, or the game clock", t => {
@@ -72,7 +132,7 @@ test("both race modes count down from five before movement, abilities, or the ga
     const guestId = "b".repeat(32);
     room.add("host", undefined, undefined, undefined, { cls: CLASSES.findIndex(c => c.ability.id === "portal") });
     room.add("guest", undefined, undefined, guestId, { cls: CLASSES.findIndex(c => c.ability.id === "bomb") });
-    room.input("host", { type: "start" });
+    startRound(room,"host");
     const started = now;
     const poses = () => [...room.state.players.values()].map(p => [p.x, p.y, p.z, p.yaw]);
     const opening = poses();
@@ -120,7 +180,7 @@ test("a countdown with too few players returns to the lobby and the next start g
   const room = createRace("A1B2C3", "reef", () => {}, "deathsnake");
   room.add("host");
   room.add("guest");
-  room.input("host", { type: "start" });
+  startRound(room,"host");
   now += 2000;
   room.tick();
   assert.equal(room.state.countdown, 3);
@@ -129,7 +189,7 @@ test("a countdown with too few players returns to the lobby and the next start g
   assert.equal(room.state.countdown, 0);
   assert.equal(room.state.result, null);
   room.add("next");
-  room.input("host", { type: "start" });
+  startRound(room,"host");
   now += 4000;
   room.tick();
   assert.equal(room.state.countdown, 1);
@@ -146,7 +206,7 @@ test("a join retry restores the same seat and current round only to the requesti
   assert.deepEqual(log.map(({ to, msg }) => [to, msg.type]), [["guest", "joined"], ["guest", "lobby"]]);
   assert.equal(log[0].msg.slot, 1);
   assert.deepEqual(log[1].msg.members, [0, 1]);
-  room.input("host", { type: "start" });
+  startRound(room,"host");
   log.length = 0;
   room.add("guest");
   assert.ok(log.every(entry => entry.to === "guest"));
@@ -158,12 +218,12 @@ test("a replacement connection keeps its seat after the stale connection closes"
   const log = [];
   const room = createRace("A1B2C3", "reef", (to, msg) => log.push({ to, msg }));
   const hostId = "a".repeat(32), guestId = "b".repeat(32);
-  room.add("host", undefined, 3, hostId);
-  room.add("guest", undefined, 3, guestId);
-  assert.equal(room.add("replacement", undefined, 3, guestId), true);
+  room.add("host", undefined, undefined, hostId);
+  room.add("guest", undefined, undefined, guestId);
+  assert.equal(room.add("replacement", undefined, undefined, guestId), true);
   assert.equal(log.findLast(({ msg }) => msg.type === "joined").msg.slot, 1);
   room.remove("guest");
   assert.equal(room.size, 2);
-  room.input("host", { type: "start" });
+  startRound(room,"host");
   assert.deepEqual(log.filter(({ msg }) => msg.type === "frame").map(({ to }) => to), ["host", "replacement"]);
 });

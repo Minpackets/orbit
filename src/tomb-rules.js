@@ -1,4 +1,3 @@
-export const TOMB_ROOM_PROTOCOL = 12;
 export const TOMB_BOUNDS = { halfX:34, halfZ:34, floor:-12, roof:16 };
 export const SUN_WARD_WARNING = 1.65;
 export const SUN_WARD_ACTIVE = 2.1;

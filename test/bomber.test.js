@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
+import { startRound } from './support/round.js';
 import { BOMB, CLASSES, RACE_COUNTDOWN_SECONDS } from "../src/race-rules.js";
-import { FROST_ROOM_PROTOCOL } from "../src/frost-arena.js";
 import { blastHitsSnake, seedTrail, tailHasPassed } from "../src/snake-contact.js";
 
 const bomber = CLASSES.findIndex(c=>c.ability.id==="bomb");
@@ -13,9 +13,9 @@ function raceFixture(t, mode) {
   t.mock.method(performance,"now",()=>time);
   const messages = [[],[]];
   const race = createRace("B04B33","ice",(seat,message)=>messages[seat].push(structuredClone(message)),mode);
-  race.add(0,undefined,FROST_ROOM_PROTOCOL,undefined,{ cls:bomber });
-  race.add(1,undefined,FROST_ROOM_PROTOCOL,undefined,{ cls:0 });
-  race.input(0,{ type:"start" });
+  race.add(0,undefined,undefined,undefined,{ cls:bomber });
+  race.add(1,undefined,undefined,undefined,{ cls:0 });
+  startRound(race,0);
   time += RACE_COUNTDOWN_SECONDS * 1000;
   race.tick();
   for (const item of race.state.items) Object.assign(item,{ x:9999,z:9999 });
@@ -119,7 +119,7 @@ test("a fatal blast ends Deathsnake and can catch the Bomber",t=>{
   assert.ok(last(0,"frame").players.every(p=>p.knockouts===undefined));
   assert.equal(caster.score,32);
   assert.equal(last(0,"frame").bombs,undefined);
-  race.input(0,{ type:"start" });
+  startRound(race,0);
   assert.equal(last(1,"lobby").phase,"playing");
   assert.equal(last(1,"frame").players[0].cd,0);
   assert.equal(last(1,"frame").bombs,undefined);
