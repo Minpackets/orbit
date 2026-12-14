@@ -101,7 +101,7 @@ function hinge(parent,name,x,y,z) {
   return group;
 }
 
-function eyes(group, x, y, z, size, irisColor, slit, browColor, material=eyeMaterial) {
+function eyes(group, x, y, z, size, irisColor, pupilWidth, browColor, material=eyeMaterial) {
   const parts=[], iris=rgb(irisColor), dark=rgb(0x151320), edge=rgb(browColor), glint=rgb(0xfff7dc);
   const up=new THREE.Vector3(0,1,0);
   for (const side of [-1,1]) {
@@ -110,7 +110,7 @@ function eyes(group, x, y, z, size, irisColor, slit, browColor, material=eyeMate
     const vertical=new THREE.Vector3().crossVectors(normal,right);
     const center=new THREE.Vector3(side*x,y,z);
     for(const [w,h,d,ox,oy,oz,tint] of [
-      [1.27,1.18,.61,0,0,0,edge], [1,.9,.55,0,0,.32,iris], [slit,.68,.23,-side*.10,0,.72,dark],
+      [1.27,1.18,.61,0,0,0,edge], [1,.9,.55,0,0,.32,iris], [pupilWidth,.68,.23,-side*.10,0,.72,dark],
       [.20,.16,.10,.24,.28,.78,glint],
     ]) {
       const position=center.clone().addScaledVector(right,ox*size)
@@ -502,7 +502,7 @@ function scarab(root) {
   batch(upper,enamel,[oval([0,0,-.14],[.34,.24,.36],carapace)]);
   const lower = hinge(upper,'lower',0,-.11,-.22);
   batch(lower,skin,[-1,1].map(side=>oval([side*.14,-.02,-.15],[.076,.06,.20],trim,side*.24,12)));
-  eyes(upper,.224,.053,-.29,.09,0xffc135,false,0x79552c);
+  eyes(upper,.224,.053,-.29,.09,0xffc135,.68,0x79552c);
 }
 
 function stationDrone(root) {

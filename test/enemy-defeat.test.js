@@ -4,6 +4,20 @@ import * as THREE from "three";
 import { createEnemyDefeats } from "../src/enemy-defeat.js";
 import { createPatrolModel } from "../src/patrol-models.js";
 
+test("scarab meshes have usable normals for lighting and the defeat effect", () => {
+  const scarab=createPatrolModel("scarab");
+  const normal=new THREE.Vector3();
+  scarab.root.traverse(part=>{
+    if (!part.isMesh) return;
+    const normals=part.geometry.attributes.normal;
+    for (let i=0;i<normals.count;i++) {
+      assert.ok(Math.abs(normal.fromBufferAttribute(normals,i).lengthSq()-1)<.001,
+        `Invalid scarab normal in ${part.parent.name}, vertex ${i}`);
+    }
+  });
+  scarab.releaseMaterials();
+});
+
 test("all patrols heat and cool independently, then recoil and retire", () => {
   const world = new THREE.Group();
   const defeats = createEnemyDefeats(world);
