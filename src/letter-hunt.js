@@ -30,6 +30,7 @@ function roadLetter(lane,z) {
 }
 
 export function createLetterRoute(map,blockers,opening) {
+  if (!Object.hasOwn(LETTER_HUNTS,map)) return null;
   if (map==='station') return [
     stationPoint(1.78,28.9,-4.65),
     stationPoint(2.29,29,-4.3),

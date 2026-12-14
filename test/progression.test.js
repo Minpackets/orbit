@@ -147,6 +147,21 @@ test("Grand Tour credits saved three-star scores and checks scores behind legacy
   assert.deepEqual(legacy.recordScore("reef",2000),{stars:3,reward:null,pet});
 });
 
+test("Iron Reliquary counts toward solo scoring and Grand Tour preserves earned pets",()=>{
+  const {pet}=ALL_STAR_ACHIEVEMENT;
+  const best=Object.fromEntries(Object.entries(ARENA_RATINGS)
+    .filter(([map])=>map!=="cube").map(([map,{scores}])=>[map,scores[2]]));
+  const load=raw=>createProgression(memoryStorage([[PROGRESS_KEY,JSON.stringify(raw)]]));
+  assert.equal(load({best,equippedPet:pet,grandTourEarned:true}).equippedPet,pet);
+  assert.equal(load({best,equippedPet:pet}).equippedPet,pet);
+  const progress=load({best,grandTourEarned:false});
+  assert.equal(progress.isPetUnlocked(pet),false);
+  assert.deepEqual(progress.recordScore("cube",500,"boost"),{stars:1,reward:null});
+  assert.equal(progress.bestForClass("boost"),500);
+  assert.deepEqual(progress.recordScore("cube",2000),{stars:3,reward:null,pet});
+  assert.equal(progress.recordLetterHunt("cube",5000),null);
+});
+
 test("old habitat unlocks carry forward while new runs earn gear at 2,000",()=>{
   const storage=memoryStorage([[PROGRESS_KEY,JSON.stringify({
     best:{reef:240,crystal:179,ice:220},equipped:"dive-kit",

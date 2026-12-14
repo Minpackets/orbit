@@ -16,7 +16,7 @@ import { createBeam, createBeamLighting } from './beam.js';
 import { createBombEffects } from './bomb-effects.js';
 import { createPortalEffects } from './portal-effects.js';
 import { PORTAL_DETAIL_LAYER, PORTAL_PREVIEW_LAYER } from './portal-camera.js';
-import { PORTAL_TRAIL_SAMPLES, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalColor, portalCrossing, portalView } from './portal-rules.js';
+import { PORTAL_TRAIL_SAMPLES, addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalColor, portalCrossing, portalView, shrinkCubePortals } from './portal-rules.js';
 import { bombDamage, queueBombAtHead } from './bomb-rules.js';
 import { blastHitsSnake, tailHasPassed } from './snake-contact.js';
 import { createEnemyDefeats } from './enemy-defeat.js';
@@ -39,7 +39,7 @@ import { sunWardHit, tombFruit, tombLift } from './tomb-rules.js';
 import { createStationScenery } from './station-scenery.js';
 import { STATION_BOUNDS, stationCargoHit, stationFruit, stationSlipstream, stationWaypoint } from './station-rules.js';
 import { createCubeScenery } from './cube-scenery.js';
-import { CUBE_FRUIT_CLEARANCE, cubeState, slideCubeTrail, slideIntoCube } from './cube-rules.js';
+import { CUBE_BODY_CLEARANCE, CUBE_FRUIT_CLEARANCE, cubeFruitSpot, cubeState, slideCubeTrail, slideIntoCube } from './cube-rules.js';
 import { cityPatrolAnchor, createSidewalkCats, stepCityPatrol } from './city-cats.js';
 import { outsideArena } from './arena-shape.js';
 import { createArenaLayout, soloOpening, terrainHit } from './arena-layout.js';
@@ -416,7 +416,7 @@ function selectHabitat(key,seed=Math.floor(Math.random()*0x100000000)) {
 }
 function syncHabitatPicker(key) {
   for (const button of document.querySelectorAll('.map-option[data-map]')) {
-    if (button.dataset.map==='cube') button.hidden=!race?.supportsCube;
+    if (button.dataset.map==='cube') button.hidden=!!race?.joined && !race.supportsCube;
     const selected=button.dataset.map===key;
     button.classList.toggle('active',selected);
     button.setAttribute('aria-pressed',String(selected));
@@ -599,7 +599,7 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     mesh.castShadow = false;
     mesh.layers.set(PORTAL_DETAIL_LAYER);
   }
-  if (!race?.joined && key!=='cube') {
+  if (!race?.joined) {
     for (let i = 0; i < SOLO_FRUIT_COUNT; i++) spawnFruit(i===0,(key==='tomb' || key==='station') && i===1);
     placeSoloBoost();
     const route=(preloading || (!PREVIEW_RUN && !progression.letterTime(key))) && createLetterRoute(key,blockers,opening);
@@ -640,7 +640,9 @@ function placeSoloBoost() {
   soloBoost.userData.kind=nextBoost;
   { const ks = Object.keys(EFFECTS); nextBoost = ks[(ks.indexOf(nextBoost) + 1) % ks.length]; }
   const p=state.position.clone().addScaledVector(state.direction,5);
-  if (!clearForFruit(p) || Math.hypot(p.x,p.z)>34 || Math.abs(p.y)>10) {
+  if (cubeScenery) {
+    if (!clearForFruit(p)) p.copy(cubeFruitSpot(cubeState(runTime).half,fruitMeshes.map(fruit=>fruit.position),[state.position]));
+  } else if (!clearForFruit(p) || Math.hypot(p.x,p.z)>34 || Math.abs(p.y)>10) {
     do {p.set(rand(-21,21),rand(-5,8),rand(-21,21));} while(!clearForFruit(p)||p.distanceToSquared(state.position)<25);
   }
   soloBoost.position.copy(p);world.add(soloBoost);
@@ -699,7 +701,8 @@ function refreshStage() {
 }
 
 function clearForFruit(p) {
-  return !outsideArena(currentMap,p,1.6)
+  const half = cubeScenery ? cubeState(runTime).half : undefined;
+  return !outsideArena(currentMap,p,half===undefined ? 1.6 : CUBE_FRUIT_CLEARANCE,half)
     && !terrainHit(currentMap,obstacleMeshes,p,2)
     && fruitMeshes.every(f => f.position.distanceToSquared(p) > 16)
     && hazards.every(h => h.userData.anchor.distanceToSquared(p) > 30);
@@ -727,6 +730,10 @@ function spawnFruit(starter = false, bonus = false, at = null) {
   if (onTheSpot) p.copy(at);
   else if (openingDistance >= 3) {
     p.copy(state.position).addScaledVector(state.direction, openingDistance);
+  } else if (cubeScenery) {
+    const occupied=fruitMeshes.map(fruit=>fruit.position);
+    if (soloBoost) occupied.push(soloBoost.position);
+    p.copy(cubeFruitSpot(cubeState(runTime).half,occupied,[state.position]));
   } else {
     const habitatFruit=currentMap==='city' ? cityFruit : currentMap==='ice' ? frostFruit : currentMap==='tomb' ? tombFruit : currentMap==='station' ? stationFruit : null;
     // The opening starfruit introduces each habitat's landmark.
@@ -938,6 +945,7 @@ function setPaused(value) {
 function endRun(reason) {
   sound.cue('collision');
   app.dataset.screen = 'results';
+  cubeClock.hidden=true;
   gameOver = true;
   paused = true;
   soloBomb=null;
@@ -1329,7 +1337,9 @@ function dropBomb() {
     return;
   }
   if (soloBombCooldown > 0 || queuedSoloBomb) return;
-  queuedSoloBomb=queueBombAtHead(currentMap,obstacleMeshes,state.position.clone(),state.trail);
+  const half=cubeScenery ? cubeState(runTime).half : undefined;
+  if (!outsideArena(currentMap,state.position,.55,half))
+    queuedSoloBomb=queueBombAtHead(currentMap,obstacleMeshes,state.position.clone(),state.trail);
   if (!queuedSoloBomb) showToast('Move away from the terrain to queue a bomb');
 }
 
@@ -1340,7 +1350,8 @@ function useAbility(ability) {
     if (!racePortalCooldown) race.activate();
     return;
   }
-  if (firePortal(soloPortals,currentMap,obstacleMeshes,state.position,state.direction,runTime,portalOwnerColor(0))) sound.cue('portal-cast');
+  const half=cubeScenery ? cubeState(runTime).half : undefined;
+  if (firePortal(soloPortals,currentMap,obstacleMeshes,state.position,state.direction,runTime,portalOwnerColor(0),half)) sound.cue('portal-cast');
 }
 
 function portalBlocked(message='Aim at a clear wall, roof, or floor') {showToast(message);}
@@ -1549,6 +1560,13 @@ function updateSnake(dt, elapsed) {
   const ice = !!frostEffects && !race?.joined;
   if (ice) frostPlayer.previous.copy(state.position);
   const time=runTime+dt;
+  const half=cubeScenery ? cubeState(time).half : undefined;
+  if (half!==undefined) {
+    shrinkCubePortals(soloPortals,cubeState(runTime).half,half);
+    if (soloBomb) slideIntoCube(soloBomb,half-CUBE_BODY_CLEARANCE);
+    if (queuedSoloBomb) slideIntoCube(queuedSoloBomb,half-CUBE_BODY_CLEARANCE);
+    if (soloBoost) slideIntoCube(soloBoost.position,half-CUBE_FRUIT_CLEARANCE);
+  }
   const impact=advancePortalShot(soloPortals,time,movingHit ? portalMovingObstacle : undefined);
   if (impact) portalImpact(impact,true);
   const linked=soloPortals.endAt>time && soloPortals.gates.every(Boolean);
@@ -1562,7 +1580,7 @@ function updateSnake(dt, elapsed) {
   state.position.y+=lift*dt;
   if (linked) {
     const transit=portalCrossing([soloPortals],prePortalStep,state.position,state.direction,time,currentMap,obstacleMeshes,
-      movingHit ? point=>movingHit(point,time) : undefined);
+      movingHit ? point=>movingHit(point,time) : undefined,half);
     if (transit) {
       if (stationScenery) {
         laserFrom=transit.exit;
@@ -1580,6 +1598,7 @@ function updateSnake(dt, elapsed) {
   }
   const last = state.trail[0];
   if (last.distanceTo(state.position) >= SEGMENT_SPACING * 0.52) pushTrailSample(state.trail,state.position);
+  if (half!==undefined) slideCubeTrail(state.trail,half);
   snakeRoot.position.copy(state.position);
   if (!race?.joined) updateSoloBomb(dt);
   updateSnakeBody();
@@ -1588,6 +1607,7 @@ function updateSnake(dt, elapsed) {
   if (beamOn) beamBurnsHazards(dt);
   updateSoloBoost(dt);
   const pullRange = MAGNET_PULL; // the suction field's reach
+  const fruitLimit=half===undefined ? undefined : half-CUBE_FRUIT_CLEARANCE;
   for (const fruit of fruitMeshes) {
     const u = fruit.userData;
     // Visible suction: inside the field the fruit accelerates into the head,
@@ -1604,16 +1624,20 @@ function updateSnake(dt, elapsed) {
         magnetSide.crossVectors(to, bodyWorldUp);
         if (magnetSide.lengthSq() > 0.01) u.vel.addScaledVector(magnetSide.normalize(), Math.sin(elapsed * 6 + fruit.id) * 16 * k * dt);
         u.vel.multiplyScalar(1 - Math.min(0.9, dt * 2.1));
-        if ((ice || movingHit || tombScenery) && (terrainHit(currentMap,obstacleMeshes,magnetCandidate.copy(fruit.position).addScaledVector(u.vel,dt*.5),.42)
+        if ((ice || movingHit || tombScenery || cubeScenery) && (terrainHit(currentMap,obstacleMeshes,magnetCandidate.copy(fruit.position).addScaledVector(u.vel,dt*.5),.42)
           || terrainHit(currentMap,obstacleMeshes,magnetCandidate.addScaledVector(u.vel,dt*.5),.42)
-          || outsideArena(currentMap,magnetCandidate,.45))) u.vel.set(0,0,0);
+          || outsideArena(currentMap,magnetCandidate,.45,half))) u.vel.set(0,0,0);
         else {
           fruit.position.addScaledVector(u.vel,dt);
           u.pulled = true;
         }
       } else if (u.pulled) releasePull(fruit);
     } else if (u.pulled) releasePull(fruit);
-    if (!u.pulled) fruit.position.y = u.baseY + Math.sin(elapsed * 2.2 + fruit.position.x) * 0.17;
+    if (!u.pulled) {
+      if (fruitLimit!==undefined) u.baseY=clamp(u.baseY,-fruitLimit,fruitLimit);
+      fruit.position.y = u.baseY + Math.sin(elapsed * 2.2 + fruit.position.x) * 0.17;
+    }
+    if (fruitLimit!==undefined) slideIntoCube(fruit.position,fruitLimit);
     fruit.rotation.y += dt * (u.pulled ? 3.4 : 0.48);
     let fruitScale = 1 + Math.sin(elapsed * 3 + fruit.position.z)*.06;
     if (u.reveal < 1) {
@@ -1651,11 +1675,12 @@ function updateSnake(dt, elapsed) {
       refreshStage();
       document.querySelector('#length').textContent = String(state.length).padStart(2, '0');
       spawnFruit(false, index > previousStage && !fruitMeshes.some(item => item.userData.bonus));
-      if (hazards.length < stages[index].hazards) addPatrol(fruitMeshes.at(-1));
+      const enemy=MAPS[currentMap].enemy;
+      if (enemy && hazards.length < stages[index].hazards) addPatrol(fruitMeshes.at(-1));
       bearingTime = 1;
       harvestFeedback(fruit.position,fruit.userData.name.toLowerCase(),state,true,chainStep);
       if(index>previousStage)sound.cue('stage');
-      if (index > previousStage) showToast('Stage ' + (index+1) + ' · Watch for ' + MAPS[currentMap].enemy.name + ' · Starfruit +' + starfruit.userData.bonus);
+      if (index > previousStage) showToast('Stage ' + (index+1) + (enemy ? ' · Watch for ' + enemy.name : '') + ' · Starfruit +' + starfruit.userData.bonus);
       else if (u.bonus) showToast('Golden starfruit  +' + points);
       else if (chainCount > 1) showToast(chainCount + '-fruit chain  +' + points);
       else showToast(fruit.userData.name + '  +' + points + ' · Link another in ' + chainWindow + 's');
@@ -1663,12 +1688,16 @@ function updateSnake(dt, elapsed) {
     }
   }
 
-  chase(dt);
+  chase(dt,half);
   updateBearing(dt);
   const obstacle = terrainHit(currentMap,obstacleMeshes,state.position,.42);
-  if (outsideArena(currentMap,state.position,.45)) {
+  if (outsideArena(currentMap,state.position,.45,half)) {
     if (cityScenery) animate.lastDraw=undefined;
-    endRun('Arena boundary');
+    if (cubeScenery) {
+      runTime=time;
+      animate.lastDraw=undefined;
+    }
+    endRun(cubeScenery ? 'Hit a pressure wall' : 'Arena boundary');
   }
   else if (obstacle === 'tree') endRun('Hit the oak');
   else if (obstacle) endRun('Terrain collision');
@@ -2009,6 +2038,7 @@ for (const button of document.querySelectorAll('[data-open-classes]')) button.ad
   classDialog.querySelector('.class-option.active')?.focus();
 });
 function habitatIntro() {
+  if (currentMap==='cube') return 'Collect fruit as all six walls close in. Your tail slides inward. Keep your head clear of the walls.';
   if (currentMap==='station') return 'Ride the turquoise slipstreams and dodge cargo shuttles. Faint red lasers mark where the next pulse will fire.';
   if (currentMap==='tomb') return 'Time the Sun Wards or climb over them. Glowing sun shafts lift you to the routes above the stone gateways.';
   if (currentMap==='city') return 'Weave through alleys, dive between cars, or climb to the rooftops for starfruit. Watch for cats crouching before they pounce.';
@@ -2034,7 +2064,7 @@ document.querySelectorAll('.map-option[data-map]').forEach(button => button.addE
     race.chooseMap(map);
     return;
   }
-  if (map===currentMap || map==='cube') return;
+  if (map===currentMap) return;
   if (app.dataset.screen==='title') {
     showTitle(map);
     return;
@@ -2703,7 +2733,7 @@ race=setupRooms({
 });
 function applySoloPreview() {
   if (!PREVIEW_RUN) return;
-  if (params.get('beasts')) {
+  if (params.get('beasts') && MAPS[currentMap].enemy) {
     for (const offset of [[6,1,-7],[-7,3,-5],[3,2,10]])
       addPatrol({position:state.position.clone().add(new THREE.Vector3(...offset))});
   }
@@ -2839,7 +2869,7 @@ async function prepareGame(initialMap) {
 }
 
 const requestedMap=params.get('map');
-const initialMap=requestedMap!=='cube' && Object.hasOwn(MAPS,requestedMap) ? requestedMap : 'reef';
+const initialMap=Object.hasOwn(MAPS,requestedMap) ? requestedMap : 'reef';
 showTitle(initialMap);
 animate(0);
 prepareGame(initialMap);

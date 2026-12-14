@@ -60,10 +60,13 @@ export function createProgressMenu(store,maps,onProgressChanged) {
         goal.append(element("b","", "★".repeat(i+1)),element("span","",points));
         goals.append(goal);
       }
-      const label=store.isUnlocked(reward)?"Unlocked ":"Three-star reward ";
-      const item=element("small","progress-reward");
-      item.append(element("span","",label),element("strong","",COSMETICS[reward].name));
-      card.append(top,goals,item);
+      card.append(top,goals);
+      if (reward) {
+        const label=store.isUnlocked(reward)?"Unlocked ":"Three-star reward ";
+        const item=element("small","progress-reward");
+        item.append(element("span","",label),element("strong","",COSMETICS[reward].name));
+        card.append(item);
+      }
       return card;
     });
     document.querySelector("#progress-habitats").replaceChildren(...cards);

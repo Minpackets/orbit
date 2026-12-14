@@ -12,8 +12,10 @@ export const ARENA_RATINGS = {
   city: { scores:starScores, reward:"business-suit" },
   tomb: { scores:starScores, reward:"pharaoh" },
   station: { scores:starScores, reward:"space-helmet" },
+  cube: { scores:starScores, reward:null },
 };
 const maps = Object.keys(ARENA_RATINGS);
+const letterMaps = Object.keys(LETTER_HUNTS);
 const previousThreeStarScores = { reef:240, crystal:180, garden:270, ice:220 };
 // Runs cleared under the original limits still unlock their pets.
 const previousLetterLimits = { reef:38, crystal:48, garden:42, ice:40 };
@@ -82,7 +84,7 @@ function unlocked(data, id) {
 
 function petUnlocked(data, id) {
   if (id===ALL_STAR_ACHIEVEMENT.pet) return data.grandTourEarned;
-  return id===null || data.legacyHuntPets.includes(id) || maps.some(map=>LETTER_HUNTS[map].pet===id && data.letterTimes[map]>0);
+  return id===null || data.legacyHuntPets.includes(id) || letterMaps.some(map=>LETTER_HUNTS[map].pet===id && data.letterTimes[map]>0);
 }
 
 function normalize(raw) {
@@ -91,7 +93,7 @@ function normalize(raw) {
   // Older saves tracked earned gear through their personal bests alone.
   const legacyHabitatRewards=maps.filter(map=>Array.isArray(savedRewards)
     ? savedRewards.includes(map) : best[map]>=(previousThreeStarScores[map] ?? Infinity));
-  const letterTimes=Object.fromEntries(maps.map(map=>{
+  const letterTimes=Object.fromEntries(letterMaps.map(map=>{
     const time=count(raw?.letterTimes?.[map]);
     const limit=Math.max(previousLetterLimits[map] ?? 0,LETTER_HUNTS[map].time);
     return [map,time<=limit*1000 ? time : 0];
@@ -104,6 +106,9 @@ function normalize(raw) {
   // Garden clears already awarded Marmalade before the city opened.
   const gardenKitten=raw?.gardenKitten===undefined ? letterTimes.garden>0 : raw.gardenKitten===true;
   if (gardenKitten && !legacyHuntPets.includes("kitten")) legacyHuntPets.push("kitten");
+  // Older saves could qualify for Grand Tour before recording a completion flag.
+  const legacyGrandTour=raw?.grandTourEarned===undefined
+    && maps.every(map=>map==='cube' || starsForScore(map,best[map])===3);
   const data = {
     best,
     classBest:Object.fromEntries(scoringClasses.map(id=>[id,count(raw?.classBest?.[id])])),
@@ -115,7 +120,7 @@ function normalize(raw) {
     letterTimes,
     legacyHuntPets,
     gardenKitten,
-    grandTourEarned:raw?.grandTourEarned===true || threeStarCount(best)===ALL_STAR_ACHIEVEMENT.target,
+    grandTourEarned:raw?.grandTourEarned===true || legacyGrandTour || threeStarCount(best)===ALL_STAR_ACHIEVEMENT.target,
     equipped:validCosmetic(raw?.equipped),
     equippedPet:validPet(raw?.equippedPet),
   };

@@ -343,6 +343,7 @@ dialog h2 { font-size:30px }
 .progress-card[data-theme="city"] { --theme:#f5b17a }
 .progress-card[data-theme="tomb"] { --theme:#f4c881 }
 .progress-card[data-theme="station"] { --theme:#a8f1e8 }
+.progress-card[data-theme="cube"] { --theme:#ffc19b }
 .progress-card-top { display:grid; align-items:center; grid-template-columns:auto 1fr auto; gap:8px; min-height:36px }
 .progress-card-top strong { display:block; color:#f2f1eb; font-size:13px; line-height:1.24 }
 .progress-secondary, .progress-reward { display:block; color:#aebeb9; font-size:11px; line-height:1.35 }
