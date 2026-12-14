@@ -1374,11 +1374,12 @@ function showBlast(bomb) {
   sound.cue('bomb-blast');
 }
 
-function blastFeedback(impact) {
-  const losses = [];
-  if (impact.segments) losses.push('−'+impact.segments+' segments');
-  if (impact.points) losses.push('−'+impact.points+' points');
-  showToast(losses.length ? losses.join(' · ') : 'Caught in the blast');
+function blastFeedback(impact, defeatMessage) {
+  const parts = [];
+  if (defeatMessage) parts.push(defeatMessage);
+  if (impact.segments) parts.push('−'+impact.segments+' segments');
+  if (impact.points) parts.push('−'+impact.points+' points');
+  showToast(parts.length ? parts.join(' · ') : 'Caught in the blast');
 }
 
 function updateSoloBomb(dt) {
@@ -1401,16 +1402,19 @@ function updateSoloBomb(dt) {
     defeatPatrol(mine,blastPush);
     defeated++;
   }
-  awardDefeats('bomb',defeated);
-  if (blastHitsSnake(bomb,BOMB.radius,state.position,state.trail,state.length)) {
-    const impact=bombDamage(state.length,score);
+  const impact = blastHitsSnake(bomb,BOMB.radius,state.position,state.trail,state.length)
+    ? bombDamage(state.length,score) : null;
+  if (impact) {
     state.length-=impact.segments;
     setScore(score-impact.points);
     document.querySelector('#length').textContent=String(state.length).padStart(2,'0');
     chainCount=chainExpires=0;
-    blastFeedback(impact);
+  }
+  const defeatMessage=awardDefeats('bomb',defeated);
+  if (impact) {
+    blastFeedback(impact,defeatMessage);
     if (impact.fatal) endRun('Caught in the blast');
-  } else if (defeated) showToast(defeated===1?'Enemy defeated':defeated+' enemies defeated');
+  } else if (defeatMessage) showToast(defeatMessage);
 }
 
 function defeatPatrol(mine, direction) {
@@ -1445,11 +1449,20 @@ function rateSoloScore() {
 }
 
 function awardDefeats(weapon,count) {
-  if (!count || race?.joined || PREVIEW_RUN) return;
-  const achievement=progression.recordDefeats(weapon,count).at(-1);
-  if (!achievement) return;
-  progressMenu.announce(achievement.name,achievement.reward ? COSMETICS[achievement.reward].name+' unlocked' : 'Achievement earned');
-  sound.cue('unlock');
+  if (!count) return '';
+  // A patrol pays roughly two chained fruit at its stage. Double Harvest and
+  // Chain Pay still reward fruit pickups.
+  const points = count * (stages[stageIndex(fruitEaten)].points * 2 + 20);
+  setScore(score + points);
+  rateSoloScore();
+  if (!PREVIEW_RUN) {
+    const achievement=progression.recordDefeats(weapon,count).at(-1);
+    if (achievement) {
+      progressMenu.announce(achievement.name,achievement.reward ? COSMETICS[achievement.reward].name+' unlocked' : 'Achievement earned');
+      sound.cue('unlock');
+    }
+  }
+  return (count === 1 ? 'Enemy defeated' : count+' enemies defeated')+' · +'+points;
 }
 
 function beamBurnsHazards(dt) {
@@ -1486,9 +1499,8 @@ function beamBurnsHazards(dt) {
     }
     defeatPatrol(mine,dir);
   }
-  awardDefeats('beam',done.length);
-  const species = MAPS[currentMap].enemy.name;
-  showToast(species.replace(/^./, letter => letter.toUpperCase()) + (dropped ? ' burned away · Starfruit left' : ' burned away'));
+  const defeatMessage=awardDefeats('beam',done.length);
+  showToast(defeatMessage+(dropped ? ' · Starfruit left' : ''));
 }
 const magnetCandidate = new THREE.Vector3();
 const prePortalStep=new THREE.Vector3();

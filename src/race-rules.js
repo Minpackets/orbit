@@ -47,9 +47,9 @@ export const CLASSES = [
   // unless the field is already holding a star for someone else to find.
   { name: "Beam", blurb: "Stun enemies with plasma or steal segments from rivals.", speed: 1, turn: 1, catch: 1, penalty: 1,
     ability: { id: "beam", name: "Beam", hold: true, key: "shift", range: 14, width: .62, turn: .25, drain: 4.4, points: 5, min: 6, floor: 6, prey: 5 / 3, keep: .5, finish: 1, text: "Hold to fire. Turning slows, and firing costs length plus points in solo and Harvest Race." },
-    passive: { id: "cinders", name: "Cinders", star: 8, text: "Reveal a starfruit by defeating a solo enemy or draining 8 rival segments." } },
+    passive: { id: "cinders", name: "Cinders", star: 8, text: "Solo patrol kills grant bonus points and can reveal a starfruit. Drain 8 rival segments to reveal a starfruit in multiplayer." } },
   { name: "Bomber", blurb: "Mark your position for a bomb that arms when your tail passes.", speed: 1, turn: 1, catch: 1, penalty: 1,
-    ability: { id: "bomb", name: "Bomb", hold: false, key: "shift", text: `${BOMB.fuse}s fuse, ${BOMB.cooldown}s cooldown. The blast defeats enemies and takes up to ${BOMB.segments} segments and ${BOMB.points} points from any snake it hits.` } },
+    ability: { id: "bomb", name: "Bomb", hold: false, key: "shift", text: `${BOMB.fuse}s fuse, ${BOMB.cooldown}s cooldown. Defeat solo patrols for bonus points. Any snake hit loses up to ${BOMB.segments} segments and ${BOMB.points} points.` } },
   { name: "Riftwalker", blurb: "Create shortcuts through the arena with linked portals.", speed: 1, turn: 1, catch: 1, penalty: 1,
     ability: { id: "portal", name: "Portal", hold: false, key: "shift", text: "Fire at two surfaces to link them. Fly into either portal to exit through the other." } },
 ];
