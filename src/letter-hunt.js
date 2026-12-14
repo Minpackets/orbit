@@ -12,6 +12,7 @@ export const LETTER_HUNTS = {
   city: { name:'City Letter Hunt', time:28, pet:'kitten' },
   tomb: { name:'Tomb Letter Hunt', time:26, pet:'ibis' },
   station: { name:'Kepler Ring Letter Hunt', time:24, pet:'alien' },
+  cube: { name:'Reliquary Letter Hunt', time:18, pet:'cthulhu' },
 };
 
 // These lines lead players through different parts of each habitat. Each leg
@@ -31,6 +32,11 @@ function roadLetter(lane,z) {
 
 export function createLetterRoute(map,blockers,opening) {
   if (!Object.hasOwn(LETTER_HUNTS,map)) return null;
+  // An ascending loop through the core fits even after the last squeeze.
+  if (map==='cube') return [
+    {x:-5,y:-2.7,z:5.5}, {x:-4.4,y:-.4,z:-3.8}, {x:3.4,y:2.7,z:-4.7},
+    {x:5.4,y:3.8,z:3.7}, {x:-1.6,y:.6,z:5.9},
+  ];
   if (map==='station') return [
     stationPoint(1.78,28.9,-4.65),
     stationPoint(2.29,29,-4.3),

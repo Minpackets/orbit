@@ -82,7 +82,7 @@ The room uses the host's currently selected solo arena, including its terrain la
 
 **Harvest Race** ends at 100 points. Collisions cost 10 points and send you back to your starting lane.
 
-**Iron Reliquary** is available in solo and multiplayer. Its six walls warn before closing from 52 to 18 metres across. The walls slide your body and tail inward, and touching one with your head counts as a crash.
+**Iron Reliquary** is available in solo and multiplayer. Its six walls warn before closing from 52 to 18 metres across. The walls slide your body and tail inward, and touching one with your head counts as a crash. Earn three solo stars to unlock the **Reliquary Crown**, or finish the 18-second SNAKE hunt to unlock **Tiny Cthulhu**.
 
 Choose **Bomber** under **Classes**, then press **Shift** or tap the arena away from the joystick to mark your head's current position. The bomb appears at that spot when your tail passes it. The five-second fuse and ten-second cooldown start when it appears. A blast defeats solo patrols and takes up to eight segments and 20 points from each snake it catches, including the Bomber.
 

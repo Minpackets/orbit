@@ -158,8 +158,21 @@ test("Iron Reliquary counts toward solo scoring and Grand Tour preserves earned 
   assert.equal(progress.isPetUnlocked(pet),false);
   assert.deepEqual(progress.recordScore("cube",500,"boost"),{stars:1,reward:null});
   assert.equal(progress.bestForClass("boost"),500);
-  assert.deepEqual(progress.recordScore("cube",2000),{stars:3,reward:null,pet});
-  assert.equal(progress.recordLetterHunt("cube",5000),null);
+  assert.deepEqual(progress.recordScore("cube",2000),{stars:3,reward:"reliquary-crown",pet});
+});
+
+test("the Reliquary Crown and Tiny Cthulhu unlock through separate solo challenges",()=>{
+  const storage=memoryStorage([[PROGRESS_KEY,JSON.stringify({best:{cube:2000}})]]);
+  const progress=createProgression(storage);
+  assert.equal(progress.isUnlocked("reliquary-crown"),true);
+  assert.equal(progress.isPetUnlocked("cthulhu"),false);
+  assert.equal(progress.recordLetterHunt("cube",18001),null);
+  assert.deepEqual(progress.recordLetterHunt("cube",15000),{pet:"cthulhu"});
+  assert.equal(progress.equipLook("reliquary-crown","cthulhu"),true);
+  const saved=createProgression(storage);
+  assert.equal(saved.equipped,"reliquary-crown");
+  assert.equal(saved.equippedPet,"cthulhu");
+  assert.equal(saved.letterTime("cube"),15000);
 });
 
 test("old habitat unlocks carry forward while new runs earn gear at 2,000",()=>{

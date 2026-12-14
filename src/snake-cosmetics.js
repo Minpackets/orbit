@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { validCosmetic } from "./progression.js";
 
 const templates = new Map();
@@ -331,6 +331,44 @@ function spaceHelmet(add) {
   add(tube([[.366,.46,-.58],[.488,.332,-.62],[.529,.201,-.64]],.011),shine);
 }
 
+function reliquaryCrown(add) {
+  const iron=standard(0x353139,{metalness:.33,roughness:.43});
+  const brass=standard(0xf0b477,{metalness:.37,roughness:.35,emissive:0xba682f,emissiveIntensity:.17});
+  const ember=standard(0xee5232,{roughness:.27,emissive:0xff320e,emissiveIntensity:.78});
+  const band=[[.492,.344],[.531,.348],[.562,.386],[.558,.472],[.527,.502],[.497,.489],[.492,.344]];
+  add(new THREE.LatheGeometry(band.map(point=>new THREE.Vector2(...point)),32).scale(1,1,.89).translate(0,0,.11),iron);
+  for (const [radius,y] of [[.541,.376],[.550,.470]]) {
+    add(new THREE.TorusGeometry(radius,.014,6,32).rotateX(Math.PI/2).scale(1,1,.89).translate(0,y,.11),brass);
+  }
+
+  const badge=new THREE.Shape();
+  badge.moveTo(0,.216);
+  badge.lineTo(.135,.119);
+  badge.lineTo(.146,-.045);
+  badge.lineTo(.077,-.133);
+  badge.lineTo(-.077,-.133);
+  badge.lineTo(-.146,-.045);
+  badge.lineTo(-.135,.119);
+  badge.closePath();
+  const shape=new THREE.ExtrudeGeometry(badge,{depth:.038,bevelEnabled:true,bevelThickness:.012,bevelSize:.012,bevelSegments:1});
+  const plate=mergeVertices(shape);
+  shape.dispose();
+  for (const [angle,size] of [[Math.PI,1],[0,.84],[-Math.PI/2,.73],[Math.PI/2,.73]]) {
+    const mount=geometry=>geometry.scale(size,size,size).translate(0,.494,.478).rotateY(angle).translate(0,0,.11);
+    add(mount(plate.clone()),brass);
+    add(mount(plate.clone().scale(.81,.80,.40).translate(0,.007,.041)),iron);
+    add(mount(plate.clone().scale(.78,.77,.35).translate(0,.007,-.025)),iron);
+    add(mount(new THREE.BoxGeometry(.105,.105,.04).rotateZ(Math.PI/4).translate(0,.058,.068)),ember);
+    add(mount(new THREE.BoxGeometry(.063,.063,.03).rotateZ(Math.PI/4).translate(0,.059,-.027)),ember);
+    for (const side of [-1,1]) add(mount(oval(side*.073,-.047,.057,.018,.018,.015)),brass);
+  }
+  plate.dispose();
+  for (let i=0;i<8;i++) {
+    const angle=(i+.5)*Math.PI/4;
+    add(oval(Math.sin(angle)*.548,.419,.11+Math.cos(angle)*.486,.023,.023,.023),brass);
+  }
+}
+
 function makeCosmetic(id) {
   const root=new THREE.Group();
   root.name="Snake cosmetic";
@@ -351,6 +389,7 @@ function makeCosmetic(id) {
   if (id==="business-suit") executive(add);
   if (id==="pharaoh") pharaoh(add);
   if (id==="space-helmet") spaceHelmet(add);
+  if (id==="reliquary-crown") reliquaryCrown(add);
   for (const [material,geometry] of parts) {
     const mesh=new THREE.Mesh(mergeGeometries(geometry),material);
     mesh.receiveShadow=true;

@@ -5,6 +5,7 @@ import { outsideArena } from '../src/arena-shape.js';
 import { CITY_BOUNDS, CITY_CARS, CITY_ROAD, CAR_HEIGHT, CAR_HALF_WIDTH,
   cityTrafficHit, trafficApproaches } from '../src/city-rules.js';
 import { createLetterHunt, createLetterRoute, LETTER_HUNTS, SNAKE_LETTERS } from '../src/letter-hunt.js';
+import { cubeState } from '../src/cube-rules.js';
 
 test('each habitat fits the five-letter route to its seeded terrain',()=>{
   for (const map of Object.keys(LETTER_HUNTS)) {
@@ -53,6 +54,16 @@ test('the two street letters require entering the lanes and leave gaps to cross'
   hunt.step(1,route[0]);
   assert.equal(hunt.step(3,{...route[1],y:route[1].y+1.25}),null);
   assert.equal(hunt.step(4,route[1]).letter,'N');
+});
+
+test('every Reliquary letter remains reachable after the last contraction',()=>{
+  const {blockers}=createArenaLayout('cube',0);
+  const route=createLetterRoute('cube',blockers,soloOpening('cube',blockers));
+  const {half}=cubeState(100);
+  for (const mark of route) assert.equal(outsideArena('cube',mark,2.25,half),false);
+  const hunt=createLetterHunt('cube',route);
+  assert.deepEqual(route.map((mark,i)=>hunt.step(100+i*3,mark).letter),[...SNAKE_LETTERS]);
+  assert.equal(hunt.finishedIn,12000);
 });
 
 test('a timeout clears collected letters and each retry has to spell the full word',()=>{

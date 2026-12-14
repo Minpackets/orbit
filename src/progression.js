@@ -12,7 +12,7 @@ export const ARENA_RATINGS = {
   city: { scores:starScores, reward:"business-suit" },
   tomb: { scores:starScores, reward:"pharaoh" },
   station: { scores:starScores, reward:"space-helmet" },
-  cube: { scores:starScores, reward:null },
+  cube: { scores:starScores, reward:"reliquary-crown" },
 };
 const maps = Object.keys(ARENA_RATINGS);
 const letterMaps = Object.keys(LETTER_HUNTS);
@@ -32,6 +32,7 @@ export const COSMETICS = {
   "business-suit": { name:"Executive Fedora & Tie", theme:"city" },
   pharaoh: { name:"Pharaoh Headdress", theme:"tomb" },
   "space-helmet": { name:"Orbital Helmet", theme:"station" },
+  "reliquary-crown": { name:"Reliquary Crown", theme:"cube" },
 };
 
 export const ACHIEVEMENTS = [
@@ -56,6 +57,7 @@ export const PETS = {
   owl: { name:"Hazel", species:"Baby owl", theme:"garden" },
   ibis: { name:"Reed", species:"Baby ibis", theme:"tomb" },
   alien: { name:"Ziggy", species:"Tiny alien", theme:"station" },
+  cthulhu: { name:"Tiny Cthulhu", species:"Winged and tentacled", theme:"cube" },
   penguin: { name:"Pip", species:"Little penguin", theme:"ice" },
 };
 const previousHuntPets = { reef:"seal-pup", crystal:"kitten" };

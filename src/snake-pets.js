@@ -235,7 +235,7 @@ function batEar(side,inner) {
   return paint(geometry,solid(inner ? 0xde98b5 : 0x565077));
 }
 
-function batWing() {
+function batWing(darkHex=0x65476e,lightHex=0xc18eae,ribHex=0x8f6c94) {
   const shape=new THREE.Shape();
   shape.moveTo(0,.079);
   shape.quadraticCurveTo(.23,.12,.35,.227);
@@ -249,11 +249,11 @@ function batWing() {
     bevelSize:.018,bevelThickness:.015,bevelSegments:2});
   const geometry=mergeVertices(membrane);
   membrane.dispose();
-  const pigment=new THREE.Color(0x65476e), pink=new THREE.Color(0xc18eae), color=new THREE.Color();
-  const wing=[paint(geometry,(x,y)=>color.copy(pigment).lerp(pink,
+  const pigment=new THREE.Color(darkHex), accent=new THREE.Color(lightHex), color=new THREE.Color();
+  const wing=[paint(geometry,(x,y)=>color.copy(pigment).lerp(accent,
     THREE.MathUtils.clamp(.27+x*.44+Math.sin(x*16+y*13)*.085,0,.85)))];
   for (const [x,y] of [[.811,.268],[.67,-.126],[.447,-.247],[.208,-.303]]) {
-    wing.push(paint(curve([[.019,.053,-.014],[.24,.13,-.017],[x,y,-.011]],.017),solid(0x8f6c94)));
+    wing.push(paint(curve([[.019,.053,-.014],[.24,.13,-.017],[x,y,-.011]],.017),solid(ribHex)));
   }
   return merge(wing);
 }
@@ -460,6 +460,87 @@ function alienRig(root,mesh) {
   };
 }
 
+function cthulhuTentacles(lift) {
+  const dusk=new THREE.Color(0x286b64), seafoam=new THREE.Color(0x88c9af), tint=new THREE.Color();
+  const arms=[];
+  for (let i=-2;i<=2;i++) {
+    const x=i*.093, reach=.34+.071*(2-Math.abs(i)), curl=Math.sin(i*1.8)*.09;
+    const kick=lift*(.075+.026*Math.cos(i*1.55));
+    const path=new THREE.CatmullRomCurve3([
+      [x,-.115,-.206],[x*1.08,-.177,-.314],
+      [x*1.20,-reach*.7,-.371-kick*.34],
+      [x*1.36+curl*.47,-reach,-.385-kick*.8],
+      [x*1.52+curl,-reach+.045+kick*.66,-.452-kick],
+    ].map(point=>new THREE.Vector3(...point)));
+    const tube=new THREE.TubeGeometry(path,13,.065,7);
+    const {position,uv}=tube.attributes, point=new THREE.Vector3(), center=new THREE.Vector3();
+    for (let vertex=0;vertex<position.count;vertex++) {
+      const t=uv.getX(vertex);
+      path.getPointAt(t,center);
+      point.fromBufferAttribute(position,vertex).lerp(center,.90*t**1.32);
+      position.setXYZ(vertex,point.x,point.y,point.z);
+    }
+    tube.computeVertexNormals();
+    arms.push(paint(tube,(x,y,z)=>tint.copy(dusk).lerp(seafoam,
+      THREE.MathUtils.clamp(.22+.46*THREE.MathUtils.smoothstep(-z,.28,.47)+.10*Math.sin(73*y+24*x),0,1))));
+  }
+  return merge(arms);
+}
+
+function cthulhuGeometry() {
+  const deep=new THREE.Color(0x154e52), jade=new THREE.Color(0x5caa91), mint=new THREE.Color(0x9cd9a9);
+  const tint=new THREE.Color(), {smoothstep}=THREE.MathUtils;
+  const skin=(x,y,z)=>tint.copy(deep).lerp(jade,smoothstep(y,-.28,.29)*.83+.12*smoothstep(-z,.05,.30))
+    .lerp(mint,.18*smoothstep(-z,.14,.33)).multiplyScalar(.95+.07*Math.sin(42*x+18*z)**2);
+  const flanks=solid(0x468977), soft=solid(0x8bb892);
+  const body=[oval(0,.275,.052,.238,.244,.229,skin),
+    oval(0,.252,-.091,.167,.183,.126,soft)];
+  const head=[oval(0,.021,.028,.344,.298,.309,skin,22),
+    oval(0,-.101,-.094,.274,.197,.235,skin,20)];
+  for (const side of [-1,1]) {
+    body.push(oval(side*.166,.065,-.109,.105,.058,.145,flanks,14),
+      oval(side*.188,.183,-.101,.077,.105,.097,skin,14));
+    head.push(oval(side*.148,.038,-.248,.132,.132,.082,solid(0x244249),16),
+      oval(side*.143,.039,-.299,.086,.091,.040,solid(0xedaa64),16),
+      oval(side*.144,.038,-.325,.053,.067,.026,solid(0x211a2c),14),
+      oval(side*.119,.072,-.348,.021,.023,.010,solid(0xfff4d5),10),
+      oval(side*.244,-.062,-.171,.068,.037,.032,solid(0xc18b84),12),
+      oval(side*.270,.171,.080,.064,.105,.124,flanks,14));
+    for (let i=0;i<3;i++) head.push(oval(side*(.19+i*.038),.222-i*.049,-.143+i*.018,
+      .027,.017,.022,soft,10));
+  }
+  const tentacles=cthulhuTentacles(0), lifted=cthulhuTentacles(1);
+  tentacles.morphAttributes.position=[lifted.attributes.position];
+  tentacles.morphAttributes.normal=[lifted.attributes.normal];
+  lifted.dispose();
+  return {body:merge(body),head:merge(head),tentacles,
+    wing:batWing(0x214e57,0xad7485,0x6eaa9b).scale(.79,.74,.85)};
+}
+
+function cthulhuRig(root,mesh) {
+  root.scale.setScalar(.60);
+  const head=mesh('head');
+  head.position.set(0,.584,-.131);
+  const tentacles=mesh('tentacles');
+  head.add(tentacles);
+  const wings=[-1,1].map(side=>{
+    const wing=mesh('wing');
+    wing.position.set(side*.179,.402,.139);
+    wing.scale.x=side;
+    return {side,wing};
+  });
+  return (time,cheer,motion)=>{
+    const flutter=motion ? .082*Math.sin(time*5.2)+.12*Math.sin(time*3.1)**8*Math.sin(time*18) : 0;
+    for (const {side,wing} of wings) {
+      wing.rotation.set(.19,side*(.42-flutter*.31),side*(-.16+flutter+cheer*.81),'YXZ');
+    }
+    head.rotation.set(motion ? .056*Math.sin(time*3.3)-cheer*.21 : 0,
+      motion ? -.11+.25*Math.sin(time*1.8) : -.18, motion ? .054*Math.sin(time*2.5) : 0);
+    tentacles.morphTargetInfluences[0]=motion ? .38+.33*Math.sin(time*4.1)+.28*cheer : .16;
+    root.position.y=.008+(motion ? cheer*.116+.015*(1+Math.sin(time*3.2)) : 0);
+  };
+}
+
 function penguinGeometry() {
   const {smoothstep}=THREE.MathUtils;
   const navy=new THREE.Color(0x182639), blue=new THREE.Color(0x3d5878);
@@ -569,6 +650,7 @@ const models={
   owl: {geometry:owlGeometry,rig:owlRig},
   ibis: {geometry:ibisGeometry,rig:ibisRig},
   alien: {geometry:alienGeometry,rig:alienRig},
+  cthulhu: {geometry:cthulhuGeometry,rig:cthulhuRig},
   penguin: {geometry:penguinGeometry,rig:penguinRig},
 };
 
