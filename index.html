@@ -196,9 +196,11 @@
         <span>Round starts in</span>
         <strong class="race-display-title"></strong>
       </div>
-      <dialog id="race-outcome" class="race-display" aria-labelledby="race-outcome-title">
+      <dialog id="race-outcome" class="race-display" aria-labelledby="race-outcome-title" aria-describedby="race-outcome-detail race-outcome-reward">
         <div class="race-outcome-content">
           <h2 id="race-outcome-title" class="race-display-title"></h2>
+          <p id="race-outcome-detail" hidden></p>
+          <p id="race-outcome-reward" hidden></p>
           <button type="button" class="primary-button" autofocus>Continue <span aria-hidden="true">→</span></button>
         </div>
       </dialog>
@@ -207,7 +209,7 @@
         <div class="message-eyebrow">MULTIPLAYER</div><h2 id="room-title">Harvest Race</h2>
         <div id="cube-preview" hidden aria-hidden="true"></div>
         <p id="room-rules">First to 100 points wins. Fly through fruit and power-ups. Hitting terrain or the boundary costs 10 points.</p>
-        <div class="power-guide"><span>⌒ &nbsp;Magnet · 10s</span><span>◆ &nbsp;Double points · 8s</span><span>⇧ &nbsp;Boost · costs length & points</span></div>
+        <div class="power-guide"><span>⌒ &nbsp;Magnet · 10s</span><span data-room-mode="harvest">◆ &nbsp;Double points · 8s</span><span data-room-mode="harvest">⇧ &nbsp;Boost · costs length & points</span><span data-room-mode="deathsnake" hidden>⇧ &nbsp;Boost · costs length</span></div>
         <section id="race-profile">
           <label for="racer-name">Display name <small>required — other racers see this</small></label>
           <input id="racer-name" maxlength="16" autocomplete="off" placeholder="Your name">
@@ -224,6 +226,7 @@
         <section id="race-lobby" hidden>
           <small>ROOM CODE</small><strong id="room-code"></strong><button id="copy-invite">Copy invite</button>
           <ul id="room-members" aria-label="Room players"></ul>
+          <p id="race-pirate-progress" hidden></p>
           <div id="race-setup" class="race-setup">
             <button type="button" class="launch-option" id="race-class-toggle" data-open-classes aria-haspopup="dialog" aria-controls="class-dialog">
               <span class="class-icon launch-class-icon" data-ability="boost" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><use href="#class-icon-boost"/></svg></span>

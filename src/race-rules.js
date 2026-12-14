@@ -2,7 +2,8 @@ export const GOAL = 100;
 export const RACE_COUNTDOWN_SECONDS = 5;
 export const READY_ROOM_PROTOCOL = 13;
 export const CUBE_ROOM_PROTOCOL = 14;
-export const CURRENT_ROOM_PROTOCOL = CUBE_ROOM_PROTOCOL;
+export const PIRATE_ROOM_PROTOCOL = 15;
+export const CURRENT_ROOM_PROTOCOL = PIRATE_ROOM_PROTOCOL;
 // The golden starfruit. It is a fruit kind, not an EFFECTS power, so clients can
 // look up its model the same way they look up apple/pear/mandarin, and it pays
 // STAR_BONUS on top of the fruit's base in solo and in a room alike.

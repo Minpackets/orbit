@@ -1,5 +1,5 @@
 import { ACHIEVEMENTS, ALL_STAR_ACHIEVEMENT, ARENA_RATINGS, CLASS_SCORE_ACHIEVEMENTS, COSMETICS, MULTIPLAYER_ACHIEVEMENT,
-  PETS, PROGRESS_KEY, SOLO_SCORE_ACHIEVEMENT, starsForScore } from "./progression.js";
+  PETS, PROGRESS_KEY, SOLO_SCORE_ACHIEVEMENT, pirateRequirement, starsForScore } from "./progression.js";
 import { LETTER_HUNTS, SNAKE_LETTERS } from './letter-hunt.js';
 import { CLASSES } from './race-rules.js';
 
@@ -108,8 +108,8 @@ export function createProgressMenu(store,maps,onProgressChanged) {
     const {pet,target}=ALL_STAR_ACHIEVEMENT;
     const grandTour=cardFor(ALL_STAR_ACHIEVEMENT,store.isPetUnlocked(pet) ? target : store.threeStarHabitats,
       grandTourRequirement,"★",PETS[pet].name+" · "+PETS[pet].species);
-    const pirate=cardFor(MULTIPLAYER_ACHIEVEMENT,store.knockouts,
-      "Score "+MULTIPLAYER_ACHIEVEMENT.target+" rival knockouts", "⚓",COSMETICS[MULTIPLAYER_ACHIEVEMENT.reward].name);
+    const pirate=cardFor(MULTIPLAYER_ACHIEVEMENT,store.pirateCredits,
+      pirateRequirement, "⚓",COSMETICS[MULTIPLAYER_ACHIEVEMENT.reward].name);
     const classScores=CLASSES.map(({name,ability:{id}})=>{
       const best=store.bestForClass(id);
       const card=element("article","progress-card class-score-card");

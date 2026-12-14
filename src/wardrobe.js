@@ -1,6 +1,6 @@
 import { SKINS, skinHex } from './race-rules.js';
 import { ACHIEVEMENTS, ALL_STAR_ACHIEVEMENT, ARENA_RATINGS, COSMETICS,
-  MULTIPLAYER_ACHIEVEMENT, PETS, SOLO_SCORE_ACHIEVEMENT } from './progression.js';
+  MULTIPLAYER_ACHIEVEMENT, PETS, SOLO_SCORE_ACHIEVEMENT, pirateRequirement } from './progression.js';
 import { LETTER_HUNTS } from './letter-hunt.js';
 
 export const skinName=index=>SKINS[index]?.name ?? 'Classic';
@@ -33,7 +33,6 @@ export function createWardrobe(store,maps,getSkin,saveSkin,drawPreview,onOpen) {
     [reward,`Earn ${scores[2].toLocaleString()} points in ${maps[map].title}.`]));
   for (const achievement of ACHIEVEMENTS) if (achievement.reward)
     gearRequirements[achievement.reward]=`Earn ${achievement.name}.`;
-  gearRequirements[MULTIPLAYER_ACHIEVEMENT.reward]=`Earn ${MULTIPLAYER_ACHIEVEMENT.name} in multiplayer.`;
   gearRequirements[SOLO_SCORE_ACHIEVEMENT.reward]=`Score ${SOLO_SCORE_ACHIEVEMENT.target.toLocaleString()} points in one solo run.`;
   const petRequirements=Object.fromEntries(Object.entries(LETTER_HUNTS).map(([map,{pet}])=>
     [pet,`Finish the SNAKE hunt in ${maps[map].title}.`]));
@@ -94,7 +93,11 @@ export function createWardrobe(store,maps,getSkin,saveSkin,drawPreview,onOpen) {
       const lock=button.querySelector('.wardrobe-lock');
       if (lock) lock.hidden=unlocked();
     }
-    gearHint.textContent=gearLocked ? gearRequirements[draft.gear] : '';
+    gearHint.textContent=gearLocked
+      ? draft.gear===MULTIPLAYER_ACHIEVEMENT.reward
+        ? `${pirateRequirement}. ${store.pirateCredits} / ${MULTIPLAYER_ACHIEVEMENT.target}`
+        : gearRequirements[draft.gear]
+      : '';
     petHint.textContent=petLocked ? petRequirements[draft.pet] : PETS[draft.pet]?.species ?? '';
     const message=gearLocked || petLocked ? 'Previewing locked items' : dirty ? 'Unsaved look' : 'Current look';
     if (status.textContent!==message) status.textContent=message;

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRace } from "../src/race-engine.js";
 import { startRound } from './support/round.js';
 import { snakeContacts, seedTrail } from "../src/snake-contact.js";
+import { createProgression, MULTIPLAYER_ACHIEVEMENT } from "../src/progression.js";
 import { roundLength, MAX_LENGTH, STAR_BONUS, RACE_COUNTDOWN_SECONDS, SUPERFRUIT, SUPERFRUIT_INTERVAL_SECONDS } from "../src/race-rules.js";
 
 function snake(slot, x, y, z) {
@@ -42,14 +43,14 @@ test("self hits use the visible body and skip the neck", () => {
   assert.equal(snakeContacts([p], false).size, 0);
 });
 
-function startRoom(t, mode, count, map = "reef", classes = []) {
+function startRoom(t, mode, count, map = "reef", classes = [], recipient = 0) {
   let elapsed = 1000;
   t.mock.method(performance, "now", () => elapsed);
   let seed = 281;
   t.mock.method(Math, "random", () => ((seed = (Math.imul(1664525,seed)+1013904223) >>> 0) / 4294967296));
   const messages = [];
   const room = createRace("ABCDEF", map, (client, msg) => {
-    if (client === 0) messages.push(msg);
+    if (client === recipient) messages.push(msg);
   }, mode);
   // Classes have to be on the profile before the round starts: a Beam snake's
   // Cinders star is laid out with the rest of the board in start().
@@ -85,6 +86,36 @@ test("first death ends a four-player round, shared result and clean rematch", t 
   finishCountdown();
   room.remove(2);
   assert.deepEqual(last("lobby").result, { out: [{ slot: 2, cause: "left" }], survivors: [0,1,3] });
+});
+
+test("Deathsnake win credit reaches a guest even when their final frame is skipped", t => {
+  const {room, advance, finishCountdown, messages}=startRoom(t,"deathsnake",2,"cube",[],1);
+  const progress=createProgression();
+  const {target,reward}=MULTIPLAYER_ACHIEVEMENT;
+  let series;
+  for (let round=1;round<=target;round++) {
+    if (round>1) {
+      startRound(room,0);
+      finishCountdown();
+    }
+    messages.length=0;
+    room.state.players.get(0).y=999;
+    advance(1);
+    const events=messages.filter(m=>m.type!=="frame");
+    assert.deepEqual(events.map(m=>m.type),["pirate-progress","lobby"]);
+    const [credit,lobby]=events;
+    series ??= credit.series;
+    assert.equal(credit.series,series);
+    assert.equal(credit.total,round);
+    assert.deepEqual(lobby.result,{out:[{slot:0,cause:"wall"}],survivors:[1]});
+    assert.equal(progress.recordPirateCredits(credit.series,credit.total),round===target?MULTIPLAYER_ACHIEVEMENT:null);
+    assert.equal(progress.isUnlocked(reward),round===target);
+  }
+  messages.length=0;
+  room.add(1);
+  assert.deepEqual(messages[1],{type:"pirate-progress",series,total:target});
+  assert.equal(progress.recordPirateCredits(series,target),null);
+  assert.equal(progress.pirateCredits,target);
 });
 
 test("Harvest keeps its respawn and score rules after player contact", t => {
@@ -360,6 +391,7 @@ test("A rival drained down to six segments is finished where they hang", t => {
     assert.equal(at(1).length, 6, "the line leaves six segments, never the game's own tail of five");
     assert.equal(at(0).knockoutCount, 1);
     assert.equal(at(1).knockoutCount, undefined);
+    assert.equal(last("pirate-progress").total,1,"a direct knockout pays once in either mode");
     if (mode === "deathsnake") {
       assert.equal(room.state.phase, "finished", "where one death is the whole round");
       assert.deepEqual(last("lobby").result.out, [{ slot: 1, cause: "burned" }]);
@@ -558,6 +590,14 @@ test("simultaneous fatal boundary contact is a draw", t => {
     survivors: [],
   });
   assert.ok(last("frame").players.every(p=>p.knockouts===undefined));
+  assert.equal(last("pirate-progress"),undefined);
+});
+
+test("opponent disconnects do not grant Pirate Captain progress", t => {
+  const { room, last } = startRoom(t,"deathsnake",2,"cube");
+  room.remove(1);
+  assert.equal(last("lobby").result.out[0].cause,"left");
+  assert.equal(last("pirate-progress"),undefined);
 });
 
 for (const [name, turn, out, survivors] of [

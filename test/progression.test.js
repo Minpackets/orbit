@@ -122,7 +122,7 @@ test("Grand Tour unlocks Pip once all solo habitats reach three stars",()=>{
   for (const map of maps) progress.recordScore(map,ARENA_RATINGS[map].scores[2]);
   assert.equal(progress.threeStarHabitats,target-1);
   progress.recordScore(last,scores[2]-1);
-  progress.recordKnockouts("0123456789abcdef",12);
+  progress.recordPirateCredits("0123456789abcdef",12);
   assert.equal(progress.equipPet(pet),false);
   assert.deepEqual(progress.recordScore(last,10000),{stars:3,reward,pet,achievement:SOLO_SCORE_ACHIEVEMENT});
   assert.equal(progress.threeStarHabitats,target);
@@ -222,27 +222,39 @@ test("older or malformed progress cannot equip locked gear",()=>{
   assert.equal(progress.equip("unknown"),false);
 });
 
-test("multiplayer knockouts unlock pirate gear separately and only credit new results",()=>{
+test("multiplayer credits unlock pirate gear separately and only credit new results",()=>{
   const storage=memoryStorage();
   const progress=createProgression(storage);
   const {reward}=MULTIPLAYER_ACHIEVEMENT;
   const firstRoom="0123456789abcdef", secondRoom="fedcba9876543210";
   assert.equal(progress.equip(reward),false);
-  assert.equal(progress.recordKnockouts(firstRoom,9),null);
-  assert.equal(progress.recordKnockouts(firstRoom,8),null);
-  assert.equal(progress.recordKnockouts("invalid",10),null);
-  assert.equal(progress.knockouts,9);
+  assert.equal(progress.recordPirateCredits(firstRoom,4),null);
+  assert.equal(progress.recordPirateCredits(firstRoom,3),null);
+  assert.equal(progress.recordPirateCredits("invalid",5),null);
+  assert.equal(progress.pirateCredits,4);
   const reloaded=createProgression(storage);
-  assert.equal(reloaded.recordKnockouts(firstRoom,9),null);
+  assert.equal(reloaded.recordPirateCredits(firstRoom,4),null);
   assert.equal(reloaded.isUnlocked(reward),false);
-  assert.equal(reloaded.recordKnockouts(secondRoom,1),MULTIPLAYER_ACHIEVEMENT);
-  assert.equal(reloaded.recordKnockouts(firstRoom,10),null);
-  assert.equal(reloaded.knockouts,11);
+  assert.equal(reloaded.recordPirateCredits(secondRoom,1),MULTIPLAYER_ACHIEVEMENT);
+  assert.equal(reloaded.recordPirateCredits(firstRoom,5),null);
+  assert.equal(reloaded.pirateCredits,6);
   assert.equal(reloaded.equip(reward),true);
   assert.equal(createProgression(storage).equipped,reward);
   assert.equal(reloaded.defeats("beam"),0);
   assert.equal(reloaded.defeats("bomb"),0);
   assert.ok(Object.keys(ARENA_RATINGS).every(map=>reloaded.stars(map)===0));
+});
+
+test("existing Pirate Captain knockouts and claims migrate to the new target",()=>{
+  const series="0123456789abcdef";
+  const storage=memoryStorage([[PROGRESS_KEY,JSON.stringify({knockouts:4,knockoutClaims:{[series]:3}})]]);
+  const progress=createProgression(storage);
+  assert.equal(progress.pirateCredits,4);
+  assert.equal(progress.recordPirateCredits(series,3),null);
+  assert.equal(progress.recordPirateCredits(series,4),MULTIPLAYER_ACHIEVEMENT);
+  assert.equal(createProgression(storage).pirateCredits,5);
+  const legacy=createProgression(memoryStorage([[PROGRESS_KEY,JSON.stringify({knockouts:10,equipped:"pirate-hat"})]]));
+  assert.equal(legacy.equipped,"pirate-hat");
 });
 
 test("timed letter hunts unlock the map's pet and save best times independently of headgear",()=>{

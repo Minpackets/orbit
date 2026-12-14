@@ -47,7 +47,8 @@ export const CLASS_SCORE_ACHIEVEMENTS=Object.fromEntries(CLASSES.map(({name,abil
   id,classScoreTiers.map(({rank,target})=>({id:`${id}-score-${target}`,name:`${name} ${rank}`,rank,target})),
 ]));
 export const ALL_STAR_ACHIEVEMENT = { id:"grand-tour", name:"Grand Tour", target:maps.length, pet:"penguin" };
-export const MULTIPLAYER_ACHIEVEMENT = { id:"pirate-captain", name:"Pirate Captain", target:10, reward:"pirate-hat" };
+export const MULTIPLAYER_ACHIEVEMENT = { id:"pirate-captain", name:"Pirate Captain", target:5, reward:"pirate-hat" };
+export const pirateRequirement = `Earn ${MULTIPLAYER_ACHIEVEMENT.target} rival knockouts or Deathsnake wins in any combination`;
 
 export const PETS = {
   octopus: { name:"Inky", species:"Baby octopus", theme:"reef" },
@@ -81,7 +82,7 @@ function unlocked(data, id) {
     && (data.legacyHabitatRewards.includes(map) || starsForScore(map,data.best[map])===3))
     || ACHIEVEMENTS.some(achievement=>achievement.reward===id && data.defeats[achievement.weapon]>=achievement.target)
     || (id===SOLO_SCORE_ACHIEVEMENT.reward && bestSoloScore(data)>=SOLO_SCORE_ACHIEVEMENT.target)
-    || (id===MULTIPLAYER_ACHIEVEMENT.reward && data.knockouts>=MULTIPLAYER_ACHIEVEMENT.target);
+    || (id===MULTIPLAYER_ACHIEVEMENT.reward && data.pirateCredits>=MULTIPLAYER_ACHIEVEMENT.target);
 }
 
 function petUnlocked(data, id) {
@@ -116,8 +117,9 @@ function normalize(raw) {
     classBest:Object.fromEntries(scoringClasses.map(id=>[id,count(raw?.classBest?.[id])])),
     legacyHabitatRewards,
     defeats:Object.fromEntries(weapons.map(weapon=>[weapon,count(raw?.defeats?.[weapon])])),
-    knockouts:count(raw?.knockouts),
-    knockoutClaims:Object.fromEntries(Object.entries(raw?.knockoutClaims ?? {})
+    // Keep earned knockouts and their claim history when upgrading older saves.
+    pirateCredits:count(raw?.pirateCredits ?? raw?.knockouts),
+    pirateClaims:Object.fromEntries(Object.entries(raw?.pirateClaims ?? raw?.knockoutClaims ?? {})
       .filter(([series,total])=>validSeries(series) && count(total)).slice(-64)),
     letterTimes,
     legacyHuntPets,
@@ -156,7 +158,7 @@ export function createProgression(storage) {
     get soloBest() { return bestSoloScore(data); },
     get threeStarHabitats() { return threeStarCount(data.best); },
     defeats:weapon=>Object.hasOwn(data.defeats,weapon) ? data.defeats[weapon] : 0,
-    get knockouts() { return data.knockouts; },
+    get pirateCredits() { return data.pirateCredits; },
     stars:map=>starsForScore(map,data.best[map]),
     isUnlocked:id=>id===null || !!validCosmetic(id) && unlocked(data,id),
     equip(id) {
@@ -226,21 +228,20 @@ export function createProgression(storage) {
       return ACHIEVEMENTS.filter(achievement=>achievement.weapon===weapon
         && before<achievement.target && after>=achievement.target);
     },
-    recordKnockouts(series,total) {
-      if (!validSeries(series) || !count(total) || total<=(data.knockoutClaims[series] ?? 0)) return null;
+    recordPirateCredits(series,total) {
+      if (!validSeries(series) || !count(total) || total<=(data.pirateClaims[series] ?? 0)) return null;
       reload();
-      const added=total-(data.knockoutClaims[series] ?? 0);
+      const added=total-(data.pirateClaims[series] ?? 0);
       if (added<=0) return null;
-      const before=data.knockouts;
-      data.knockouts=Math.min(Number.MAX_SAFE_INTEGER,before+added);
-      // Snapshots repeat a seat's total, including after reconnect. Save the
-      // latest total credited for each recently played seat alongside the award.
-      delete data.knockoutClaims[series];
-      data.knockoutClaims[series]=total;
-      const claims=Object.keys(data.knockoutClaims);
-      if (claims.length>64) delete data.knockoutClaims[claims[0]];
+      const before=data.pirateCredits;
+      data.pirateCredits=Math.min(Number.MAX_SAFE_INTEGER,before+added);
+      // The host resends totals on reconnect. Only claim the difference.
+      delete data.pirateClaims[series];
+      data.pirateClaims[series]=total;
+      const claims=Object.keys(data.pirateClaims);
+      if (claims.length>64) delete data.pirateClaims[claims[0]];
       save();
-      return before<MULTIPLAYER_ACHIEVEMENT.target && data.knockouts>=MULTIPLAYER_ACHIEVEMENT.target
+      return before<MULTIPLAYER_ACHIEVEMENT.target && data.pirateCredits>=MULTIPLAYER_ACHIEVEMENT.target
         ? MULTIPLAYER_ACHIEVEMENT : null;
     },
   };

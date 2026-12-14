@@ -186,7 +186,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         ...(p.queuedBomb ? { bombQueued:true } : {}),
         ...(p.portals?.readyAt>time ? { portalCd:p.portals.readyAt-time } : {}),
         ...(recipient!==undefined && (cube || p.trail.some(point=>point.portalBreak)) ? {portalTrail:portalTrailForReconnect(p,cube)} : {}),
-        ...(p.knockoutCount ? { knockouts:[p.knockoutSeries,p.knockoutCount] } : {}),
+        ...(p.knockoutCount ? { knockouts:[p.pirateSeries,p.knockoutCount] } : {}),
         cd: Math.max(0, Math.ceil((p.readyAt - room.elapsed) / 30)),
         // The chain ring is drawn by the client, so the chain clock has to come from
         // here: seconds left, not the count, which the take message already carries.
@@ -271,6 +271,29 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     };
     snapshot(room);
     lobby(room);
+  }
+  function syncPirateCredits(socket, player) {
+    if (player.pirateTotal) publish(room,"pirate-progress",{ series:player.pirateSeries, total:player.pirateTotal },socket);
+  }
+  function awardPirateCredits(attackers, hits, deathsnakeFinished) {
+    const earned = new Map();
+    const bySlot = new Map([...room.players.values()].map(p=>[p.slot,p]));
+    for (const [victim,owner] of attackers) {
+      const player=bySlot.get(owner);
+      if (!player || victim===owner || !hits.has(victim)) continue;
+      player.knockoutCount=(player.knockoutCount ?? 0)+1;
+      earned.set(owner,(earned.get(owner) ?? 0)+1);
+    }
+    for (const [socket,player] of room.players) {
+      // Survivors earn a win when a rival crashes. A survival win adds no
+      // extra credit if that snake already made a knockout in this round.
+      const amount=earned.get(player.slot) ?? (deathsnakeFinished && !hits.has(player.slot) ? 1 : 0);
+      if (!amount) continue;
+      player.pirateSeries ??= Array.from(crypto.getRandomValues(new Uint8Array(8)),
+        byte=>byte.toString(16).padStart(2,"0")).join("");
+      player.pirateTotal=(player.pirateTotal ?? 0)+amount;
+      syncPirateCredits(socket,player);
+    }
   }
   function armQueuedBomb(p) {
     const queued = p.queuedBomb;
@@ -565,15 +588,9 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     // moment the ability lapses, so phasing into a wall is still fatal.
     for (const p of players)
       if ((p.act === "phase" || p.act === "steel") && hits.has(p.slot)) hits.delete(p.slot);
-    for (const [victim,owner] of attackers) {
-      if (victim===owner || !hits.has(victim)) continue;
-      const player=players.find(p=>p.slot===owner);
-      if (!player) continue;
-      player.knockoutSeries ??= Array.from(crypto.getRandomValues(new Uint8Array(8)),
-        byte=>byte.toString(16).padStart(2,"0")).join("");
-      player.knockoutCount=(player.knockoutCount ?? 0)+1;
-    }
-    if (mode === "deathsnake" && hits.size) {
+    const deathsnakeFinished=mode === "deathsnake" && hits.size>0;
+    if (attackers.size || deathsnakeFinished) awardPirateCredits(attackers,hits,deathsnakeFinished);
+    if (deathsnakeFinished) {
       finishDeathsnake(hits);
       return;
     }
@@ -664,8 +681,9 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       armQueuedBomb(p);
     }
   }
-  function confirmSeat(socket, slot, lanAddress) {
-    send(socket, { type:"joined", slot, code:room.code, map:room.map, mode, seed:room.seed, lanAddress, protocol:CURRENT_ROOM_PROTOCOL });
+  function confirmSeat(socket, player, lanAddress) {
+    send(socket, { type:"joined", slot:player.slot, code:room.code, map:room.map, mode, seed:room.seed, lanAddress, protocol:CURRENT_ROOM_PROTOCOL });
+    syncPirateCredits(socket,player);
   }
   // Time as 30 Hz steps come due on the wall clock, never as fast as whatever
   // called us: a host tab backgrounded to a 1 Hz timer still simulates every
@@ -718,7 +736,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       if (current) {
         current.protocol=protocol;
         const readinessChanged = profile && applyProfile(current,profile);
-        confirmSeat(socket, current.slot, lanAddress);
+        confirmSeat(socket, current, lanAddress);
         lobby(room, readinessChanged ? undefined : socket);
         if (room.phase === "playing") {
           send(socket, { type: "items", items: room.items });
@@ -737,7 +755,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           prior[1].protocol=protocol;
           const readinessChanged = profile && applyProfile(prior[1],profile);
           room.players.set(socket, prior[1]);
-          confirmSeat(socket, prior[1].slot, lanAddress);
+          confirmSeat(socket, prior[1], lanAddress);
           lobby(room, readinessChanged ? undefined : socket);
           if (room.phase === "playing") {
             send(socket, { type: "items", items: room.items });
@@ -753,8 +771,9 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       }
       const used = new Set([...room.players.values()].map((p) => p.slot));
       const slot = [0, 1, 2, 3].find((i) => !used.has(i));
-      room.players.set(socket, { slot, life: 0, playerId, protocol, ready: false, ...cleanProfile(profile) });
-      confirmSeat(socket, slot, lanAddress);
+      const player = { slot, life: 0, playerId, protocol, ready: false, ...cleanProfile(profile) };
+      room.players.set(socket, player);
+      confirmSeat(socket, player, lanAddress);
       lobby(room);
       return true;
     },

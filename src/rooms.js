@@ -1,4 +1,5 @@
-import { GOAL, MAX_LENGTH, MODE_NAMES, CURRENT_ROOM_PROTOCOL, READY_ROOM_PROTOCOL, CUBE_ROOM_PROTOCOL, SUPERFRUIT_INTERVAL_SECONDS } from "./race-rules.js";
+import { GOAL, MAX_LENGTH, MODE_NAMES, CURRENT_ROOM_PROTOCOL, READY_ROOM_PROTOCOL, CUBE_ROOM_PROTOCOL, PIRATE_ROOM_PROTOCOL, SUPERFRUIT_INTERVAL_SECONDS } from "./race-rules.js";
+import { COSMETICS, MULTIPLAYER_ACHIEVEMENT } from "./progression.js";
 
 import { newPlayerId, roomPlayerId } from "./room-identity.js";
 
@@ -6,11 +7,14 @@ const rules = {
   harvest: "First to 100 points wins. A collision with terrain or another snake costs 10 points.",
   deathsnake: `First crash ends the round. Grow four segments per fruit and one every four seconds. Every ${SUPERFRUIT_INTERVAL_SECONDS / 60} minutes, a Superfruit doubles the collector’s length up to ${MAX_LENGTH} segments.`,
 };
+function crashDetails(result, nameOf) {
+  const causes = { wall: "hit the boundary", shoal: "hit a shoal", terrain: "hit the terrain", tree: "hit the oak", traffic: "hit a car", cargo: "hit a cargo shuttle", "station-laser": "was zapped by a security laser", sunward: "was swept up by a Sun Ward", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", burned: "burned to the tail", bombed: "was caught in a blast", left: "left the room" };
+  return result.out.map(({ slot, cause }) => nameOf(slot) + " " + (causes[cause] ?? "crashed")).join(" · ") + ".";
+}
 function survivalResult(result, nameOf) {
   const names = result.survivors.map(nameOf);
   const verdict = names.length ? names.join(" & ") + (names.length === 1 ? " wins!" : " survive!") : "Draw!";
-  const causes = { wall: "hit the boundary", shoal: "hit a shoal", terrain: "hit the terrain", tree: "hit the oak", traffic: "hit a car", cargo: "hit a cargo shuttle", "station-laser": "was zapped by a security laser", sunward: "was swept up by a Sun Ward", body: "hit another snake", self: "hit their own tail", "head-on": "collided head-on", burned: "burned to the tail", bombed: "was caught in a blast", left: "left the room" };
-  return verdict + " " + result.out.map(({ slot, cause }) => nameOf(slot) + " " + causes[cause]).join(" · ") + ".";
+  return verdict + " " + crashDetails(result, nameOf);
 }
 
 export function setupRooms(game) {
@@ -23,6 +27,12 @@ export function setupRooms(game) {
   const dialog = document.querySelector("#race-dialog");
   const outcome = document.querySelector("#race-outcome");
   const outcomeTitle = document.querySelector("#race-outcome-title");
+  const outcomeDetail = document.querySelector("#race-outcome-detail");
+  const outcomeReward = document.querySelector("#race-outcome-reward");
+  const pirateProgress = document.querySelector("#race-pirate-progress");
+  const powerGuide = [...document.querySelectorAll(".power-guide [data-room-mode]")];
+  const {name:pirateTitle, target:pirateTarget, reward:pirateReward}=MULTIPLAYER_ACHIEVEMENT;
+  let pirateAtStart = 0;
   const joinPanel = document.querySelector("#race-entry");
   const lobby = document.querySelector("#race-lobby");
   const roster = document.querySelector("#room-members");
@@ -63,7 +73,16 @@ export function setupRooms(game) {
   function displayMode(value) {
     mode = value === "deathsnake" ? value : "harvest";
     document.querySelector("#room-title").textContent = MODE_NAMES[mode];
+    for (const tip of powerGuide) tip.hidden = tip.dataset.roomMode !== mode;
     displayRules();
+  }
+  function displayPirateProgress() {
+    const current = game.pirateCredits();
+    const oldHost = roomProtocol < PIRATE_ROOM_PROTOCOL;
+    pirateProgress.hidden = !joined || phase === "playing" || current >= pirateTarget;
+    if (!pirateProgress.hidden) pirateProgress.textContent = `${pirateTitle} · ${current} / ${pirateTarget} · `
+      + (oldHost ? "Rival knockouts count here. Use an updated host for win credit."
+        : "Earn rival knockouts or win Deathsnake rounds.");
   }
   modes.onchange = () => displayMode(selectedMode());
   displayMode(selectedMode());
@@ -87,6 +106,7 @@ export function setupRooms(game) {
   }
   function open() {
     game.pause();
+    displayPirateProgress();
     if (!dialog.open) dialog.showModal();
   }
   outcome.addEventListener("click", () => outcome.close());
@@ -117,6 +137,7 @@ export function setupRooms(game) {
     readyControls.hidden = true;
     start.disabled = true;
     info.textContent = "";
+    displayPirateProgress();
     outcome.close();
     dialog.close();
     displayMode(selectedMode());
@@ -183,6 +204,7 @@ export function setupRooms(game) {
           game.roomHabitat(roomMap);
         }
         displayRules();
+        displayPirateProgress();
         raceSetup.hidden = phase === "playing";
         habitatButton.disabled = !canChangeMap();
         habitatButton.querySelector("small").textContent = hostSlot === slot ? "Habitat" : "Host habitat";
@@ -190,10 +212,20 @@ export function setupRooms(game) {
           const won = m.result ? m.result.survivors.includes(slot) : m.winner === slot;
           game.finish(won);
           outcomeTitle.textContent = m.result?.survivors.length === 0 ? "Draw" : won ? "You win" : "You lose";
+          outcomeDetail.textContent = m.result ? crashDetails(m.result, game.racerName) : "";
+          outcomeDetail.hidden = !m.result;
+          const credit = Math.min(pirateTarget,game.pirateCredits());
+          outcomeReward.hidden = credit <= pirateAtStart;
+          outcomeReward.textContent = outcomeReward.hidden ? "" : credit === pirateTarget
+            ? COSMETICS[pirateReward].name + " unlocked"
+            : `${pirateTitle} · ${credit} / ${pirateTarget} (+${credit-pirateAtStart})`;
           dialog.close();
           outcome.showModal();
         }
-        if (phase === "playing" && before !== phase) scores.clear();
+        if (phase === "playing" && before !== phase) {
+          scores.clear();
+          pirateAtStart = game.pirateCredits();
+        }
         document.querySelector("#back-race").hidden = phase !== "playing";
         identity.hidden = phase === "playing"; // identity is lobby-only: locked mid-match
         if (m.profiles) game.profiles(m.profiles, m.phase !== "playing"); // mid-race echoes record for next match, never re-skin
@@ -261,7 +293,15 @@ export function setupRooms(game) {
       if (m.type === "portal-transit") game.portalTransit(m);
       if (m.type === "frost-impact") game.frostImpact(m,m.slots.includes(slot));
       if (m.type === "pickup") game.pickup(m, slot);
+      if (m.type === "pirate-progress") {
+        game.pirateProgress(m.series,m.total);
+        if (phase !== "playing") displayPirateProgress();
+      }
       if (m.type === "frame") {
+        if (roomProtocol < PIRATE_ROOM_PROTOCOL) {
+          const knockouts = m.players.find(p=>p.slot===slot)?.knockouts;
+          if (Array.isArray(knockouts)) game.pirateProgress(knockouts[0],knockouts[1]);
+        }
         game.frame(m.players, slot, m.fruitMoves, m.frost, m.cityTime ?? m.tombTime ?? m.stationTime ?? m.cubeTime);
         game.bombs(m.bombs ?? []);
         game.portals(m.portals ?? []);

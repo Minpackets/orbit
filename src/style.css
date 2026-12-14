@@ -239,8 +239,11 @@ button:disabled { cursor:default; opacity:.48 }
 }
 #race-outcome[open] { display:grid; place-items:center }
 #race-outcome::backdrop { background:rgb(3 16 20 / 48%) }
-.race-outcome-content { display:grid; justify-items:center; gap:27px }
+.race-outcome-content { display:grid; justify-items:center; gap:15px; text-align:center }
 #race-outcome .race-display-title { margin:0; font-size:clamp(44px,min(15vw,22dvh),148px) }
+#race-outcome p { max-width:46ch; margin:0; color:#e1eee6; font-size:clamp(13px,3vw,17px); line-height:1.45 }
+#race-outcome #race-outcome-reward { color:#ffdc93; font-weight:700 }
+#race-outcome button { margin-top:6px }
 .toast { top:31%; color:#f1ffec; opacity:0; transition:opacity .14s; font:600 13px var(--mono) }
 .toast.show { opacity:1 }
 .racing :is(.top-map,#pause-button,#restart-button,.stage-display,.speed-label) { display:none }
@@ -312,6 +315,7 @@ dialog h2 { font-size:30px }
 #race-lobby small { color:#c4d5cb; font:10px var(--mono); letter-spacing:.1em }
 #room-members { display:grid; gap:5px; list-style:none; margin:10px 0; padding:0 }
 #room-members li { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; border:1px solid var(--line); border-radius:7px; font-size:13px }
+#race-dialog #race-pirate-progress { margin:8px 0 10px; color:#ffdc93; font-size:12px }
 .racer-ready-status { flex:none; color:#bbc9c0; font:11px var(--mono) }
 .racer-ready-status[data-ready="true"] { color:#a8eac4 }
 #race-ready-status { margin:0 0 8px }

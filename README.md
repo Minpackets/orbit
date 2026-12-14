@@ -34,7 +34,7 @@ Open **Wardrobe** to try scale colors, headgear, and companions together. Drag t
 
 **Grand Tour** unlocks Pip, a little penguin wearing a top hat and monocle, once you earn three solo stars in every habitat. Existing solo scores count toward the achievement.
 
-**Pirate Captain** is a separate multiplayer achievement. Score ten rival knockouts with your Beam, Bomb, or body to unlock the Pirate Tricorn & Patch.
+**Pirate Captain** is a separate multiplayer achievement. Earn five rival knockouts or Deathsnake wins in any combination to unlock the Pirate Tricorn & Patch. A Deathsnake win adds a mark if you made no knockout in that round. A rival leaving the room gives no win credit.
 
 Each solo habitat has a timed **SNAKE** letter hunt. Collect S to start the timer, then collect N, A, K, and E in order. When time runs out, all five letters respawn and your attempt starts over at S. Complete the hunt to remove the letters from that habitat and unlock its pet.
 

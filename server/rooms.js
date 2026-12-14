@@ -11,7 +11,9 @@ export function attachRooms(server) {
     perMessageDeflate: false,
   });
   const send = (socket, data) => {
-    if (socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 65536)
+    // Skip replaceable snapshots under backpressure. Results and progress
+    // still have to reach the player even if the final frame is skipped.
+    if (socket.readyState === WebSocket.OPEN && (data.type !== "frame" || socket.bufferedAmount < 65536))
       socket.send(JSON.stringify(data));
   };
   let tick = 0;
