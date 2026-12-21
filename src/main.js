@@ -54,7 +54,7 @@ import { createWardrobePreview } from './wardrobe-preview.js';
 import { createWardrobe, skinName, skinSwatch } from './wardrobe.js';
 import { createLetterHunt, createLetterRoute, LETTER_HUNTS, SNAKE_LETTERS } from './letter-hunt.js';
 import { createLetterPickups } from './letter-pickups.js';
-import { TUNNEL, blastOpensWall, cakeSpot, createCrackedWall, planWall, rideAt, slideWall } from './cracked-walls.js';
+import { TUNNEL, blastOpensWall, cakeSpot, canEnterTunnel, createCrackedWall, planWall, rideAt, slideWall } from './cracked-walls.js';
 import { createRenderQuality } from './render-quality.js';
 import { createImageAssets, textureURL } from './image-assets.js';
 
@@ -788,15 +788,16 @@ let soloWall = null;
 // Whether the local snake is in the tube in a room, which the frame tells us: the
 // sim owns the ride, and the camera has to leave the habitat with it.
 let raceRide = false;
-const slideTo = new THREE.Vector3();
 
 function buildSecretWall(map, blockers) {
   // The Reliquary's plates are at full stretch when an arena is first built, so
   // the plan needs no measuring: it is the closing that moves it, and that is what
   // slideWall is for.
   const plan = planWall(map, blockers);
+  if (map==='crystal') habitat.setCaveFault(plan);
   if (!plan) return null;
-  const mesh = createCrackedWall(map, { tint: MAPS[map]?.wallTint });
+  const mesh = createCrackedWall(map, { tint:MAPS[map].wallTint,
+    rockMap:map==='crystal' ? surface('crystal',1,1) : null });
   mesh.place(plan);
   world.add(mesh.root);
   mapVisuals.push(mesh.root);
@@ -829,6 +830,7 @@ function openSecretWall(wall, announce = true) {
   if (!wall || wall.plan.open) return;
   wall.plan.open = true;
   wall.mesh.crumble();
+  if (wall.plan.map==='crystal') habitat.setCaveFault(wall.plan,true);
   // Only a solo run has to grow its own cake. In a room the sim lays the item on
   // the board and every client hears about it the same way it hears about fruit.
   if (!race?.joined) growSecretCake(wall);
@@ -846,6 +848,7 @@ function sealSecretWall(wall) {
   wall.plan.open = false;
   wall.ride = null;
   wall.mesh.sealUp();
+  if (wall.plan.map==='crystal') habitat.setCaveFault(wall.plan);
   removeSecretCake(wall);
   wall.nextAt = 0;
 }
@@ -885,13 +888,8 @@ function updateSecretSlide(dt) {
     return true;
   }
   // The cake is in the way until it is eaten, and it is worth stopping for.
-  if (wall.cake) return false;
+  if (wall.cake || !canEnterTunnel(wall.plan,state.position,state.direction)) return false;
   const { mouth } = wall.plan;
-  slideTo.set(mouth.x - state.position.x, mouth.y - state.position.y, mouth.z - state.position.z);
-  if (slideTo.lengthSq() > TUNNEL.catch ** 2) return false;
-  // Coming at the hole rather than drifting past it, which is what makes the ride
-  // a thing you choose instead of a thing that happens to you.
-  if (slideTo.normalize().dot(state.direction) < .2) return false;
   wall.ride = { at: 0 };
   sparks.burst(mouth, 'portal', 1.7);
   sound.cue('slide');
@@ -1710,7 +1708,10 @@ function updateSnake(dt, elapsed) {
     if (soloBomb) slideIntoCube(soloBomb,half-CUBE_BODY_CLEARANCE);
     // The Reliquary closes on everything inside it, and a wall is no exception:
     // the cut slides inward with its plates and the slide through it goes with them.
-    if (soloWall && slideWall(soloWall.plan, half)) soloWall.mesh.place(soloWall.plan);
+    if (soloWall && slideWall(soloWall.plan, half)) {
+      soloWall.mesh.place(soloWall.plan);
+      if (soloWall.cake) soloWall.cake.position.copy(cakeSpot(soloWall.plan));
+    }
     if (queuedSoloBomb) slideIntoCube(queuedSoloBomb,half-CUBE_BODY_CLEARANCE);
     if (soloBoost) slideIntoCube(soloBoost.position,half-CUBE_FRUIT_CLEARANCE);
   }
@@ -1755,7 +1756,7 @@ function updateSnake(dt, elapsed) {
   }
   const last = state.trail[0];
   if (last.distanceTo(state.position) >= SEGMENT_SPACING * 0.52) pushTrailSample(state.trail,state.position);
-  if (half!==undefined) slideCubeTrail(state.trail,half);
+  if (half!==undefined && !riding) slideCubeTrail(state.trail,half);
   snakeRoot.position.copy(state.position);
   if (!race?.joined) { updateSoloBomb(dt); updateSecretWall(); }
   updateSnakeBody();
@@ -1769,7 +1770,7 @@ function updateSnake(dt, elapsed) {
     const u = fruit.userData;
     // Visible suction: inside the field the fruit accelerates into the head,
     // corkscrewing gently, and only pops on contact instead of blinking out.
-    const magnetOn = soloEffect === 'magnet';
+    const magnetOn = soloEffect === 'magnet' && u.kind !== CAKE;
     if (magnetOn) {
       const to = magnetTo.subVectors(state.position, fruit.position);
       const d = to.length() || 1e-4;
@@ -2643,6 +2644,7 @@ function clearRace() {
   raceBombCooldown=0;
   raceBombQueued=false;
   raceBlastRespawn=false;
+  raceRide=false;
   raceChainLeft=0;
   raceRift=raceRiftLeft=0;
   for(const peer of peers.values())removePeer(peer);
@@ -2738,11 +2740,12 @@ function removeRaceItem(id) {
 function drawRace(dt) {
   runTime+=dt;
   const half=cubeScenery ? cubeState(arenaTime()).half : undefined;
+  if (half!==undefined && soloWall && slideWall(soloWall.plan,half)) soloWall.mesh.place(soloWall.plan);
   const alpha=1-Math.exp(-dt*22);
   for(const peer of peers.values()) {
     const {snake,head,root,geometry}=peer;
     snake.position.lerp(peer.target,alpha);snake.direction.lerp(peer.facing,alpha).normalize();
-    if (half!==undefined) {
+    if (half!==undefined && !peer.riding) {
       slideIntoCube(snake.position,half-.44);
       slideCubeTrail(snake.trail,half);
     }
@@ -2983,7 +2986,8 @@ race=setupRooms({
       peer.effect=p.effect || null;
       peer.boost=p.boost||0;
       peer.beam=p.beam||0;
-      if (p.slot === slot) raceRide = Boolean(p.slide);
+      peer.riding = Boolean(p.slide);
+      if (p.slot === slot) raceRide = peer.riding;
       snake.length=p.length ?? Math.min(MAX_LENGTH,5+p.catches*2);
       // A compact record of the authoritative sim, for live QA probes: the HUD
       // only shows the local row, and geometry like a class beam can only be

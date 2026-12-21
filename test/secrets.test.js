@@ -6,7 +6,7 @@ import {
   TUNNEL, WALL, blastOpensWall, cakeSpot, planWall, rideAt, tunnelCurve,
 } from "../src/cracked-walls.js";
 import {
-  BOMB, CAKE, CAKE_BONUS, CAKE_LENGTH, CAKE_RESPAWN_SECONDS, CLASSES,
+  BOMB, CAKE, HARVEST_CAKE_BONUS, CAKE_LENGTH, CAKE_RESPAWN_SECONDS, CLASSES,
   RACE_COUNTDOWN_SECONDS,
 } from "../src/race-rules.js";
 import { createRace } from "../src/race-engine.js";
@@ -212,8 +212,8 @@ test("a bomb nowhere near the wall leaves it standing", t => {
   assert.equal(race.state.items.some(item => item.kind === CAKE), false);
 });
 
-test("eating the cake pays a fortune and a quarter of a snake", t => {
-  const { caster, place, mine, until, wall, facing, inFront, fly } = secretRace(t);
+test("Harvest cake keeps the round running and lets its collector ride the tunnel", t => {
+  const { race, caster, place, mine, until, wall, facing, inFront, fly } = secretRace(t);
   const before = caster.length;
   const aimed = facing(wall.entry.normal);
   // Twelve metres out, which is the longest straight run to the wall that stays in
@@ -224,9 +224,12 @@ test("eating the cake pays a fortune and a quarter of a snake", t => {
   const eaten = mine(0, "pickup").find(message => message.kind === CAKE);
   assert.ok(eaten, "the cake came off the wall");
   assert.equal(eaten.lengthGain, CAKE_LENGTH, "a cake is worth 25 segments");
-  assert.ok(eaten.points >= CAKE_BONUS, "and 1000 points");
+  assert.equal(eaten.points, HARVEST_CAKE_BONUS);
   assert.equal(caster.length, before + CAKE_LENGTH + 2, "harvest grows it as a catch on top");
   assert.equal(wall.cakeId, null, "and the hole is empty from now on");
+  assert.equal(race.state.phase, "playing");
+  until(() => Boolean(caster.slide), 60, () => fly(caster, aimed));
+  assert.ok(caster.slide);
 });
 
 test("a cake in the mouth is a fruit to stop for, not a ride to take", t => {

@@ -4,6 +4,7 @@ import { blockerAt, terrainHit } from './arena-layout.js';
 import { BOMB } from './race-rules.js';
 import { CITY_BUILDINGS } from './city-rules.js';
 import { CUBE_HALF } from './cube-rules.js';
+import { mouthHeight, mouthRadius, mouthWidth, wallFractureTexture } from './wall-fracture.js';
 
 // Every habitat has one wall that has been cut into, and the only key is a bomb
 // going off beside it. The cut is flush with the standing wall and wears its skin,
@@ -14,26 +15,7 @@ import { CUBE_HALF } from './cube-rules.js';
 // you through the rock and out of a second hole somewhere else in the level, which
 // anyone in the room can then ride.
 export const WALL = {
-  // Big: this is a doorway-sized cut, not a patch, and it swallows a snake.
   width: 11, height: 8.4,
-  // The panel spans this much more wall than the cut itself, which is what lets its
-  // border be driven *into* the habitat rather than laid against it. Nothing here is
-  // a decal: the wall's own surface is what you see everywhere outside the frame.
-  span: 1.19,
-  // How the cut stands in relation to the face. It has to be physically in front of
-  // the wall it is set into, or the two cross wherever the habitat's own surface
-  // differs from the analytic one by a few centimetres, which it does everywhere on
-  // a curved shell: so the slab stands well out, its frame stands out further, and
-  // its border is driven deep in behind. Grooves are then carved from that proud
-  // face downward, which keeps them reading as cuts and not as bumps.
-  proud: .58, frame: .34, bury: 1.7, carve: 1.9, lip: .26,
-  // The rock's own relief and the courses of masonry it is laid in, both of which
-  // the displaced mesh and the normal map are built from.
-  grit: .18, joint: .12,
-  // Once the slab is gone: how far back the throat of the hole recedes, how proud
-  // its broken rim stands, and how far behind the face everything outside the mouth
-  // goes, so only the hole itself is ever drawn over the habitat's wall.
-  throat: 4.6, chip: .5, burial: 1.2,
   // How far out from the face the mouth is: the cake and the ride's trigger have
   // to be somewhere a head can actually reach, and a snake stops about half a
   // metre short of any wall, so the prize sits just outside that line.
@@ -123,15 +105,6 @@ function surfacePoint(place, s, t, out, half) {
     x: base.x + place.normal.x * out, y: place.position.y + t, z: base.z + place.normal.z * out,
   };
 }
-
-// The wall's own frame: the patch is built once around the origin and turned onto
-// whichever wall it was planned for, so a closing Reliquary only moves a group.
-const toLocal = (place, point) => {
-  const dx = point.x - place.position.x, dy = point.y - place.position.y, dz = point.z - place.position.z;
-  return {
-    x: dx * place.right.x + dz * place.right.z, y: dy, z: dx * place.normal.x + dz * place.normal.z,
-  };
-};
 
 const mouthOf = place => surfacePoint(place, 0, 0, WALL.stand);
 
@@ -236,6 +209,12 @@ export function cakeSpot(wall) {
   return wall.mouth;
 }
 
+export function canEnterTunnel(wall, position, direction) {
+  const x=wall.mouth.x-position.x, y=wall.mouth.y-position.y, z=wall.mouth.z-position.z;
+  const distance=Math.hypot(x,y,z);
+  return distance<=TUNNEL.catch && x*direction.x+y*direction.y+z*direction.z>.2*distance;
+}
+
 /**
  * The tube, in world space. It does not cut through the habitat: it leaves the hole
  * in the wall, drops out through the rock to the air outside the map, runs the
@@ -290,79 +269,46 @@ export function rideAt(wall, distance) {
 const v = ({ x, y, z }) => new THREE.Vector3(x, y, z);
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
 
-/**
- * The cut in the wall. Nothing here adds a wall: the panels are the habitat's own
- * surface, carved. Breaking it open only uncovers the hole that was always behind
- * the stone, the broken teeth around it, and the glass tube beyond.
- */
-export function createCrackedWall(map, { tint = 0x8f8878 } = {}) {
+// Crystal Cavern projects the crack onto its wall shader. The other arenas
+// draw only the fracture, sampled along the surface that carries it.
+export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
   const root = new THREE.Group();
   root.name = 'Cracked wall';
-  const panel = new THREE.Group();
-  const tunnel = new THREE.Group();
-  root.add(panel, tunnel);
-
-  const stone = new THREE.MeshStandardMaterial({
-    color: tint, roughness: .96, metalness: 0, flatShading: true, side: THREE.DoubleSide,
-  });
-  // The habitat's own masonry, carved. Colour is the wall's shade with the break
-  // over it, the normals come off the same height grid the mesh is displaced by, and
-  // the roughness keeps the floor of a fissure damp and the torn edges chalky.
-  const cracked = new THREE.MeshStandardMaterial({
-    color: tint, map: fracture(map), normalMap: fractureNormal(map),
-    roughnessMap: fractureRough(map), normalScale: new THREE.Vector2(1.35, 1.35),
-    roughness: 1, metalness: 0, side: THREE.DoubleSide,
-    transparent: true, alphaTest: .06,
-    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  });
-  // The hole is lit like stone, because it is stone: the throat is geometry, so the
-  // shading inside it has to come from the habitat's lights and not from a picture.
-  const gaping = new THREE.MeshStandardMaterial({
-    color: tint, map: breach(map), normalMap: fractureNormal(map),
-    normalScale: new THREE.Vector2(1.1, 1.1), roughness: .98, metalness: 0,
-    side: THREE.DoubleSide, polygonOffset: true,
-    polygonOffsetFactor: -3, polygonOffsetUnits: -3,
-  });
-  const seal = new THREE.Mesh(new THREE.BufferGeometry(), cracked);
-  const hole = new THREE.Mesh(new THREE.BufferGeometry(), gaping);
-  seal.castShadow = hole.castShadow = false;
-  seal.receiveShadow = hole.receiveShadow = true;
-  hole.visible = false;
-  panel.add(seal, hole);
-
-  // The slab did not vanish neatly: what is left is a ring of broken teeth where it
-  // tore out of the wall. Chunks of the wall's own stone, thrown forward and tipped
-  // over whichever way the blast shoved them, sitting on the ragged edge of the
-  // mouth so the hole has a rim you can see the depth of.
-  const random = rng(`${map}-teeth`);
-  const teeth = [];
-  for (let tooth = 0; tooth < 11; tooth++) {
-    const size = .7 + 1.1 * random();
-    const chunk = new THREE.Mesh(new THREE.IcosahedronGeometry(size, 0), stone);
-    chunk.scale.set(.55 + .5 * random(), .5 + .55 * random(), .5 + .6 * random());
-    chunk.castShadow = chunk.receiveShadow = true;
-    chunk.userData.at = ((tooth + random() * .7) / 11) * TAU;
-    chunk.userData.tilt = (random() - .5) * 1.4;
-    chunk.visible = false;
-    panel.add(chunk);
-    teeth.push(chunk);
+  const cavern = map === 'crystal';
+  const seal = cavern ? null : new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({
+    map:wallFractureTexture(), side:THREE.DoubleSide, roughness:.92,
+    transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2,
+  }));
+  if (seal) {
+    seal.name = 'Wall fracture';
+    root.add(seal);
   }
+  const stone = new THREE.MeshStandardMaterial({
+    color:tint, map:rockMap, vertexColors:true, roughness:.94, side:THREE.DoubleSide,
+  });
+  const entrances = Array.from({length:cavern?2:1},()=>{
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(),stone);
+    mesh.name = 'Broken rock';
+    mesh.visible = false;
+    mesh.receiveShadow = cavern;
+    root.add(mesh);
+    return mesh;
+  });
 
   // The slide itself: a glass pipe laid through the rock, running outside the map
   // and back in, so from anywhere in the habitat you can see where it goes, and
   // from inside it you can see the whole habitat go past. The shell is clear, and
   // the ribs are what make it read as glass rather than as a hole in the world.
   const glass = new THREE.Mesh(
-    new THREE.CylinderGeometry(TUNNEL.radius, TUNNEL.radius, 1, 16, 1, true).rotateX(Math.PI / 2),
+    new THREE.BufferGeometry(),
     new THREE.MeshPhysicalMaterial({
-      color: 0xcfefff, transparent: true, opacity: .22, roughness: .06, metalness: 0,
-      side: THREE.DoubleSide, depthWrite: false, clearcoat: 1,
+      color: 0xcfefff, transparent: true, opacity: cavern ? .10 : .18, roughness: .17, metalness: 0,
+      side: THREE.DoubleSide, depthWrite: false, clearcoat: .25,
     }));
   const ribs = new THREE.Mesh(
-    new THREE.CylinderGeometry(TUNNEL.radius * 1.01, TUNNEL.radius * 1.01, 1, 16, 1, true)
-      .rotateX(Math.PI / 2),
+    new THREE.BufferGeometry(),
     new THREE.MeshBasicMaterial({
-      map: ribbing(map), transparent: true, opacity: .7, side: THREE.DoubleSide,
+      map: ribbing(), transparent: true, opacity: cavern ? .28 : .56, side: THREE.DoubleSide,
       depthWrite: false, blending: THREE.AdditiveBlending,
     }));
   const rail = new THREE.LineSegments(
@@ -371,11 +317,18 @@ export function createCrackedWall(map, { tint = 0x8f8878 } = {}) {
   const carriage = new THREE.Group();
   carriage.add(glass, ribs, rail);
   carriage.visible = false;
-  tunnel.add(carriage);
+  ribs.material.userData.ownsMap = true;
+  root.add(carriage);
 
-  let wall = null, open = false;
+  let wall = null, open = false, tunnelHalf;
   const lay = plan => {
-    const curve = tunnelCurve(plan);
+    tunnelHalf = plan.half;
+    const route = tunnelCurve(plan);
+    const endTrim = 4.2 / route.getLength();
+    // Start the glass past the rock lip. The full route still carries the
+    // snake between the two mouths.
+    const curve = new THREE.Curve();
+    curve.getPoint = (t,target)=>route.getPointAt(endTrim+(1-2*endTrim)*t,target);
     const length = curve.getLength();
     for (const mesh of [glass, ribs]) {
       mesh.geometry.dispose();
@@ -405,556 +358,94 @@ export function createCrackedWall(map, { tint = 0x8f8878 } = {}) {
     rail.geometry = new THREE.BufferGeometry();
     rail.geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
   };
+  function shapeEntrance(mesh, place) {
+    mesh.geometry.dispose();
+    mesh.geometry = rockMouth(place, wall.half, cavern);
+  }
   return {
     root,
     get open() { return open; },
-    // The cut is built in its wall's own frame, so placing it is turning it and
-    // rebuilding one grid. A Reliquary that closes moves the patch with its plates.
     place(plan) {
       wall = plan;
-      panel.position.set(plan.entry.position.x, plan.entry.position.y, plan.entry.position.z);
-      panel.rotation.set(0, Math.atan2(plan.entry.normal.x, plan.entry.normal.z), 0);
-      const sealGeometry = patch(plan.entry, plan.half, 'seal');
-      const holeGeometry = patch(plan.entry, plan.half, 'hole');
-      seal.geometry.dispose();
-      hole.geometry.dispose();
-      seal.geometry = sealGeometry;
-      hole.geometry = holeGeometry;
-      if (carriage.visible) lay(plan);
+      if (seal && !open) putFracture(seal,plan.entry,plan.half);
+      if (!open) return;
+      shapeEntrance(entrances[0],plan.entry);
+      if (cavern) shapeEntrance(entrances[1],plan.exit);
+      // The wall tracks every step. A fraction of a metre is enough before
+      // rebuilding the much longer glass tube during a contraction.
+      if (Math.abs(plan.half-tunnelHalf) >= .18) lay(plan);
     },
     crumble() {
       if (open || !wall) return;
       open = true;
-      seal.visible = false;
-      hole.visible = true;
-      // The teeth sit on the ragged edge of the mouth itself, so they land on the
-      // hole wherever the plan happened to put it and at the size the hole is.
-      for (const chunk of teeth) {
-        const [along, up] = mouthPoint(chunk.userData.at);
-        const at = surfacePoint(wall.entry, along * wall.entry.wide, up * wall.entry.tall,
-          WALL.proud + .35 + chunk.userData.tilt * .2, wall.half);
-        const local = toLocal(wall.entry, at);
-        chunk.position.set(local.x, local.y, local.z);
-        chunk.rotation.set(chunk.userData.at * 2.2 + chunk.userData.tilt,
-          chunk.userData.at * 1.7, chunk.userData.tilt * 2.6);
-        chunk.visible = true;
-      }
+      if (seal) seal.visible = false;
+      shapeEntrance(entrances[0],wall.entry);
+      if (cavern) shapeEntrance(entrances[1],wall.exit);
+      for (const mesh of entrances) mesh.visible = true;
       lay(wall);
       carriage.visible = true;
     },
     sealUp() {
       open = false;
-      seal.visible = true;
-      hole.visible = false;
-      teeth.forEach(tooth => { tooth.visible = false; });
+      if (seal) {
+        putFracture(seal,wall.entry,wall.half);
+        seal.visible = true;
+      }
+      for (const mesh of entrances) mesh.visible = false;
       carriage.visible = false;
     },
   };
 }
 
-// A patch of one habitat's wall as a mesh, in that wall's own frame. It covers more
-// wall than the cut is wide, for the reason a picture frame overlaps what it frames:
-// the extra border is driven *behind* the habitat's surface, so the panel and the
-// shell never argue about which is in front. The surface itself is the baked one,
-// displaced by exactly the metres the colour and the normals are painted from.
-function patch(place, half, kind = 'seal') {
-  const baked = bake(place.map);
-  // Fine enough that a groove a metre across is a channel and not a crease: this is
-  // one mesh of a few thousand triangles, and it is the only thing in the habitat a
-  // player is meant to look at.
-  const columns = 95, rows = 71;
-  const position = [], uv = [], index = [];
-  for (let j = 0; j <= rows; j++) for (let i = 0; i <= columns; i++) {
-    const u = i / columns - .5, v = .5 - j / rows;
-    const local = toLocal(place, surfacePoint(place,
-      u * place.wide * SPAN, v * place.tall * SPAN, lift(baked, u, v, kind === 'hole'), half));
-    position.push(local.x, local.y, local.z);
-    // The canvas is painted from its own top left and three.js flips it on load, so
-    // the row that is up on the wall is the row that is down in the map's numbering.
-    uv.push(i / columns, 1 - j / rows);
+function putFracture(mesh,place,half) {
+  const columns=32, rows=18, count=(columns+1)*(rows+1);
+  const geometry=mesh.geometry;
+  if (!geometry.hasAttribute('position')) {
+    const uv=[], indices=[];
+    for (let row=0;row<=rows;row++) for (let column=0;column<=columns;column++) {
+      uv.push(column/columns,row/rows);
+      if (row===rows || column===columns) continue;
+      const a=row*(columns+1)+column, b=a+columns+1;
+      indices.push(a,a+1,b,b,a+1,b+1);
+    }
+    geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(count*3),3));
+    geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    geometry.setIndex(indices);
   }
-  for (let j = 0; j < rows; j++) for (let i = 0; i < columns; i++) {
-    const k = j * (columns + 1) + i, l = k + columns + 1;
-    index.push(k, l, k + 1, k + 1, l, l + 1);
+  const { position, uv } = geometry.attributes;
+  for (let i=0;i<count;i++) {
+    const point=surfacePoint(place,(uv.getX(i)-.5)*place.wide,(uv.getY(i)-.5)*place.tall,.18,half);
+    position.setXYZ(i,point.x,point.y,point.z);
   }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geometry.setIndex(index);
+  position.needsUpdate=true;
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+}
+
+function rockMouth(place, half, cavern) {
+  const position=[], color=[], uv=[], indices=[], steps=40;
+  const rings=cavern ? [[1.06,.12,.96],[.96,-.27,.83],[.88,-.96,.70],[.88,-2.6,.52]]
+    : [[1.09,.13,1],[1,.38,.87],[.88,.25,.38],[.71,.17,.15],[0,.16,.08]];
+  for (const [ring,[size,depth,shade]] of rings.entries()) for (let i=0;i<=steps;i++) {
+    const angle=i/steps*TAU, edge=mouthRadius(angle);
+    const x=Math.cos(angle)*mouthWidth*edge*size, y=Math.sin(angle)*mouthHeight*edge*size;
+    const chip=(.08*Math.sin(angle*17+ring)+.05*Math.cos(angle*7))*size;
+    const point=surfacePoint(place,x,y,depth+chip,half);
+    position.push(point.x,point.y,point.z);
+    uv.push(x*.36+depth*.17,y*.36+depth*.22);
+    const tone=shade*(.89+.08*Math.sin(angle*13+ring)+.04*Math.cos(angle*21));
+    color.push(tone,tone,tone);
+    if (ring===rings.length-1 || i===steps) continue;
+    const a=ring*(steps+1)+i, b=a+steps+1;
+    indices.push(a,a+1,b,b,a+1,b+1);
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(position,3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(color,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
-}
-
-// A point on the ragged edge of the mouth, in the cut's own fractions, by walking out
-// from the middle until the mouth's own radius is 1. The teeth are hung on this and
-// the hole's shading is drawn around it, so neither of them decides where the edge of
-// the hole is on its own.
-function mouthPoint(angle) {
-  let radius = .36;
-  for (let at = 0; at < 4; at++) {
-    const cu = Math.cos(angle) * radius / 1.05, cv = Math.sin(angle) * radius / 1.2;
-    radius /= Math.max(.25, mouthAt(cu, cv));
-  }
-  return [Math.cos(angle) * radius / 1.05, Math.sin(angle) * radius / 1.2];
-}
-
-// ---------------------------------------------------------------------------
-// The break. One bake describes it and everything reads that: a grid of heights in
-// metres, which the mesh is displaced by and the normals are differentiated from,
-// and a grid of crack depth, which the colour and the roughness are painted from.
-// So a fissure is a groove you can see edge-on with shading that moves as you walk
-// past it, and there is nowhere the two can disagree.
-//
-// The panel is framed, the way a bombable wall in a real game is: a slab of the
-// habitat's own masonry standing a little proud of the face, set in a kerf, with the
-// border pushed *behind* the wall. That last part is what stops it clipping. A patch
-// laid exactly on a curved shell crosses the surface it is wearing wherever the two
-// are sampled differently; a border driven through the wall meets it at a steep
-// chamfer instead, and everything behind the wall is invisible from inside it.
-// ---------------------------------------------------------------------------
-
-const FIELD = 160;      // the crack pattern, baked in cut space
-const CANVAS = 320;     // the panel, baked in wall space
-const SPAN = WALL.span; // the geometry spans this multiple of the cut...
-const PANEL = 1 / SPAN; // ...so the visible slab is this much of the canvas
-
-// Deterministic, so the cut in a reef is the same cut in every browser.
-function rng(seed) {
-  let state = [...seed].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) || 1;
-  return () => ((state = (state * 1664525 + 1013904223) >>> 0) / 4294967296);
-}
-
-// The rock's own grain: cheap value noise, three octaves. A crack that runs in a
-// straight line, over a surface that is perfectly flat, is the one thing that gives
-// a painted wall away, so both are thrown about by this.
-function hash(x, y, seed) {
-  let state = (x * 374761393 + y * 668265263 + seed * 2246822519) >>> 0;
-  state = (state ^ (state >>> 13)) * 1274126177 >>> 0;
-  return ((state ^ (state >>> 16)) >>> 0) / 4294967296;
-}
-
-function grain(x, y, seed = 0) {
-  const ax = Math.floor(x), ay = Math.floor(y);
-  const bx = x - ax, by = y - ay;
-  const fx = bx * bx * (3 - 2 * bx), fy = by * by * (3 - 2 * by);
-  const at = (px, py) => hash(px, py, seed);
-  return (at(ax, ay) * (1 - fx) + at(ax + 1, ay) * fx) * (1 - fy)
-    + (at(ax, ay + 1) * (1 - fx) + at(ax + 1, ay + 1) * fx) * fy;
-}
-
-function marble(x, y, seed = 0) {
-  return grain(x, y, seed) * .58 + grain(x * 2.3, y * 2.3, seed + 7) * .27
-    + grain(x * 5.7, y * 5.7, seed + 19) * .15;
-}
-
-const clamp01 = value => Math.max(0, Math.min(1, value));
-const smooth = (from, to, value) => {
-  const at = clamp01((value - from) / (to - from));
-  return at * at * (3 - 2 * at);
-};
-
-const lineTo = (point, [ax, ay], [bx, by]) => {
-  const dx = bx - ax, dy = by - ay;
-  const length = dx * dx + dy * dy || 1e-6;
-  const t = Math.max(0, Math.min(1, ((point[0] - ax) * dx + (point[1] - ay) * dy) / length));
-  return Math.hypot(point[0] - ax - dx * t, point[1] - ay - dy * t);
-};
-
-/**
- * How a habitat's wall came to be broken, as lines in the cut's own space: -0.5 to
- * 0.5 across and up, `wide` the half-width of a fissure on the same scale. Several
- * fractures across the face, branches off them, twigs off those, three impact stars
- * and a few slabs prised out rather than cracked in place - the pattern a slab of
- * stone under a bomb actually leaves.
- */
-function fracture_(map) {
-  const random = rng(`${map}-fracture`);
-  const seed = [...map].reduce((a, c) => a + c.charCodeAt(0), 11);
-  const lines = [];
-  const run = (from, to, legs, wobble) => Array.from({ length: legs + 1 }, (_, leg) => [
-    from[0] + (to[0] - from[0]) * leg / legs
-      + (leg && leg < legs ? (random() - .5) * wobble : 0),
-    from[1] + (to[1] - from[1]) * leg / legs
-      + (leg && leg < legs ? (random() - .5) * wobble : 0),
-  ]);
-  // `wide` is the half-width of the break in fractions of the cut, so .02 is a
-  // groove about twenty centimetres across on an eleven metre wall: a crack you can
-  // see from the other side of the habitat, and still a crack rather than a cave-in.
-  // Everything narrows as it branches, the way a real fracture runs out of energy.
-  const add = (from, to, wide, legs = 7, wobble = .13) => {
-    lines.push({
-      points: run(from, to, legs, wobble), wide, feather: wide * 1.75,
-      jag: .5 + .8 * random(), seed: seed + lines.length * 31,
-    });
-    return lines.at(-1);
-  };
-  const spines = [];
-  for (let break_ = 0, count = 2 + (random() < .5 ? 1 : 0); break_ < count; break_++) {
-    const vertical = random() < .62;
-    const at = -.36 + .72 * (break_ + .3 + .5 * random()) / (count + .3);
-    const head = [at + (random() - .5) * .18, -.6], tail = [at + (random() - .5) * .3, .6];
-    spines.push(add(vertical ? [head[1], head[0]] : head,
-      vertical ? [tail[1], tail[0]] : tail, .026 + .014 * random(), 8, .16));
-  }
-  for (const spine of spines) {
-    for (let fork = 0; fork < 7; fork++) {
-      const at = spine.points[1 + fork % (spine.points.length - 2)];
-      const away = add(at, [at[0] + (random() - .5) * .84, at[1] + (random() - .5) * .94],
-        .011 + .012 * random(), 6, .1);
-      for (let twig = 0; twig < 3; twig++) {
-        const off = away.points[1 + (twig % Math.max(1, away.points.length - 2))];
-        add(off, [off[0] + (random() - .5) * .46, off[1] + (random() - .5) * .52],
-          .005 + .005 * random(), 4, .055);
-      }
-    }
-  }
-  const stars = [];
-  for (let blow = 0; blow < 3; blow++) {
-    const at = [(random() - .5) * .68, (random() - .5) * .62];
-    stars.push({ at, radius: .045 + .035 * random() });
-    for (let arm = 0; arm < 9; arm++) {
-      const heading = (arm / 9) * TAU + random() * .45;
-      const reach = .16 + .26 * random();
-      add(at, [at[0] + Math.cos(heading) * reach, at[1] + Math.sin(heading) * reach * 1.25],
-        .008 + .008 * random(), 4, .05);
-    }
-  }
-  const plates = [];
-  for (let slab = 0; slab < 2; slab++) {
-    plates.push({
-      at: [(random() - .5) * .7, (random() - .5) * .66],
-      radius: .07 + .06 * random(),
-      deep: .16 + .14 * random(),
-    });
-  }
-  return { lines, stars, plates };
-}
-
-const PATTERNS = new Map();
-const patternOf = map => {
-  if (!PATTERNS.has(map)) PATTERNS.set(map, fracture_(map));
-  return PATTERNS.get(map);
-};
-
-/**
- * How deep the break is at one point of the cut, 0 for solid stone and 1 for the
- * bottom of a fissure. Sharp in the middle and gone within its own width: the wide,
- * soft feather that "cracked" looks like in a painting is exactly what makes a crack
- * look painted, because stone does not thin out over half a metre.
- */
-function depthAt({ lines, stars, plates }, u, v) {
-  let deep = 0;
-  for (const { points, wide, feather, jag, seed } of lines) {
-    // Thrown about by the grain, because stone never breaks in a straight line. The
-    // wobble is a fraction of the groove's own width, so it kinks and stutters.
-    const wob = (marble(u * 22 + seed, v * 22 - seed, seed) - .5) * wide * 2.6 * jag;
-    let near = Infinity;
-    for (let at = 1; at < points.length; at++) {
-      near = Math.min(near, lineTo([u, v + wob], points[at - 1], points[at]));
-      if (near < wide * .3) break;
-    }
-    if (near > feather) continue;
-    const at = (near + wob * .15) / feather;
-    deep = Math.max(deep, Math.max(0, 1 - at * at)
-      * (.86 + .14 * marble(u * 52 + seed, v * 52, seed + 5)));
-  }
-  for (const { at: [sx, sy], radius } of stars) {
-    // The crush where the blow landed, which is small: the cracks are the damage.
-    const at = Math.hypot(u - sx, (v - sy) * .86) / radius;
-    if (at < 1.6) deep = Math.max(deep, (1 - at / 1.6) ** 1.5 * .55);
-  }
-  for (const plate of plates) {
-    const at = Math.hypot(u - plate.at[0], (v - plate.at[1]) * .92) / plate.radius;
-    if (at > 1.5) continue;
-    deep = Math.max(deep, at < 1
-      ? plate.deep * (.4 + .6 * at) * (1 + .3 * marble(u * 26, v * 26, 9))
-      : Math.max(0, .28 - (at - 1) * .8) * plate.deep);
-  }
-  return clamp01(deep);
-}
-
-const FIELDS = new Map();
-
-/** The pattern as a grid of depth, once per habitat. */
-function fieldOf(map) {
-  if (FIELDS.has(map)) return FIELDS.get(map);
-  const pattern = patternOf(map);
-  const grid = new Float32Array((FIELD + 1) * (FIELD + 1));
-  for (let y = 0; y <= FIELD; y++) {
-    for (let x = 0; x <= FIELD; x++) {
-      grid[y * (FIELD + 1) + x] = depthAt(pattern, x / FIELD - .5, .5 - y / FIELD);
-    }
-  }
-  FIELDS.set(map, grid);
-  return grid;
-}
-
-// Bilinear over the baked field, so a coarse grid still paints a smooth crack.
-function sample(grid, x, y) {
-  const fx = Math.max(0, Math.min(FIELD, x * FIELD / CANVAS));
-  const fy = Math.max(0, Math.min(FIELD, y * FIELD / CANVAS));
-  const ax = Math.min(FIELD - 1, fx | 0), ay = Math.min(FIELD - 1, fy | 0);
-  const ix = fx - ax, iy = fy - ay;
-  const at = (px, py) => grid[py * (FIELD + 1) + px];
-  return (at(ax, ay) * (1 - ix) + at(ax + 1, ay) * ix) * (1 - iy)
-    + (at(ax, ay + 1) * (1 - ix) + at(ax + 1, ay + 1) * ix) * iy;
-}
-
-/** The break's mouth: a circle with the fracture's own bite out of the edge. */
-const mouthAt = (u, v) => {
-  const angle = Math.atan2(v * .9, u);
-  return Math.hypot(u * 1.05, v * 1.2) / .36
-    + .18 * Math.sin(angle * 5.5 + Math.sin(angle * 3.1) * 2.2);
-};
-
-// Every habitat lays its wall in its own courses: the cavern in great ashlar, After
-// Hours in brick, the observatory in riveted plate. Sizes are fractions of the cut,
-// and the joints continue past the panel into the wall around it, because that is
-// what a wall is.
-const MASONRY = {
-  reef: { wide: .27, tall: .185 },
-  crystal: { wide: .2, tall: .3 },
-  garden: { wide: .245, tall: .2 },
-  ice: { wide: .31, tall: .21 },
-  station: { wide: .17, tall: .1 },
-  tomb: { wide: .35, tall: .165 },
-  cube: { wide: .22, tall: .21 },
-  city: { wide: .115, tall: .066 },
-};
-
-/** Which block a point sits on, and how far from its joints, 0 on a joint. */
-function bond(size, u, v) {
-  const { wide: bw, tall: bh } = size;
-  const row = Math.floor((v + .5) / bh);
-  const across = (u + .5) / bw + (row % 2 ? .5 : 0);
-  const col = Math.floor(across);
-  const fx = across - col, fy = (v + .5) / bh - row;
-  const joint = Math.min(fx, 1 - fx) * bw, jointV = Math.min(fy, 1 - fy) * bh;
-  return {
-    // Two blocks are never the same stone, so each gets its own shade and its own
-    // amount of wear, both of which come out of the same couple of numbers.
-    tone: .88 + .2 * hash(col & 511, row & 511, col * 31 + row * 131),
-    wear: grain(col * 7 + 3, row * 11 + 5, 17),
-    seam: 1 - clamp01(Math.min(joint, jointV) * CANVAS / (bw * CANVAS * .022 + .7)),
-  };
-}
-
-const BAKED = new Map();
-
-/**
- * The panel, baked once per habitat: heights in metres in front of (+) and behind
- * (-) the wall's own face, and with them the crack's depth, the masonry's shade and
- * a roughness. The mesh is displaced by these numbers and the maps are painted from
- * them, which is the difference between a crack that is carved and one that is
- * drawn.
- */
-function bake(map) {
-  if (BAKED.has(map)) return BAKED.get(map);
-  const grid = fieldOf(map);
-  const size = MASONRY[map] ?? { wide: .25, tall: .18 };
-  const n = CANVAS;
-  const shut = new Float32Array((n + 1) * (n + 1));
-  const gape = new Float32Array((n + 1) * (n + 1));
-  const deep = new Float32Array((n + 1) * (n + 1));
-  const tone = new Float32Array((n + 1) * (n + 1));
-  const rug = new Float32Array((n + 1) * (n + 1));
-  const seed = [...map].reduce((a, c) => a + c.charCodeAt(0), 5);
-  for (let y = 0; y <= n; y++) {
-    for (let x = 0; x <= n; x++) {
-      const u = x / n - .5, v = .5 - y / n;
-      const at = y * (n + 1) + x;
-      // Outside the slab is the kerf, and past that the border driven into the wall.
-      // The fracture stops at the rim; the masonry carries on past it, because that
-      // is what a wall is.
-      const edge = Math.max(Math.abs(u), Math.abs(v)) * (2 / PANEL);
-      const kerf = smooth(1, 1.16, edge);
-      const cracked = edge <= 1.08
-        ? sample(grid, (u * SPAN + .5) * CANVAS, (.5 - v * SPAN) * CANVAS) * (1 - smooth(1, 1.08, edge))
-        : 0;
-      const block = bond(size, u * SPAN, v * SPAN);
-      // The relief of the face itself: no block is flat and the joints between them
-      // are cut in, so the wall has hollows of its own even where nothing is broken.
-      const dish = (marble(u * 42 + seed, v * 42 - seed, seed + 3) - .5) * WALL.grit
-        - block.seam * WALL.joint;
-      const shoulder = cracked > .03 && cracked < .42
-        ? Math.max(0, 1 - Math.abs(cracked - .18) / .18) : 0;
-      // A fitted block has a lip all the way round it standing proud of the wall,
-      // and the border beyond that is what is driven in behind.
-      const margin = smooth(.82, .95, edge) * (1 - smooth(.99, 1.15, edge));
-      const face = WALL.proud * (1 - kerf) - WALL.bury * kerf + WALL.frame * margin
-        + WALL.lip * shoulder - WALL.carve * cracked * cracked + dish;
-      shut[at] = face;
-      // And the way in once the slab is gone: the mouth's throat goes back into the
-      // rock, its rim stands broken proud of the edge, and everything outside the
-      // mouth is pushed behind the face so the habitat's own wall covers it.
-      const mouth = mouthAt(u * SPAN, v * SPAN);
-      const rim = smooth(1.02, 1.22, mouth);
-      gape[at] = (face + WALL.chip * chip(mouth)
-        - WALL.throat * smooth(1.16, .42, mouth)) * (1 - rim) - WALL.burial * rim;
-      deep[at] = cracked;
-      tone[at] = block.tone * (.9 + .2 * block.wear) * (1 - .4 * block.seam)
-        * (.94 + .12 * marble(u * 118, v * 118, seed + 11));
-      rug[at] = clamp01(.92 - .34 * cracked + .06 * block.seam
-        + .1 * marble(u * 85 + 4, v * 85, seed + 23));
-    }
-  }
-  const baked = { shut, gape, deep, tone, rug };
-  BAKED.set(map, baked);
-  return baked;
-}
-
-// The broken teeth standing proud of a hole's edge, in the mouth's own coordinates.
-const chip = mouth => (mouth > .86 && mouth < 1.12 ? 1 - Math.abs(mouth - .99) / .13 : 0);
-
-// Bilinear over the baked height, so a mesh forty times coarser than the texture
-// still reads the same surface it paints.
-function lift({ shut, gape }, u, v, open = false) {
-  const grid = open ? gape : shut;
-  const fx = Math.max(0, Math.min(CANVAS, (u + .5) * CANVAS));
-  const fy = Math.max(0, Math.min(CANVAS, (.5 - v) * CANVAS));
-  const ax = Math.min(CANVAS - 1, fx | 0), ay = Math.min(CANVAS - 1, fy | 0);
-  const ix = fx - ax, iy = fy - ay;
-  const at = (px, py) => grid[py * (CANVAS + 1) + px];
-  return (at(ax, ay) * (1 - ix) + at(ax + 1, ay) * ix) * (1 - iy)
-    + (at(ax, ay + 1) * (1 - ix) + at(ax + 1, ay + 1) * ix) * iy;
-}
-
-function sheet(paint) {
-  const node = document.createElement('canvas');
-  node.width = node.height = CANVAS;
-  paint(node.getContext('2d'));
-  return node;
-}
-
-// Colour maps, both of them: the mesh is lit by the habitat's own lights, so the
-// canvas has to be tagged the way three.js expects a picture of reflected light.
-function image(map, pixel) {
-  const baked = bake(map);
-  const texture = new THREE.CanvasTexture(sheet(ctx => {
-    const data = ctx.createImageData(CANVAS, CANVAS);
-    for (let y = 0; y < CANVAS; y++) {
-      for (let x = 0; x < CANVAS; x++) {
-        pixel(baked, x, y, data.data, (y * CANVAS + x) * 4);
-      }
-    }
-    ctx.putImageData(data, 0, 0);
-  }));
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  return texture;
-}
-
-/**
- * The wall's own colour and the break in it. The material is tinted with the
- * habitat's wall colour, so this is the masonry's light and shade: blocks of stone
- * of slightly different shades, cut joints between them, and the fissures laid over
- * that as near-black grooves with a pale chipped shoulder on each side.
- */
-function fracture(map) {
-  return image(map, ({ deep, tone }, x, y, rgba, at) => {
-    const u = x / CANVAS - .5, v = .5 - y / CANVAS;
-    const cracked = deep[y * (CANVAS + 1) + x];
-    // Floor of the crack: black. Shoulder: fresh, pale stone. Everything else: the
-    // wall, mottled by its own grain and darkened in the joints.
-    const inKerf = smooth(1, 1.16, Math.max(Math.abs(u), Math.abs(v)) * (2 / PANEL));
-    const shade = tone[y * (CANVAS + 1) + x] * (1 - .78 * inKerf)
-      * (1 - .94 * clamp01(cracked * 1.5))
-      + .2 * Math.max(0, 1 - Math.abs(cracked - .15) / .19) * (1 - cracked);
-    rgba[at] = 255 * clamp01(shade * 1.06);
-    rgba[at + 1] = 255 * clamp01(shade * 1.02);
-    rgba[at + 2] = 255 * clamp01(shade * .96);
-    rgba[at + 3] = 255 * (1 - smooth(1.06, 1.5, Math.max(Math.abs(u), Math.abs(v)) * (2 / PANEL)));
-  });
-}
-
-/** The same surface, differentiated, so light runs along the rock and not over it. */
-function fractureNormal(map) {
-  const baked = bake(map);
-  const node = sheet(ctx => {
-    const data = ctx.createImageData(CANVAS, CANVAS);
-    for (let y = 0; y < CANVAS; y++) {
-      for (let x = 0; x < CANVAS; x++) {
-        const u = x / CANVAS - .5, v = .5 - y / CANVAS;
-        const dx = 1 / CANVAS;
-        // Slopes out of the height grid, and a whisper of the fine grain over them,
-        // which is what keeps a big smooth hollow from reading as blown-up noise.
-        const slopeX = (lift(baked, u + dx, v) - lift(baked, u - dx, v)) * 5.5;
-        const slopeY = (lift(baked, u, v - dx) - lift(baked, u, v + dx)) * 5.5;
-        const gritX = (marble(x * .55, y * .55, 41) - .5) * .1;
-        const gritY = (marble(x * .55, y * .55, 57) - .5) * .1;
-        const nx = -slopeX + gritX, ny = slopeY + gritY;
-        const length = Math.hypot(nx, ny, 1);
-        const at = (y * CANVAS + x) * 4;
-        data.data[at] = 255 * (nx / length * .5 + .5);
-        data.data[at + 1] = 255 * (ny / length * .5 + .5);
-        data.data[at + 2] = 255 * (1 / length * .5 + .5);
-        data.data[at + 3] = 255;
-      }
-    }
-    ctx.putImageData(data, 0, 0);
-  });
-  const texture = new THREE.CanvasTexture(node);
-  texture.anisotropy = 8;
-  return texture;
-}
-
-/** Damp black at the bottom of a fissure, chalky where the stone is freshly torn. */
-function fractureRough(map) {
-  const node = sheet(ctx => {
-    const data = ctx.createImageData(CANVAS, CANVAS);
-    const { rug, deep } = bake(map);
-    for (let y = 0; y < CANVAS; y++) {
-      for (let x = 0; x < CANVAS; x++) {
-        const value = rug[y * (CANVAS + 1) + x] * .82 + deep[y * (CANVAS + 1) + x] * .1;
-        const at = (y * CANVAS + x) * 4;
-        data.data[at] = data.data[at + 1] = data.data[at + 2] = 255 * clamp01(value);
-        data.data[at + 3] = 255;
-      }
-    }
-    ctx.putImageData(data, 0, 0);
-  });
-  const texture = new THREE.CanvasTexture(node);
-  texture.anisotropy = 4;
-  return texture;
-}
-
-/**
- * The hole the slab used to be: the same masonry, and then the mouth - a chewed rim
- * of broken stone and the dark of the rock behind it, which the displaced mesh has
- * already pushed into a throat, so the shade is describing real geometry.
- */
-function breach(map) {
-  return image(map, ({ tone }, x, y, rgba, at) => {
-    const u = x / CANVAS - .5, v = .5 - y / CANVAS;
-    const mouth = mouthAt(u * SPAN, v * SPAN);
-    if (mouth > 1.18) {
-      // Unbroken wall, which is behind the habitat's own face: nothing to draw.
-      rgba[at + 3] = 0;
-      return;
-    }
-    if (mouth > .98) {
-      // The rim: stone torn forward, catching the light on one side of the hole and
-      // dropping into shadow on the other, which is what sells the depth the mesh
-      // has already been pushed into.
-      const angle = Math.atan2(v, u);
-      const lip = 1 - (mouth - .98) / .2;
-      const face = .34 + .66 * lip * (.5 + .5 * Math.cos(angle - 2.2));
-      const stone = tone[y * (CANVAS + 1) + x];
-      rgba[at] = 255 * clamp01(face * (.7 + .45 * stone));
-      rgba[at + 1] = 255 * clamp01(face * (.72 + .42 * stone));
-      rgba[at + 2] = 255 * clamp01(face * (.74 + .4 * stone));
-      rgba[at + 3] = 255;
-      return;
-    }
-    // The throat: the back of the rock, and the pipe a long way down it catching
-    // what light there is.
-    const into = 1 - mouth / .98;
-    const glow = Math.max(0, marble(x * .055 + 3, y * .055, 71) - .66) * 2.2;
-    rgba[at] = 255 * (.01 + .12 * into * into + glow * .45);
-    rgba[at + 1] = 255 * (.012 + .15 * into * into + glow * .66);
-    rgba[at + 2] = 255 * (.016 + .22 * into * into + glow);
-    rgba[at + 3] = 255;
-  });
 }
 
 /**
@@ -962,8 +453,7 @@ function breach(map) {
  * hoop that holds it to the rock. The tube repeats it along its length, so the hoops
  * stay the size of a snake however far the route happens to run.
  */
-function ribbing(map) {
-  const random = rng(`${map}-rib`);
+function ribbing() {
   const node = document.createElement('canvas');
   node.width = 16; node.height = 96;
   const ctx = node.getContext('2d');
@@ -975,7 +465,7 @@ function ribbing(map) {
     ctx.fillStyle = `rgba(186,238,255,${sheen.toFixed(3)})`;
     ctx.fillRect(0, around, node.width, 1);
   }
-  const edge = 3 + Math.round(random() * 2);
+  const edge = 4;
   const band = ctx.createLinearGradient(0, 0, edge, 0);
   band.addColorStop(0, 'rgba(140,214,246,0)');
   band.addColorStop(.4, 'rgba(224,251,255,.9)');

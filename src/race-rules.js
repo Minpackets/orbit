@@ -23,6 +23,7 @@ export const MAGMA_BONUS = 250;
 // quarter of the longest snake in the room.
 export const CAKE = "cake";
 export const CAKE_BONUS = 1000;
+export const HARVEST_CAKE_BONUS = 35;
 export const CAKE_LENGTH = 25;
 export const CAKE_RESPAWN_SECONDS = 90;
 export const EFFECTS = {

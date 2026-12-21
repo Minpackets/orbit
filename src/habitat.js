@@ -7,6 +7,7 @@ import { floorY, roofY, wallR, IGLOO_EAVES, RADIUS, HEIGHT } from "./arena-shape
 import { iglooMaterial } from "./igloo.js";
 import { createSealPups } from "./seal-pups.js";
 import { PORTAL_DETAIL_LAYER, PORTAL_PREVIEW_LAYER } from "./portal-camera.js";
+import { createCaveFault } from "./wall-fracture.js";
 
 export { floorY, roofY, wallR, RADIUS, HEIGHT };
 
@@ -198,6 +199,7 @@ function glasshouse(preview=false) {
 
 export function createHabitat(scene, world, surface, mobile, textureLoader) {
   const clock = { value: 0 };
+  const caveFault = createCaveFault();
   let current, panorama, activeLayout, grass, seals;
   function rebuild(key, data, retiredMaterials) {
     const layout = key;
@@ -210,6 +212,7 @@ export function createHabitat(scene, world, surface, mobile, textureLoader) {
         if (o.isInstancedMesh) o.dispose();
         o.geometry?.dispose();
         if (o.material) materials.add(o.material);
+        if (o.customDepthMaterial) materials.add(o.customDepthMaterial);
       });
       for (const material of materials) {
         if (retiredMaterials) retiredMaterials.add(material);
@@ -274,6 +277,11 @@ export function createHabitat(scene, world, surface, mobile, textureLoader) {
       const panel = new THREE.Mesh(panelGeometry(key, face, mobile), mat);
       panel.receiveShadow = key === "crystal";
       panel.castShadow = key === "crystal";
+      if (key === "crystal" && wall) {
+        caveFault.attach(mat);
+        panel.customDepthMaterial = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
+        caveFault.attach(panel.customDepthMaterial,true);
+      }
       current.add(panel);
       if (mobile) {
         const preview=new THREE.Mesh(panelGeometry(key,face,true,true),mat);
@@ -307,6 +315,7 @@ export function createHabitat(scene, world, surface, mobile, textureLoader) {
   return {
     clock,
     rebuild,
+    setCaveFault: caveFault.set,
     update(t, cameraPosition) {
       clock.value = t;
       if (grass && cameraPosition) grass.update(cameraPosition);

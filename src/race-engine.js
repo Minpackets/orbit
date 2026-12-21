@@ -18,6 +18,7 @@ import {
   SUPERFRUIT_INTERVAL_SECONDS,
   CAKE,
   CAKE_BONUS,
+  HARVEST_CAKE_BONUS,
   CAKE_LENGTH,
   CAKE_RESPAWN_SECONDS,
   BOMB,
@@ -37,7 +38,7 @@ import { STATION_BOUNDS, stationCargoHit, stationFruit, stationSlipstream } from
 import { createStationLasers } from "./station-lasers.js";
 import { addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView, shrinkCubePortals } from "./portal-rules.js";
 import { CUBE_BODY_CLEARANCE, CUBE_FRUIT_CLEARANCE, cubeFruitSpot, cubeOpening, cubeState, slideCubeTrail, slideIntoCube } from "./cube-rules.js";
-import { TUNNEL, blastOpensWall, cakeSpot, planWall, rideAt, slideWall } from "./cracked-walls.js";
+import { TUNNEL, blastOpensWall, cakeSpot, canEnterTunnel, planWall, rideAt, slideWall } from "./cracked-walls.js";
 
 const dt = 1 / 30;
 const habitats = ["reef", "garden", "crystal", "ice", "city", "tomb", "station", "cube"];
@@ -416,17 +417,11 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }
     // A snake still blinking back in at its nest is not choosing anything.
     if (player.grace) return null;
+    const facing = { x:Math.sin(player.yaw)*Math.cos(player.pitch),
+      y:Math.sin(player.pitch), z:-Math.cos(player.yaw)*Math.cos(player.pitch) };
     for (const wall of walls) {
       // A cake in the mouth is a fruit to stop for, not a ride to take.
-      if (!wall.open || wall.cakeId !== null) continue;
-      const dx = wall.mouth.x - player.x, dy = wall.mouth.y - player.y, dz = wall.mouth.z - player.z;
-      if (dx * dx + dy * dy + dz * dz > TUNNEL.catch ** 2) continue;
-      // Coming at the hole rather than drifting past it: the head has to be aimed
-      // at the rock for the slide to take the wheel. The sim steers by yaw, where
-      // a heading of zero points along -z.
-      const reach = -(Math.sin(player.yaw) * wall.entry.normal.x
-        - Math.cos(player.yaw) * wall.entry.normal.z);
-      if (reach < .2) continue;
+      if (!wall.open || wall.cakeId !== null || !canEnterTunnel(wall,player,facing)) continue;
       player.slide = { wall, at: 0 };
       publish(room, "tunnel", { slot: player.slot, at: { ...wall.mouth } });
       return wall.mouth;
@@ -579,14 +574,20 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     if (cube) {
       const before=cubeState(time-dt).half;
       for (const p of players) {
-        slideCubeTrail(p.trail,half);
+        if (!p.slide) slideCubeTrail(p.trail,half);
         shrinkCubePortals(p.portals,before,half);
         if (p.queuedBomb) slideIntoCube(p.queuedBomb,half-CUBE_BODY_CLEARANCE);
       }
       for (const bomb of bombs.values()) slideIntoCube(bomb,half-CUBE_BODY_CLEARANCE);
       // The Reliquary closes on the cut as well: the hole, the mouth and the tube
       // through the rock all travel inward with the plates.
-      for (const wall of walls) slideWall(wall, half);
+      for (const wall of walls) {
+        if (!slideWall(wall,half) || wall.cakeId===null) continue;
+        const cake = room.items.find(item=>item.id===wall.cakeId);
+        if (!cake) continue;
+        Object.assign(cake,cakeSpot(wall));
+        displaced.set(cake.id,false);
+      }
       for (const item of room.items)
         if (slideIntoCube(item,half-CUBE_FRUIT_CLEARANCE) && !displaced.has(item.id)) displaced.set(item.id,false);
     }
@@ -743,7 +744,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         continue;
       }
       recordTrail(p);
-      if (cube) slideIntoCube(p.trail[0],half-CUBE_BODY_CLEARANCE);
+      if (cube && !p.slide) slideIntoCube(p.trail[0],half-CUBE_BODY_CLEARANCE);
       for (let index=0; index<room.items.length; index++) {
         const item = room.items[index];
         const power = EFFECTS[item.kind];
@@ -771,7 +772,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           const wall = walls.find(entry => entry.cakeId === item.id);
           if (wall) { wall.cakeId = null; wall.nextAt = room.elapsed + cakeIntervalTicks; }
           const rift = classAt(p.cls).passive?.window ? p.rift : 0;
-          points = reward(CAKE_BONUS + rift, p.effect);
+          points = reward((mode === "harvest" ? HARVEST_CAKE_BONUS : CAKE_BONUS) + rift, p.effect);
           p.score += points;
           lengthGain = Math.min(CAKE_LENGTH, MAX_LENGTH - p.length);
           p.extra += lengthGain;
