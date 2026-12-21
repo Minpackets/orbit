@@ -108,7 +108,10 @@ export function createPowerFx(world) {
         magnet.quaternion.setFromUnitVectors(AXIS_Z, direction);
         for (const ring of rings) {
           const p = (t * .75 + ring.userData.offset) % 1;
-          const s = .8 + p * 6.2; // reaches the ~7 m suction radius
+          // The ring is modelled at the field's full reach, so this is the radius it
+          // stands at in metres divided by that: it opens from .8 m to the ~7 m the
+          // suction lets go, and the wire keeps the thickness it was built with.
+          const s = (.8 + p * 6.2) / REACH;
           ring.scale.set(s, s, 1);
           ring.rotation.z = t * ring.userData.spin;
           // Waver: opacity ripples along the expansion so the field "hums".
