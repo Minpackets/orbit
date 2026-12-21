@@ -9,7 +9,7 @@ import { buildSnakeHead } from './snake-head.js';
 import { createPatrolModel } from './patrol-models.js';
 import { setupRooms } from './rooms.js';
 import { boostModels } from './boosts.js';
-import { EFFECTS, RACERS, SKINS, skinHex, CLASSES, classAt, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, FRUIT_CATCH_RADIUS, MAGNET_PULL, STAR, SUPERFRUIT, BOMB, reward } from './race-rules.js';
+import { EFFECTS, RACERS, SKINS, skinHex, CLASSES, classAt, MODE_NAMES, MAX_LENGTH, SEGMENT_SPACING, FRUIT_CATCH_RADIUS, MAGNET_PULL, STAR, SUPERFRUIT, BOMB, CAKE, CAKE_LENGTH, CAKE_RESPAWN_SECONDS, MAGMA, reward } from './race-rules.js';
 import { createSound } from './sound.js';
 import { createHarvestMarkers, createPickupEffects } from './pickup-effects.js';
 import { createBeam, createBeamLighting } from './beam.js';
@@ -47,12 +47,14 @@ import { touchesGardenTree } from './garden-tree.js';
 import { landform, scatterHabitat, gardenTreeGeometry } from './habitat-flora.js';
 import { ALL_STAR_ACHIEVEMENT, COSMETICS, PETS, createProgression } from './progression.js';
 import { createProgressMenu } from './progress-menu.js';
+import { applySave, collectSave, parseSave, saveFileName } from './save-file.js';
 import { equipHeadCosmetic } from './snake-cosmetics.js';
 import { createPetRider } from './snake-pets.js';
 import { createWardrobePreview } from './wardrobe-preview.js';
 import { createWardrobe, skinName, skinSwatch } from './wardrobe.js';
 import { createLetterHunt, createLetterRoute, LETTER_HUNTS, SNAKE_LETTERS } from './letter-hunt.js';
 import { createLetterPickups } from './letter-pickups.js';
+import { TUNNEL, blastOpensWall, cakeSpot, createCrackedWall, planWall, rideAt, slideWall } from './cracked-walls.js';
 import { createRenderQuality } from './render-quality.js';
 import { createImageAssets, textureURL } from './image-assets.js';
 
@@ -332,6 +334,7 @@ function clearMap(retiredMaterials) {
   enemyDefeats.clear();
   bombEffects.clear();
   resetPortals();
+  soloWall=null;
   frostEffects=null;
   sidewalkCats?.dispose(retiredMaterials);
   cityScenery=sidewalkCats=tombScenery=stationScenery=cubeScenery=raceArenaClock=movingHit=null;
@@ -591,6 +594,10 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     world.add(oak);
     mapVisuals.push(oak);
   }
+  // Set the habitat's one cracked wall before the fruit goes out, so nothing
+  // can grow inside the stones, and before the decoration pass, so it is read as
+  // solid rock by the camera rather than as foliage.
+  soloWall = buildSecretWall(key, obstacleMeshes);
   const firstDecoration=mapVisuals.length;
   if (key !== 'ice' && key !== 'city' && key !== 'tomb' && key !== 'station' && key !== 'cube') scatterHabitat(key,beds,addInstances,habitat.clock,MOBILE);
   schools.setMap(key, placements, obstacleMeshes);
@@ -616,11 +623,15 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
   if (!preloading) showToast(data.title.toUpperCase());
 }
 
-const { produce, starfruit, superfruit } = createHarvestModels(textureLoader);
+const { produce, starfruit, superfruit, cake, magma } = createHarvestModels(textureLoader);
 const raceFruitModels = {
   ...Object.fromEntries(produce.map(fruit=>[fruit.userData.name.toLowerCase(),fruit])),
   [STAR]:starfruit,
   [SUPERFRUIT]:superfruit,
+  // The two kinds that never grow: one is left behind by the Beam's line, the
+  // other only appears once something heavy has been detonated next to it.
+  [CAKE]:cake,
+  [MAGMA]:magma,
 };
 let produceIndex = 0;
 const hazards = [];
@@ -668,6 +679,9 @@ let chainCount = 0, bestChain = 0, chainExpires = 0, chainGrow = 0; // chainGrow
 // it is left on every frame. Kept separate because solo's chainExpires is wall
 // time and this is the host's tick count, and the two never advance together.
 let raceChainLeft = 0;
+// Portal Chain, same split as the fruit chain: solo keeps its own stack and
+// window, a room reads both from the host's frames.
+let riftChain = 0, riftUntil = 0, raceRift = 0, raceRiftLeft = 0;
 let markedFruit;
 const SOLO_FRUIT_COUNT = 3;
 // Solo lays out three fruit; a room's board is wider - an apple per opening, the
@@ -708,8 +722,8 @@ function clearForFruit(p) {
     && hazards.every(h => h.userData.anchor.distanceToSquared(p) > 30);
 }
 
-function spawnFruit(starter = false, bonus = false, at = null) {
-  const template = bonus ? starfruit : produce[produceIndex++ % produce.length];
+function spawnFruit(starter = false, bonus = false, at = null, model = null) {
+  const template = model ?? (bonus ? starfruit : produce[produceIndex++ % produce.length]);
   const fruit = template.clone();
   fruit.traverse(part=>{ if(part.isMesh)part.receiveShadow=currentMap === 'crystal'; });
   const p = new THREE.Vector3();
@@ -763,6 +777,126 @@ function spawnFruit(starter = false, bonus = false, at = null) {
   }
   world.add(fruit);
   fruitMeshes.push(fruit);
+}
+
+// One cut in one wall of every habitat, with a fruit cake packed behind it and a
+// slide beyond. It is a secret in the way that matters: it is standing in plain
+// sight, wearing the wall's own skin, and the only key is a bomb going off beside
+// it. The plan is a function of the arena's own terrain, so a room's simulation and
+// every client in it land on the same stone without anybody having to send it.
+let soloWall = null;
+// Whether the local snake is in the tube in a room, which the frame tells us: the
+// sim owns the ride, and the camera has to leave the habitat with it.
+let raceRide = false;
+const slideTo = new THREE.Vector3();
+
+function buildSecretWall(map, blockers) {
+  // The Reliquary's plates are at full stretch when an arena is first built, so
+  // the plan needs no measuring: it is the closing that moves it, and that is what
+  // slideWall is for.
+  const plan = planWall(map, blockers);
+  if (!plan) return null;
+  const mesh = createCrackedWall(map, { tint: MAPS[map]?.wallTint });
+  mesh.place(plan);
+  world.add(mesh.root);
+  mapVisuals.push(mesh.root);
+  return { plan, mesh, cake: null, nextAt: 0, ride: null };
+}
+
+function retireFruit(fruit) {
+  world.remove(fruit);
+  fruitMeshes = fruitMeshes.filter(item => item !== fruit);
+  if (markedFruit === fruit) markedFruit = null;
+}
+
+function growSecretCake(wall) {
+  if (wall.cake) return;
+  // The alcove is the one place a fruit is not chosen for the run: this one has
+  // been sitting behind the stone since before anybody loaded the habitat.
+  spawnFruit(false, false, cakeSpot(wall.plan), cake);
+  wall.cake = fruitMeshes.at(-1);
+}
+
+function removeSecretCake(wall) {
+  if (!wall.cake) return;
+  retireFruit(wall.cake);
+  wall.cake = null;
+}
+
+// Taking the face off: the hole appears in the wall, the tube lights up across the
+// habitat, and the cake shows itself on the spot it was baked on.
+function openSecretWall(wall, announce = true) {
+  if (!wall || wall.plan.open) return;
+  wall.plan.open = true;
+  wall.mesh.crumble();
+  // Only a solo run has to grow its own cake. In a room the sim lays the item on
+  // the board and every client hears about it the same way it hears about fruit.
+  if (!race?.joined) growSecretCake(wall);
+  if (announce) {
+    sparks.burst(wall.plan.mouth, 'rubble', 1.7);
+    sound.cue('crumble');
+    showToast('Cracked wall splits open · Fruit cake inside');
+  }
+}
+
+// A room's next round starts with the wall standing and shut, so the stone goes
+// back on rather than the habitat being rebuilt for it.
+function sealSecretWall(wall) {
+  if (!wall?.plan.open) return;
+  wall.plan.open = false;
+  wall.ride = null;
+  wall.mesh.sealUp();
+  removeSecretCake(wall);
+  wall.nextAt = 0;
+}
+
+// The blast test is the same rule the sim runs: centre distance against the cut's
+// reach, so a hit that would have singed a snake also takes the face off.
+function blastSecretWalls(point) {
+  if (soloWall && blastOpensWall(soloWall.plan, point)) openSecretWall(soloWall);
+}
+
+// Cakes bake on their own schedule: a minute and a half after one is taken,
+// another is sitting in the same hole, whether or not anyone came back for it.
+function updateSecretWall() {
+  const wall = soloWall;
+  if (!wall?.plan.open || wall.cake || runTime < (wall.nextAt ?? 0)) return;
+  growSecretCake(wall);
+}
+
+/**
+ * The hole is a slide the moment the cake is off it: coming at it takes the tiller
+ * away, carries the head through the rock, and puts it back in the arena out of the
+ * second hole moving. Returns whether the slide is flying the snake this frame,
+ * which is also the frame the walls get out of the way.
+ */
+function updateSecretSlide(dt) {
+  const wall = soloWall;
+  if (!wall || race?.joined || !wall.plan.open) return false;
+  if (wall.ride) {
+    wall.ride.at += TUNNEL.speed * dt;
+    const ride = rideAt(wall.plan, wall.ride.at);
+    state.position.copy(ride.position);
+    state.direction.copy(ride.direction);
+    if (ride.done) {
+      wall.ride = null;
+      showToast('Out of the far wall');
+    }
+    return true;
+  }
+  // The cake is in the way until it is eaten, and it is worth stopping for.
+  if (wall.cake) return false;
+  const { mouth } = wall.plan;
+  slideTo.set(mouth.x - state.position.x, mouth.y - state.position.y, mouth.z - state.position.z);
+  if (slideTo.lengthSq() > TUNNEL.catch ** 2) return false;
+  // Coming at the hole rather than drifting past it, which is what makes the ride
+  // a thing you choose instead of a thing that happens to you.
+  if (slideTo.normalize().dot(state.direction) < .2) return false;
+  wall.ride = { at: 0 };
+  sparks.burst(mouth, 'portal', 1.7);
+  sound.cue('slide');
+  showToast('The hole takes you · Slide across the habitat');
+  return true;
 }
 
 function addPatrol(target) {
@@ -904,6 +1038,10 @@ function showToast(message) {
 }
 
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+// The cue table and the spark palettes are named for the fruit as a player would
+// say it, not for the wire's kind: a star is "star" on the network and
+// "starfruit" to the sound, and the two kinds that never grow are keyed by kind.
+const fruitCue = u => u.kind === STAR ? 'starfruit' : u.kind ?? u.name.toLowerCase();
 function harvestFeedback(position,kind,snake,local,chainStep=0) {
   sparks.burst(position,kind,kind===SUPERFRUIT ? 1.5 : 1);
   if(snake && !EFFECTS[kind])snake.growthAt=runTime;
@@ -972,6 +1110,7 @@ function resetGame(seed,retiredMaterials) {
   runPeak=0;
   progressMenu.clearRating();
   chainCount = bestChain = chainExpires = chainGrow = 0;
+  riftChain = riftUntil = 0; barRift = -1;
   gameOver = false; paused = false; fruitEaten = 0; runTime = 0; produceIndex = 0; refreshStage();
   releaseAbility();
   boostOn = beamOn = false; boostBurn = 0; boostScore = 0; soloBeam.reset();
@@ -1418,6 +1557,9 @@ function updateSoloBomb(dt) {
   const bomb=soloBomb;
   soloBomb=null;
   showBlast(bomb);
+  // A blast that would have singed a snake also takes the face off a cracked
+  // wall, so the secret is opened by the same radius the damage runs on.
+  blastSecretWalls(bomb);
   blastCenter.set(bomb.x,bomb.y,bomb.z);
   let defeated=0;
   for (let i=hazards.length-1;i>=0;i--) {
@@ -1513,19 +1655,18 @@ function beamBurnsHazards(dt) {
   }
   if (!done.length) return;
   for (const mine of done) {
-    // Move any stage-up star to the defeat so Cinders can reward the kill
-    // without putting a second golden fruit on the board.
+    // The part of a critter that does not come back to you is cooked onto the
+    // spot it died on, and it does not come out looking like the fruit that grew
+    // here: it is scorched, and it is worth a great deal more than a star.
     const at = mine.position;
     if (!dropped && !outsideArena(currentMap, at, 1.6) && !terrainHit(currentMap, obstacleMeshes, at, 2)) {
-      const star = fruitMeshes.find(fruit => fruit.userData.bonus);
-      if (star) placeCinder(star,at);
-      else spawnFruit(false,true,at);
+      spawnFruit(false, false, at, magma);
       dropped = true;
     }
     defeatPatrol(mine,dir);
   }
   const defeatMessage=awardDefeats('beam',done.length);
-  showToast(defeatMessage+(dropped ? ' · Starfruit left' : ''));
+  showToast(defeatMessage+(dropped ? ' · Magma fruit left' : ''));
 }
 const magnetCandidate = new THREE.Vector3();
 const prePortalStep=new THREE.Vector3();
@@ -1560,10 +1701,16 @@ function updateSnake(dt, elapsed) {
   const ice = !!frostEffects && !race?.joined;
   if (ice) frostPlayer.previous.copy(state.position);
   const time=runTime+dt;
+  // The chain is only as alive as its glow: when the window runs out the stack
+  // is gone, the same rule the host runs in a room.
+  if (riftChain && time >= riftUntil) riftChain = 0;
   const half=cubeScenery ? cubeState(time).half : undefined;
   if (half!==undefined) {
     shrinkCubePortals(soloPortals,cubeState(runTime).half,half);
     if (soloBomb) slideIntoCube(soloBomb,half-CUBE_BODY_CLEARANCE);
+    // The Reliquary closes on everything inside it, and a wall is no exception:
+    // the cut slides inward with its plates and the slide through it goes with them.
+    if (soloWall && slideWall(soloWall.plan, half)) soloWall.mesh.place(soloWall.plan);
     if (queuedSoloBomb) slideIntoCube(queuedSoloBomb,half-CUBE_BODY_CLEARANCE);
     if (soloBoost) slideIntoCube(soloBoost.position,half-CUBE_FRUIT_CLEARANCE);
   }
@@ -1578,7 +1725,10 @@ function updateSnake(dt, elapsed) {
   const lift=tombScenery ? tombLift(state.position) : 0;
   state.position.addScaledVector(state.direction, velocity * dt);
   state.position.y+=lift*dt;
-  if (linked) {
+  // The slide gets the last word on where the head is, because the tube is the
+  // reason the walls it punches out of cannot also be the thing that kills you.
+  const riding = updateSecretSlide(dt);
+  if (linked && !riding) {
     const transit=portalCrossing([soloPortals],prePortalStep,state.position,state.direction,time,currentMap,obstacleMeshes,
       movingHit ? point=>movingHit(point,time) : undefined,half);
     if (transit) {
@@ -1589,6 +1739,13 @@ function updateSnake(dt, elapsed) {
       rememberTransit(state,transit);
       if (ice) frostPlayer.previous.copy(transit.exit);
       portalTravelFeedback(true,transit);
+      if (cls?.passive?.window) {
+        // Stacking is the crossing's own reward: +3 on every fruit from now on,
+        // and the glow relights whether or not the old one had run out.
+        riftChain = Math.min(cls.passive.cap, riftChain + cls.passive.gain);
+        riftUntil = time + cls.passive.window;
+        sound.cue('rift-chain', riftChain);
+      }
     }
   }
   if (ice && dt>0) {
@@ -1600,7 +1757,7 @@ function updateSnake(dt, elapsed) {
   if (last.distanceTo(state.position) >= SEGMENT_SPACING * 0.52) pushTrailSample(state.trail,state.position);
   if (half!==undefined) slideCubeTrail(state.trail,half);
   snakeRoot.position.copy(state.position);
-  if (!race?.joined) updateSoloBomb(dt);
+  if (!race?.joined) { updateSoloBomb(dt); updateSecretWall(); }
   updateSnakeBody();
   headRoot.quaternion.setFromUnitVectors(forward, state.direction);
   if (gameOver) return;
@@ -1659,8 +1816,14 @@ function updateSnake(dt, elapsed) {
       // refuels the surge faster than it drains.
       const pas = cls?.passive;
       // Chain Pay pays +1 point and a third of a segment per link; a passive
-      // that doesn't trade in those numbers (Cinders) adds nothing here.
-      const points = reward(stages[previousStage].points + 5 * chainStep + (u.bonus || 0) + (pas?.score ?? 0) * chainCount, soloEffect);
+      // that doesn't trade in those numbers (Cinders) adds nothing here. A
+      // Riftwalker's stack pays once per fruit, but only while its glow is lit.
+      const riftBonus = pas?.window ? riftChain : 0;
+      // `bonus` is the golden starfruit's adder; `value` is what a fruit that
+      // never grew here is worth - a cake out of a wall, a scorched thing out of
+      // a plasma burn.
+      const points = reward(stages[previousStage].points + 5 * chainStep + (u.bonus || u.value || 0)
+        + (pas?.score ?? 0) * chainCount + riftBonus, soloEffect);
       setScore(score + points);
       rateSoloScore();
       if (pas?.length) {
@@ -1678,12 +1841,30 @@ function updateSnake(dt, elapsed) {
       const enemy=MAPS[currentMap].enemy;
       if (enemy && hazards.length < stages[index].hazards) addPatrol(fruitMeshes.at(-1));
       bearingTime = 1;
-      harvestFeedback(fruit.position,fruit.userData.name.toLowerCase(),state,true,chainStep);
+      harvestFeedback(fruit.position, fruitCue(u), state, true, chainStep);
+      // The chain's colour on the fruit is the only place the passive is seen
+      // happening; the bar at the edge of the screen says why.
+      if (riftBonus) sparks.burst(fruit.position,'portal',1.5);
       if(index>previousStage)sound.cue('stage');
-      if (index > previousStage) showToast('Stage ' + (index+1) + (enemy ? ' · Watch for ' + enemy.name : '') + ' · Starfruit +' + starfruit.userData.bonus);
-      else if (u.bonus) showToast('Golden starfruit  +' + points);
-      else if (chainCount > 1) showToast(chainCount + '-fruit chain  +' + points);
-      else showToast(fruit.userData.name + '  +' + points + ' · Link another in ' + chainWindow + 's');
+      const riftTail = riftBonus ? ' · rift +' + riftBonus : '';
+      if (u.kind === CAKE) {
+        // The alcove starts baking the next one the moment this one is gone, and
+        // until it does the hole is a slide across the habitat.
+        if (soloWall?.cake === fruit) {
+          soloWall.cake = null;
+          soloWall.nextAt = runTime + CAKE_RESPAWN_SECONDS;
+        }
+        // A cake is worth a fortune and a quarter of a grown snake.
+        state.length = Math.min(MAX_LENGTH, state.length + CAKE_LENGTH);
+        document.querySelector('#length').textContent = String(state.length).padStart(2, '0');
+        showToast('Fruit cake  +' + points + ' · +' + CAKE_LENGTH + ' segments' + riftTail
+          + ' · Bakes again in 1:30');
+      }
+      else if (index > previousStage) showToast('Stage ' + (index+1) + (enemy ? ' · Watch for ' + enemy.name : '') + ' · Starfruit +' + starfruit.userData.bonus);
+      else if (u.kind === MAGMA) showToast('Magma fruit  +' + points + riftTail);
+      else if (u.bonus) showToast('Golden starfruit  +' + points + riftTail);
+      else if (chainCount > 1) showToast(chainCount + '-fruit chain  +' + points + riftTail);
+      else showToast(fruit.userData.name + '  +' + points + riftTail + ' · Link another in ' + chainWindow + 's');
       break;
     }
   }
@@ -1691,7 +1872,14 @@ function updateSnake(dt, elapsed) {
   chase(dt,half);
   updateBearing(dt);
   const obstacle = terrainHit(currentMap,obstacleMeshes,state.position,.42);
-  if (outsideArena(currentMap,state.position,.45,half)) {
+  if (riding) {
+    // The tube runs through stone, so the wall it was cut out of cannot also be
+    // what kills a rider: inside a slide a snake is only ever caught by the things
+    // it can see coming, which is a patrol, or its own body.
+    if (updatePatrols(dt)) endRun(MAPS[currentMap].enemy.hit);
+    else if (hitsSelf()) endRun('Self collision');
+  }
+  else if (outsideArena(currentMap,state.position,.45,half)) {
     if (cityScenery) animate.lastDraw=undefined;
     if (cubeScenery) {
       runTime=time;
@@ -1751,20 +1939,25 @@ function arenaTime() {
 const obstacleClipsCamera=(point,clearance)=>movingHit(point,obstacleTime,clearance);
 const portalMovingObstacle=(point,time)=>movingHit(point,time,.12);
 function chase(dt,cubeHalf=cubeScenery ? cubeState(arenaTime()).half : undefined) {
-  cameraOffset.copy(state.direction).multiplyScalar(-7.5);
+  // A ride through the wall takes the snake out of the habitat, and the view has to
+  // go with it: the tube runs outside the shell, so nothing that keeps a camera from
+  // being pressed through a wall applies while the rider is inside one.
+  const riding = Boolean(soloWall?.ride) || (race?.joined ? raceRide : false);
+  cameraOffset.copy(state.direction).multiplyScalar(riding ? -6.4 : -7.5);
   cameraOffset.y += 2.9;
   cameraOffset.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
   desiredCamera.copy(state.position).add(cameraOffset);
-  desiredCamera.lerpVectors(camera.position,desiredCamera,1-Math.exp(-dt*4.2));
-  if (movingHit) obstacleTime=arenaTime()+(race?.joined ? 0 : dt);
-  cameraGuard.solve(camera,state.position,desiredCamera,currentMap,movingHit ? obstacleClipsCamera : undefined,cubeHalf);
+  desiredCamera.lerpVectors(camera.position,desiredCamera,1-Math.exp(-dt*(riding ? 12 : 4.2)));
+  if (movingHit && !riding) obstacleTime=arenaTime()+(race?.joined ? 0 : dt);
+  if (!riding) cameraGuard.solve(camera,state.position,desiredCamera,currentMap,movingHit ? obstacleClipsCamera : undefined,cubeHalf);
   // A view must never end up inside or beyond the arena shell: snakes die hard
   // against the boundary, and a frozen camera pressed through the wall rendered
   // the aftermath as a black void. Only the radial case needs enforcing - the
   // guard's own view-ray march keeps floor and ceiling clearance, and a hard y
   // clamp here floated the view above rugged terrain and made honest contacts
   // look like phantom hits (the snake read as airborne over rock it grazed).
-  if (cubeHalf!==undefined) slideIntoCube(camera.position,cubeHalf-.75);
+  if (riding) camera.position.copy(desiredCamera);
+  else if (cubeHalf!==undefined) slideIntoCube(camera.position,cubeHalf-.75);
   else {
     const camFlat = Math.hypot(camera.position.x, camera.position.z);
     const camInside = wallR(currentMap, Math.atan2(camera.position.z, camera.position.x), camera.position.y) - 1.1;
@@ -1776,11 +1969,11 @@ function chase(dt,cubeHalf=cubeScenery ? cubeState(arenaTime()).half : undefined
     }
     camera.position.y = Math.min(camera.position.y, roofY(currentMap, camera.position.x, camera.position.z) - .6);
   }
-  aim.copy(state.position).addScaledVector(state.direction, 5.5);
+  aim.copy(state.position).addScaledVector(state.direction, riding ? 8 : 5.5);
   aim.y += .45;
   camera.lookAt(aim);
   // Boosting pulls the horizon wider - the classic sense-of-velocity kick.
-  const fovWant = 63 + (boostOn || raceBoost ? 9 : inSlipstream ? 4 : 0);
+  const fovWant = 63 + (boostOn || raceBoost ? 9 : inSlipstream ? 4 : 0) + (riding ? 10 : 0);
   if (Math.abs(camera.fov - fovWant) > 0.05) { camera.fov += (fovWant - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
   headLight.position.copy(state.position).addScaledVector(state.direction, 1.6);
   headLight.position.y += 1.1;
@@ -2210,6 +2403,45 @@ window.addEventListener('storage',event=>{
   applyAppearance();
   wardrobe.refresh();
 });
+// Save files. Export hands the browser's own keys over as one document; import
+// replaces them and reloads, because skin, class, name, mix and progression are
+// each read once at startup and a live game should not half-adopt a new past.
+const saveStatus=document.querySelector('#save-status');
+function saySaved(message,bad=false) {
+  saveStatus.textContent=message;
+  saveStatus.classList.toggle('save-error',bad);
+}
+document.querySelector('#save-download').addEventListener('click',()=>{
+  const save=collectSave(localStorage);
+  const name=saveFileName(save);
+  const url=URL.createObjectURL(new Blob([JSON.stringify(save,null,2)],{type:'application/json'}));
+  const link=document.createElement('a');
+  link.href=url;link.download=name;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+  saySaved('Downloaded '+name);
+});
+const savePicker=document.querySelector('#save-import-file');
+document.querySelector('#save-import').addEventListener('click',()=>{
+  saySaved('');
+  savePicker.click();
+});
+savePicker.addEventListener('change',async()=>{
+  const file=savePicker.files?.[0];
+  savePicker.value=''; // picking the same file twice must fire change again
+  if (!file) return;
+  const parsed=parseSave(await file.text());
+  if (!parsed.ok) return saySaved(parsed.error,true);
+  try { applySave(localStorage,parsed.save.values); }
+  catch { return saySaved('This browser refused the import.',true); }
+  sessionStorage.setItem('orbitSaveImported','1');
+  saySaved('Save imported. Reloading.');
+  setTimeout(()=>location.reload(),700);
+});
+if (sessionStorage.getItem('orbitSaveImported')) {
+  sessionStorage.removeItem('orbitSaveImported');
+  progressMenu.announce('Save imported','Everything now reads from the imported file');
+}
 const nameField=document.querySelector('#racer-name');
 nameField.value=profileName;
 nameField.addEventListener('input',()=>{
@@ -2276,6 +2508,40 @@ for(const [i,c] of CLASSES.entries()) {
   classRow.append(option);
 }
 const abilityPill=document.querySelector('#ability-pill');
+// The portal chain lives at the edge of the screen because it is read in the
+// corner of an eye: a fill that grows with every crossing, and a spark sliding
+// down it while the last one's glow is still lit. A Riftwalker sees it from the
+// first frame of the run, empty, so the number has somewhere to go.
+const riftBar=document.querySelector('#rift-bar'),riftFill=document.querySelector('#rift-fill'),
+  riftSpark=document.querySelector('#rift-spark'),riftMark=document.querySelector('#rift-mark'),
+  riftCount=document.querySelector('#rift-count');
+let barRift=-1;
+function hideRiftBar(){ if(!riftBar.hidden){riftBar.hidden=true;barRift=-1;} }
+function updateRiftBar(hidden) {
+  const passive=classAt(equippedClassIndex()).passive;
+  if (!passive?.window) return hideRiftBar();
+  if (hidden) return hideRiftBar();
+  const stack=race?.joined?raceRift:riftChain;
+  const left=race?.joined?raceRiftLeft:Math.max(0,riftUntil-runTime);
+  // One number carries the whole passive: the line falls from the stack's height
+  // to the bottom of the track, and it lands exactly as the window closes, so
+  // the lit column visibly drains away. The notch above it is what the crossings
+  // earned, which is the only thing that outlives the glow.
+  const level=Math.min(100,stack/passive.cap*100), drain=level*Math.min(1,left/passive.window);
+  riftBar.hidden=false;
+  riftBar.dataset.live=stack&&left>0?'on':'off';
+  riftBar.dataset.armed=stack?'on':'off';
+  riftFill.style.height=drain+'%';
+  riftSpark.style.bottom=drain+'%';
+  riftMark.style.bottom=level+'%';
+  riftCount.textContent='+'+stack;
+  // The crossing punches the number. The bar filling a step is the whole payoff,
+  // so it should land like one.
+  if (barRift>=0&&stack>barRift) riftCount.animate(
+    [{transform:'scale(1.5)',filter:'brightness(2.2)'},{transform:'scale(1)',filter:'none'}],
+    {duration:380,easing:'ease-out'});
+  barRift=stack;
+}
 const arenaHold=document.querySelector('#arena-hold');
 function holdAbility(e){
   if (paused || gameOver || (race?.joined && !race.playing)) return;
@@ -2297,6 +2563,7 @@ arenaHold.addEventListener('contextmenu',e=>e.preventDefault());
 function updateAbilityHud(){
   const hidden=!!document.querySelector('#app').dataset.screen||(race?.joined&&!race.playing);
   abilityPill.hidden=hidden;
+  updateRiftBar(hidden);
   if(hidden) return;
   const ab=classAt(equippedClassIndex()).ability, beaming=ab.id==='beam';
   if (ab.id==='portal') {
@@ -2377,6 +2644,7 @@ function clearRace() {
   raceBombQueued=false;
   raceBlastRespawn=false;
   raceChainLeft=0;
+  raceRift=raceRiftLeft=0;
   for(const peer of peers.values())removePeer(peer);
   peers.clear();
   for(const item of raceItems.values())world.remove(item);
@@ -2588,15 +2856,31 @@ race=setupRooms({
     racePortals=views;
   },
   portalImpact(impact){portalImpact(impact,impact.slot===mySlot);},
-  portalTransit({slot,life,transit}){
+  portalTransit({slot,life,transit,rift}){
     const peer=peers.get(slot);
     if (!peer || peer.life!==life) return;
     rememberTransit(peer.snake,transit);
     peer.target.copy(peer.snake.position);
     peer.facing.copy(peer.snake.direction);
     portalTravelFeedback(slot===mySlot,transit);
+    if (rift&&slot===mySlot) sound.cue('rift-chain',rift);
+  },
+  // Somebody took the slide. The sim owns where they went - this is the flash at
+  // the mouth, the whoosh, and the note that they are somewhere else now.
+  tunnel({slot,at}){
+    sparks.burst(at,'portal',1.6);
+    if (slot===mySlot) { raceRide = true; camera.position.copy(state.position); chase(.3); }
+    if (slot===mySlot || state.position.distanceTo(at)<30) sound.cue('slide');
+    if (slot!==mySlot) showToast(nameOf(slot)+' took the tunnel');
   },
   bombs(charges){ bombEffects.charges(charges,state.position); },
+  // The sim owns the wall: this is where a client learns somebody's bomb took the
+  // face off, and where the stones go back on for the next round.
+  secrets(states) {
+    if (!soloWall) return;
+    if (states[0]) openSecretWall(soloWall);
+    else sealSecretWall(soloWall);
+  },
   bombBlast(bomb,victims,slot){
     showBlast(bomb);
     const impact=victims.find(victim=>victim.slot===slot);
@@ -2637,12 +2921,25 @@ race=setupRooms({
       return;
     }
     const chainStep=Math.min(Math.max((msg.chain||0)-1,0),3);
+    if (msg.kind===CAKE) {
+      // A cake is the one thing on the board that is not scattered back out: it
+      // belongs to the alcove, and the sim drops the next one there on its own.
+      const local = msg.slot===slot;
+      if (item) harvestFeedback(msg.collectedAt || item.position,CAKE,peers.get(msg.slot)?.snake,local,chainStep);
+      removeRaceItem(msg.item.id);
+      showToast(local ? 'Fruit cake  +'+msg.points+(msg.lengthGain?' · +'+msg.lengthGain+' segments':'')
+        +(msg.rift?' · rift +'+msg.rift:'')
+        : nameOf(msg.slot)+' found the fruit cake');
+      return;
+    }
     // The cue table is named after the fruit rather than the engine's kind, and the
     // golden one is "star" on the wire and "starfruit" to the sound: passing the
     // kind straight through is how eating one in a room ended up silent.
     if(item)harvestFeedback(msg.collectedAt || item.position,msg.kind === STAR ? 'starfruit' : msg.kind,peers.get(msg.slot)?.snake,msg.slot===slot,chainStep);
+    if(msg.rift&&msg.slot===slot&&item)sparks.burst(msg.collectedAt||item.position,'portal',1.5);
     raceItem(msg.item);
-    if(msg.slot===slot)showToast(msg.chain>1?msg.chain+'-fruit chain  +'+msg.points:(EFFECTS[msg.kind]?.name || '+'+msg.points));
+    if(msg.slot===slot)showToast((msg.chain>1?msg.chain+'-fruit chain  +'+msg.points:(EFFECTS[msg.kind]?.name || '+'+msg.points))
+      +(msg.rift?' · rift +'+msg.rift:''));
   },
   frame(players,slot,fruitMoves=[],frost,habitatTime){
     if (frostEffects && frost) raceFrostClock={time:frost[0],spent:frost[1],arrived:performance.now()};
@@ -2686,6 +2983,7 @@ race=setupRooms({
       peer.effect=p.effect || null;
       peer.boost=p.boost||0;
       peer.beam=p.beam||0;
+      if (p.slot === slot) raceRide = Boolean(p.slide);
       snake.length=p.length ?? Math.min(MAX_LENGTH,5+p.catches*2);
       // A compact record of the authoritative sim, for live QA probes: the HUD
       // only shows the local row, and geometry like a class beam can only be
@@ -2705,6 +3003,7 @@ race=setupRooms({
         raceBombQueued=!!p.bombQueued;
         racePortalCooldown=p.portalCd||0;
         raceChainLeft=p.chainLeft||0;
+        raceRift=p.rift||0;raceRiftLeft=p.riftLeft||0;
       }
     }
     if (QA_RECORD) {

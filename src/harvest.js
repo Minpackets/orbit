@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STAR_BONUS } from './race-rules.js';
+import { STAR, STAR_BONUS, CAKE, CAKE_BONUS, MAGMA, MAGMA_BONUS } from './race-rules.js';
 
 export const stages = [
   { catches: 0, speed: 0.82, hazards: 0, sweep: 0, points: 10 },
@@ -117,7 +117,94 @@ export function createHarvestModels(loader) {
   superfruit.add(halo);
   superfruit.scale.setScalar(1.16);
   superfruit.userData.name = 'Superfruit';
-  return { produce, starfruit: createStarfruit(textures.get('Pear')), superfruit };
+  return {
+    produce,
+    starfruit: createStarfruit(textures.get('Pear')),
+    superfruit,
+    cake: createFruitCake(),
+    magma: createMagmaFruit(),
+  };
+}
+
+// The prize inside every cracked wall: a whole fruit cake, iced, with a cherry
+// on it, because the point of a secret is that it should look like somebody went
+// to trouble. It is drawn to be read from a distance, so the icing carries the
+// glow rather than the sponge.
+function createFruitCake() {
+  const model = new THREE.Group();
+  const cake = new THREE.Group();
+  const layer = (y, height, color, radius = .53) => {
+    const slice = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, 22),
+      new THREE.MeshStandardMaterial({ color, roughness: y < .3 ? .9 : .55 }));
+    slice.position.y = y;
+    cake.add(slice);
+    return slice;
+  };
+  layer(-.19, .18, 0xd8a25c);
+  layer(-.06, .08, 0xb04a3c);
+  layer(.06, .2, 0xd8a25c);
+  const icing = layer(.21, .1, 0xfff3e2, .56);
+  icing.material.emissive = new THREE.Color(0xffd9ea);
+  icing.material.emissiveIntensity = .25;
+  // Drips, so the top edge is not a clean cylinder.
+  for (let i = 0; i < 9; i++) {
+    const drip = new THREE.Mesh(new THREE.SphereGeometry(.075, 8, 6), icing.material);
+    const a = i * Math.PI * 2 / 9;
+    drip.position.set(Math.cos(a) * .5, .17 - (i % 3) * .05, Math.sin(a) * .5);
+    drip.scale.y = 1.6;
+    cake.add(drip);
+  }
+  for (let i = 0; i < 5; i++) {
+    const candied = new THREE.Mesh(new THREE.SphereGeometry(.062, 7, 5),
+      new THREE.MeshStandardMaterial({
+        color: [0x4fd07a, 0xff5f5f, 0xffd23f, 0x8f6bff, 0xff8a3d][i], roughness: .35,
+        emissive: [0x1d5c33, 0x6b1f1f, 0x6a5313, 0x362063, 0x63341a][i], emissiveIntensity: .5,
+      }));
+    const a = i * Math.PI * 2 / 5 + .4;
+    candied.position.set(Math.cos(a) * .3, .28, Math.sin(a) * .3);
+    cake.add(candied);
+  }
+  const cherry = new THREE.Mesh(new THREE.SphereGeometry(.11, 12, 9),
+    new THREE.MeshStandardMaterial({ color: 0xd61f36, roughness: .28, emissive: 0x5c0a14, emissiveIntensity: .6 }));
+  cherry.position.y = .38;
+  const stalk = new THREE.Mesh(new THREE.CylinderGeometry(.014,.014,.14,5),
+    new THREE.MeshStandardMaterial({ color: 0x4b6b2c }));
+  stalk.position.set(.03, .48, 0);
+  stalk.rotation.z = -.5;
+  cake.add(cherry, stalk);
+  cake.scale.setScalar(1.06);
+  model.add(cake);
+  model.userData.name = 'Fruit cake';
+  model.userData.kind = CAKE;
+  model.userData.value = CAKE_BONUS;
+  return model;
+}
+
+// The Beam's line does not so much cook a critter as set it alight: a husk of
+// char with something molten still moving inside it. Same silhouette family as
+// the fruit it replaced, so the eye reads "pickup", but the whole thing glows.
+function createMagmaFruit() {
+  const model = new THREE.Group();
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(.46, 1),
+    new THREE.MeshStandardMaterial({ color: 0xff7a1e, emissive: 0xff5a10, emissiveIntensity: 2.1, roughness: .5 }));
+  const crust = new THREE.MeshStandardMaterial({ color: 0x241a17, roughness: .96 });
+  const shard = new THREE.IcosahedronGeometry(.3, 0);
+  // Six plates of char, pushed out along the axes so the core shows between them.
+  for (const [x, y, z] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) {
+    const plate = new THREE.Mesh(shard, crust);
+    plate.position.set(x * .34, y * .34, z * .34);
+    plate.scale.set(1, .55, 1.25);
+    plate.lookAt(x * 2, y * 2, z * 2);
+    model.add(plate);
+  }
+  const veins = new THREE.Mesh(new THREE.TorusGeometry(.62,.035,5,26),
+    new THREE.MeshStandardMaterial({ color: 0xffb066, emissive: 0xff6a14, emissiveIntensity: 1.6, roughness: .4 }));
+  veins.rotation.set(.7, .3, .2);
+  model.add(core, veins);
+  model.userData.name = 'Magma fruit';
+  model.userData.kind = MAGMA;
+  model.userData.value = MAGMA_BONUS;
+  return model;
 }
 
 // Five longitudinal ribs taper into the blossom end of a ripe carambola.
@@ -165,6 +252,7 @@ function createStarfruit(peelTexture) {
   fruit.rotation.set(.88, .22, -.42);
   model.add(fruit);
   model.userData.name = 'Starfruit';
+  model.userData.kind = STAR;
   model.userData.bonus = 25;
   return model;
 }

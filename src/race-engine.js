@@ -16,6 +16,10 @@ import {
   STAR_BONUS,
   SUPERFRUIT,
   SUPERFRUIT_INTERVAL_SECONDS,
+  CAKE,
+  CAKE_BONUS,
+  CAKE_LENGTH,
+  CAKE_RESPAWN_SECONDS,
   BOMB,
   reward,
   roundLength,
@@ -33,10 +37,12 @@ import { STATION_BOUNDS, stationCargoHit, stationFruit, stationSlipstream } from
 import { createStationLasers } from "./station-lasers.js";
 import { addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView, shrinkCubePortals } from "./portal-rules.js";
 import { CUBE_BODY_CLEARANCE, CUBE_FRUIT_CLEARANCE, cubeFruitSpot, cubeOpening, cubeState, slideCubeTrail, slideIntoCube } from "./cube-rules.js";
+import { TUNNEL, blastOpensWall, cakeSpot, planWall, rideAt, slideWall } from "./cracked-walls.js";
 
 const dt = 1 / 30;
 const habitats = ["reef", "garden", "crystal", "ice", "city", "tomb", "station", "cube"];
 const superfruitIntervalTicks = Math.round(SUPERFRUIT_INTERVAL_SECONDS / dt);
+const cakeIntervalTicks = Math.round(CAKE_RESPAWN_SECONDS / dt);
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const movingObstacles = {city:cityTrafficHit,station:stationCargoHit};
@@ -87,11 +93,25 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
   // leave a guest looking at the original spawn position.
   const displaced = new Map();
   const bombs = new Map();
-  let blockers, openings, city, tomb, station, cube, stationLasers, frost, habitatFruit, movingHit, portalBlocker;
+  let blockers, openings, city, tomb, station, cube, stationLasers, frost, habitatFruit, movingHit, portalBlocker, walls;
   function configureArena(map, seed) {
     const layout = createArenaLayout(map,seed);
     openings = Array.from({length:4},(_,slot)=>racingOpening(map,layout.blockers,slot,mode));
     blockers = layout.blockers;
+    // Every habitat hides one cracked wall with a fruit cake in the alcove behind
+    // it. It is planted from the terrain the arena was built from, so a client
+    // that is never told where it stands puts it in the same place anyway, and
+    // the only thing that has to cross the wire is whether the seals are off.
+    walls = [planWall(map, blockers)].filter(Boolean);
+    for (const wall of walls) {
+      wall.cakeId = null;
+      wall.nextAt = 0;
+    }
+    // Part of the board like the fruit is: the QA probes and the tests read the
+    // arena's secret through here rather than deriving it a second time. It adds
+    // nothing to the collision list, because the wall it is cut in was always
+    // stopping a snake anyway.
+    room.walls = walls;
     room.map = map;
     room.seed = seed;
     city = map === "city";
@@ -163,6 +183,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       ...(bombs.size ? { bombs: [...bombs.values()].map(({ expires,...bomb }) => ({
         ...bomb, remaining: (expires-room.elapsed)*dt,
       })) } : {}),
+      // Where the wall stands is derived from the arena on both sides, so the
+      // only thing worth sending is whether the seals are still on it. It rides
+      // every frame so a round restarting seals it again without a message.
+      ...(walls.length ? { secrets: walls.map(wall=>wall.open?1:0) } : {}),
       ...(displaced.size ? {
         fruitMoves: room.items.filter(item=>displaced.has(item.id))
           .map(({id,x,y,z})=>({id,x,y,z,pulling:displaced.get(id)})),
@@ -184,6 +208,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         boost: p.boosting ? 1 : 0,
         beam: p.beam ? 1 : 0,
         ...(p.queuedBomb ? { bombQueued:true } : {}),
+        // A rider is in the tube, which is outside the map: the client's camera has
+        // to know that, because every rule about keeping a view inside a habitat is
+        // the wrong rule for the two seconds of a slide.
+        ...(p.slide ? { slide: 1 } : {}),
         ...(p.portals?.readyAt>time ? { portalCd:p.portals.readyAt-time } : {}),
         ...(recipient!==undefined && (cube || p.trail.some(point=>point.portalBreak)) ? {portalTrail:portalTrailForReconnect(p,cube)} : {}),
         ...(p.knockoutCount ? { knockouts:[p.pirateSeries,p.knockoutCount] } : {}),
@@ -192,6 +220,11 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         // here: seconds left, not the count, which the take message already carries.
         // Ungrouped and unrounded so the arc can drain smoothly between frames.
         chainLeft: p.chain ? Math.max(0, (p.chainUntil - room.elapsed) * dt) : 0,
+        // Both halves of the chain ride every frame the kit is picked: the
+        // stacked bonus and the seconds left on it, which is the line the bar
+        // drains by. A spent chain is still a chain the bar has to show empty.
+        ...(classAt(p.cls).passive?.window
+          ? { rift: p.rift, riftLeft: Math.max(0, (p.riftUntil - room.elapsed) * dt) } : {}),
       })),
     }, recipient);
   }
@@ -222,6 +255,14 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     displaced.clear();
     bombs.clear();
     frost?.reset();
+    // A new round puts the stone back over the mouth: the wall is standing and shut
+    // again, nobody is mid-slide, and nothing is sitting in the hole until somebody
+    // blasts it.
+    for (const wall of walls) {
+      wall.open = false;
+      wall.cakeId = null;
+      wall.nextAt = 0;
+    }
     room.phase = "playing";
     room.winner = null;
     room.result = null;
@@ -229,7 +270,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     for (const p of room.players.values()) {
       home(p, openings[p.slot]);
       if (cube) slideCubeTrail(p.trail,cubeState(0).half);
-      Object.assign(p, { score: 0, catches: 0, length: 5, grace: 0, effect: null, time: 0, act: null, actUntil: 0, readyAt: 0, boost: false, boosting: false, beam: false, segOwed: 0, coinOwed: 0, siphonSeg: 0, siphonScore: 0, cinders: 0, burn: 0, burned: 0, scoreBurn: 0, extra: 0, grow: 0, chain: 0, chainUntil: 0 });
+      Object.assign(p, { score: 0, catches: 0, length: 5, grace: 0, effect: null, time: 0, act: null, actUntil: 0, readyAt: 0, boost: false, boosting: false, beam: false, segOwed: 0, coinOwed: 0, siphonSeg: 0, siphonScore: 0, cinders: 0, burn: 0, burned: 0, scoreBurn: 0, extra: 0, grow: 0, chain: 0, chainUntil: 0, rift: 0, riftUntil: 0, slide: null });
       const appleDistance = Math.min(10,openings[p.slot].runway-1);
       const opening = mode === "deathsnake" ? [["apple",appleDistance]]
         : [["magnet",Math.min(4,appleDistance*.5)],["apple",appleDistance]];
@@ -337,6 +378,60 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }
     for (const { bomb,victims } of blasts)
       publish(room,"bomb-blast",{ bomb, victims:victims.map(slot=>({ slot,...injuries.get(slot) })) });
+    // A blast that would have singed a snake also takes the face off a cracked
+    // wall - same radius, same tick - and the cake in the alcove is then the
+    // first one to reach it, which is the whole reason to hunt walls.
+    for (const { bomb } of blasts) openWallsNear(bomb);
+  }
+  function openWallsNear(bomb) {
+    for (const wall of walls) {
+      if (!blastOpensWall(wall, bomb)) continue;
+      wall.open = true;
+      dropSecretCake(wall);
+    }
+  }
+  function dropSecretCake(wall) {
+    // The cake is not seeded anywhere: it is sitting in the hole, an arm's reach
+    // out of the wall so a head that cannot touch stone can still take it.
+    const item = { id: nextFruitId++, kind: CAKE, ...cakeSpot(wall) };
+    room.items.push(item);
+    wall.cakeId = item.id;
+    publish(room, "drop", { item: { ...item } });
+  }
+  /**
+   * The hole is a slide once the cake is off it, and it is open to everybody in the
+   * room: the cost of a ride is somebody's bomb and somebody's fruit, not a class
+   * kit. Returns the wall a snake is flying into, and takes the ride away from one
+   * that has finished it.
+   */
+  function slideFor(player) {
+    if (player.slide) {
+      player.slide.at += TUNNEL.speed * dt;
+      const ride = rideAt(player.slide.wall, player.slide.at);
+      Object.assign(player, ride.position);
+      player.yaw = Math.atan2(ride.direction.x, -ride.direction.z);
+      player.pitch = Math.asin(clamp(ride.direction.y, -1, 1));
+      if (ride.done) player.slide = null;
+      return ride.position;
+    }
+    // A snake still blinking back in at its nest is not choosing anything.
+    if (player.grace) return null;
+    for (const wall of walls) {
+      // A cake in the mouth is a fruit to stop for, not a ride to take.
+      if (!wall.open || wall.cakeId !== null) continue;
+      const dx = wall.mouth.x - player.x, dy = wall.mouth.y - player.y, dz = wall.mouth.z - player.z;
+      if (dx * dx + dy * dy + dz * dz > TUNNEL.catch ** 2) continue;
+      // Coming at the hole rather than drifting past it: the head has to be aimed
+      // at the rock for the slide to take the wheel. The sim steers by yaw, where
+      // a heading of zero points along -z.
+      const reach = -(Math.sin(player.yaw) * wall.entry.normal.x
+        - Math.cos(player.yaw) * wall.entry.normal.z);
+      if (reach < .2) continue;
+      player.slide = { wall, at: 0 };
+      publish(room, "tunnel", { slot: player.slot, at: { ...wall.mouth } });
+      return wall.mouth;
+    }
+    return null;
   }
   function beamBurns(players) {
     // A beam is a ray, not an area. Whatever is held on the line pays 5/3 of
@@ -444,7 +539,9 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       .map(p=>[p, Math.max(p.effect==="magnet" ? MAGNET_PULL : 0, p.act==="gather" ? MAGNET_PULL*1.5 : 0)]);
     if (!magnets.length && !displaced.size) return;
     for (const item of room.items) {
-      if (EFFECTS[item.kind] || item.kind === SUPERFRUIT) continue;
+      // A cake is the alcove's, not the board's: no magnet drags it out of the
+      // stones it came from, and it is not scattered somewhere else when taken.
+      if (EFFECTS[item.kind] || item.kind === SUPERFRUIT || item.kind === CAKE) continue;
       let target;
       let nearest = Infinity, nearestRange = MAGNET_PULL;
       for (const [player, range] of magnets) {
@@ -487,6 +584,9 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         if (p.queuedBomb) slideIntoCube(p.queuedBomb,half-CUBE_BODY_CLEARANCE);
       }
       for (const bomb of bombs.values()) slideIntoCube(bomb,half-CUBE_BODY_CLEARANCE);
+      // The Reliquary closes on the cut as well: the hole, the mouth and the tube
+      // through the rock all travel inward with the plates.
+      for (const wall of walls) slideWall(wall, half);
       for (const item of room.items)
         if (slideIntoCube(item,half-CUBE_FRUIT_CLEARANCE) && !displaced.has(item.id)) displaced.set(item.id,false);
     }
@@ -506,6 +606,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       // Chain Pay's regrown segments (extra) are banked on top of the body.
       refreshLength(p);
       if (p.act && room.elapsed >= p.actUntil) p.act = null;
+      // Portal Chain rides the same clock as its glow: when the line on the bar
+      // reaches the bottom, the stack is spent, and the only way to get it back
+      // is another crossing. A Riftwalker's fruit is worth the chain or nothing.
+      if (p.rift && room.elapsed >= p.riftUntil) p.rift = 0;
       const a = c.ability;
       // The held key always means "my class's ability": only Boost trades speed
       // for fuel, only Beam pays to burn a line it aims by steering. Both run on
@@ -530,7 +634,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       p.x += direction.x*travel;
       p.y += direction.y*travel+lift*dt;
       p.z += direction.z*travel;
-      if (portals.length) {
+      if (portals.length && !p.slide) {
         const transit=portalCrossing(portals,p.previous,p,direction,time,room.map,blockers,
           movingHit ? point=>movingHit(point,time) : undefined,half);
         if (transit) {
@@ -541,9 +645,21 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           // The next sweep starts at the exit. There is no flight between the gates.
           Object.assign(p.previous,transit.exit);
           addPortalSeam(p.trail,transit);
-          publish(room,"portal-transit",{slot:p.slot,life:p.life,transit});
+          // Portal Chain: the crossing is the whole passive. The stack it adds is
+          // only worth what its glow is worth, so a crossing always starts the
+          // ten seconds over - even on top of a chain that is nearly spent.
+          const pas = classAt(p.cls).passive;
+          if (pas?.window) {
+            p.rift = Math.min(pas.cap, p.rift + pas.gain);
+            p.riftUntil = room.elapsed + pas.window * 30;
+          }
+          publish(room,"portal-transit",{slot:p.slot,life:p.life,transit,
+            ...(p.rift && pas?.window ? { rift:p.rift } : {})});
         }
       }
+      // The slide gets the last word on where the head ends up, which is also how
+      // it keeps a rider out of the stone they were just fired through.
+      slideFor(p);
       p.time = Math.max(0, p.time - dt);
       if (!p.time) p.effect = null;
       if (p.boosting || p.beam) {
@@ -564,9 +680,13 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     }
     frost?.step(time,players);
     const burned = beamBurns(players), attackers = new Map();
-    const hits = snakeContacts(players, mode === "deathsnake", attackers);
+    const hits = snakeContacts(players.filter(player => !player.slide), mode === "deathsnake", attackers);
     for (const p of players) {
-      const blocked = outsideArena(room.map,p,.45,half) ? "wall" : terrainHit(room.map,blockers,p,.42)
+      // A rider is inside the wall, so the boundary and the terrain it was fired
+      // through cannot be what kills them; everything they can still see - traffic,
+      // a Sun Ward, a patrol, a rival's body - keeps its full say.
+      const blocked = p.slide ? null
+        : outsideArena(room.map,p,.45,half) ? "wall" : terrainHit(room.map,blockers,p,.42)
         || (movingHit && !p.grace && movingHit(p,time) ? (station ? "cargo" : "traffic") : null)
         || (tomb && !p.grace && sunWardHit(p,time) ? "sunward" : null)
         || (!p.grace && stationLasers?.hit(p.previous,p,time-dt,time,p.portalApproach) ? "station-laser" : null);
@@ -605,10 +725,15 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       }
       publish(room, "drop", { item: { ...item } });
     }
+    // An open alcove bakes a fresh cake a minute and a half after the last one
+    // was taken, wherever the snakes happen to be at the time.
+    for (const wall of walls)
+      if (wall.open && wall.cakeId === null && room.elapsed >= wall.nextAt) dropSecretCake(wall);
     pullFruit(players,hits,half);
     for (const p of players) {
       if (hits.has(p.slot)) {
         p.grace = 30;
+        p.slide = null; // a crash ends a ride, wherever the tube happened to be
         home(p, cube ? cubeOpening(p.slot,half) : openings[p.slot]);
         if (cube) slideCubeTrail(p.trail,half);
         if (hits.get(p.slot) !== "bombed") p.score = Math.max(0, p.score - Math.round(10 * classAt(p.cls).penalty));
@@ -637,6 +762,23 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         } else if (power) {
           p.effect = item.kind;
           p.time = power.duration;
+        } else if (item.kind === CAKE) {
+          // The wall's prize pays a number of its own and a quarter of a grown
+          // snake, and it is the one fruit in the game that is not re-seeded when
+          // it is taken: the hole it came out of bakes the next one on its own
+          // clock, and until then it is a slide across the habitat. A lit Portal
+          // Chain still pays on it, because it pays on everything.
+          const wall = walls.find(entry => entry.cakeId === item.id);
+          if (wall) { wall.cakeId = null; wall.nextAt = room.elapsed + cakeIntervalTicks; }
+          const rift = classAt(p.cls).passive?.window ? p.rift : 0;
+          points = reward(CAKE_BONUS + rift, p.effect);
+          p.score += points;
+          lengthGain = Math.min(CAKE_LENGTH, MAX_LENGTH - p.length);
+          p.extra += lengthGain;
+          p.catches++;
+          refreshLength(p);
+          room.items.splice(index, 1);
+          index--;
         } else {
           // Fruit chain, same as solo: land the next one within six seconds
           // and the link pays +5 more (up to +15) on top of the base.
@@ -645,7 +787,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           // Chain Pay is Boost's passive: every fruit in the chain pays +1
           // point and banks a third of a segment, so chaining refuels the surge.
           const pas = classAt(p.cls).passive;
-          points = reward(10 + 5 * Math.min(p.chain - 1, 3) + (item.kind === STAR ? STAR_BONUS : 0) + (pas?.score ?? 0) * p.chain, p.effect);
+          // Chain Pay pays +1 point per link through `score`; Portal Chain pays
+          // its stacked number through `window`, once per fruit, while it is lit.
+          points = reward(10 + 5 * Math.min(p.chain - 1, 3) + (item.kind === STAR ? STAR_BONUS : 0)
+            + (pas?.score ?? 0) * p.chain + (pas?.window ? p.rift : 0), p.effect);
           p.score += points;
           if (pas?.length) {
             p.grow += pas.length * p.chain;
@@ -658,13 +803,16 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
           refreshLength(p);
         }
         const collectedAt = {x:item.x, y:item.y, z:item.z};
-        if (lengthGain === undefined) Object.assign(item, randomSpot(room, item));
+        // A cake is the exception: it belongs to the alcove, so it is not
+        // scattered back into the arena for the next round of hunting.
+        if (lengthGain === undefined && item.kind !== CAKE) Object.assign(item, randomSpot(room, item));
         displaced.delete(item.id);
         publish(room, "pickup", {
           slot: p.slot,
           kind: item.kind,
           points,
           chain: points ? p.chain : 0,
+          ...(classAt(p.cls).passive?.window && p.rift ? { rift: p.rift } : {}),
           collectedAt,
           item: { ...item },
           ...(lengthGain === undefined ? {} : { lengthGain }),
