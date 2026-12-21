@@ -73,6 +73,10 @@
         <small id="letter-clock"></small>
       </aside>
       <div id="bearing" aria-label="Nearest fruit"></div>
+      <div id="rift-bar" class="rift-bar glass" hidden role="status" aria-label="Portal chain">
+        <div class="rift-track"><div id="rift-fill" class="rift-fill"></div><i id="rift-spark" class="rift-spark"></i><i id="rift-mark" class="rift-mark"></i></div>
+        <strong id="rift-count">+0</strong><small>PORTAL<br>CHAIN</small>
+      </div>
       <div class="right-status">
         <div class="status-pill glass"><span class="status-ring"></span><span id="status-text">IN MOTION</span></div>
         <div class="stage-display"><strong id="level">Stage 1</strong><small id="progress">3 to advance</small></div>
@@ -190,6 +194,18 @@
         </nav>
         <section class="progress-grid" id="progress-habitats" aria-label="Solo habitat ratings"></section>
         <section class="progress-grid" id="progress-achievements" aria-label="Achievements" hidden></section>
+        <section class="save-data" aria-labelledby="save-data-heading">
+          <div>
+            <h3 id="save-data-heading">Save file</h3>
+            <p>Everything you earn is stored in this browser. Download a file to carry it to another machine, or import one to replace what is stored here.</p>
+          </div>
+          <div class="save-data-actions">
+            <button type="button" id="save-download">Download save</button>
+            <button type="button" id="save-import">Import save</button>
+            <input type="file" id="save-import-file" accept=".json,application/json" hidden>
+            <span id="save-status" role="status"></span>
+          </div>
+        </section>
       </dialog>
       <div id="standings" hidden aria-label="Live standings"></div>
       <div id="race-countdown" class="race-display" role="status" aria-atomic="true" hidden>

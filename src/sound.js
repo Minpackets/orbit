@@ -308,6 +308,37 @@ export function createSound() {
     } else if (kind === "letter-retry") {
       play(0,15,.14,.12,"triangle",-2);
       play(.11,8,.22,.12);
+    } else if (kind === "rift-chain") {
+      // The chime climbs the stack, so a hot chain sounds like it is filling up.
+      const pitch = 10 + Math.round(12 * Math.min(1, chainStep / 55));
+      play(0, pitch, .2, .17, "triangle");
+      play(.055, pitch + 7, .24, .09);
+    } else if (kind === "crumble") {
+      // Stone breaking: a broad grit wash over a low slab sliding down in pitch,
+      // then two dull chunks landing. Nothing about it says "power-up".
+      brush(effects, t, .34, .26, 620);
+      brush(effects, t + .05, .3, .12, 1750);
+      play(0, 5, .42, .3, "sine", -19);
+      play(.13, -2, .3, .17, "triangle", -9);
+      play(.27, 3, .13, .12, "sine", -5);
+    } else if (kind === "cake") {
+      // The largest single number in the game, so it gets the widest phrase: a
+      // rising major run with the octave doubled on top.
+      [12, 16, 19, 24, 28, 31].forEach((pitch, i) =>
+        play(i * .062, pitch, .34, i === 5 ? .2 : .15, "triangle"));
+      play(.4, 36, .58, .12);
+    } else if (kind === "charred") {
+      // A hot thing cooling: sizzle first, then a note sagging away from it.
+      brush(effects, t, .26, .17, 2900);
+      play(0, 21, .26, .13, "sawtooth", -14);
+      play(.1, 9, .34, .17, "sine", -6);
+    } else if (kind === "slide") {
+      // The tube's own voice: a wash of grit rising under a note that bends away
+      // from the wall, which is what being fired through the rock sounds like.
+      brush(effects, t, .5, .2, 900);
+      brush(effects, t + .1, .42, .13, 2600);
+      play(0, 4, .52, .15, "sawtooth", 19);
+      play(.34, 17, .3, .12, "triangle", 7);
     } else if (kind === "enemy-defeat" && t - lastDefeat > .08) {
       lastDefeat = t;
       brush(effects, t, .16, .23, map === "reef" ? 820 : 1570);

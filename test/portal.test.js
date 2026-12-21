@@ -384,3 +384,85 @@ test("multiplayer sends linked portals, lets another class traverse, and restore
   assert.ok(restored.portalTrail.some(sample=>sample[3]));
   assert.ok(latest(2,"frame").portals[0].gates.every(Boolean));
 });
+
+test("Portal Chain stacks on every crossing, pays every fruit, and ends with its glow",t=>{
+  let now=1000;
+  t.mock.method(performance,"now",()=>now);
+  const messages=[[],[]];
+  const room=createRace("CHAIN1","city",(slot,msg)=>messages[slot].push(msg),"harvest",42);
+  room.add(0,undefined,undefined,undefined,{cls:riftwalker});
+  // A room needs two snakes to start, and a second snake is a second opinion
+  // about where the fruit goes: everything that is not the test's own apple is
+  // parked out of reach on every tick so neither player can find a stray one.
+  room.add(1,undefined,undefined,"b".repeat(32),{cls:0});
+  startRound(room,0);
+  now+=RACE_COUNTDOWN_SECONDS*1000;
+  room.tick();
+  const [host]=room.state.players.values();
+  const last=type=>messages[0].findLast(m=>m.type===type);
+  const frame=()=>last("frame").players.find(p=>p.slot===0);
+  const pickup=()=>messages[0].findLast(m=>m.type==="pickup"&&m.slot===0);
+  let keep;
+  const park=()=>{ for (const item of room.state.items) if (item!==keep) item.z=9999; };
+  const pump=n=>{ for (let i=0;i<n;i++) { now+=1000/30; room.tick(); park(); } };
+  const run=to=>{ while (room.state.elapsed<to) pump(1); };
+  const pose=(x,y,z,yaw)=>{ Object.assign(host,{x,y,z,yaw,pitch:0,sx:0,sy:0}); seedTrail(host); };
+  const eat=()=>{ const item=room.state.items.find(i=>i.kind==="apple"); keep=item;
+    Object.assign(item,{x:host.x,y:host.y,z:host.z}); pump(1); keep=undefined; return pickup(); };
+  park();
+  // The kit's own opening: two shots make the link the chain is built on.
+  pose(0,-4,0,-Math.PI/2);
+  room.input(0,{type:"act"});
+  run(25);
+  pose(0,-4,0,Math.PI/2);
+  room.input(0,{type:"act"});
+  run(37);
+  const [west,east]=last("frame").portals[0].gates;
+  assert.ok(west&&east);
+  assert.equal(frame().rift,0,"nobody has crossed anything yet");
+  // Crossing one lights the stack and opens the full ten second window.
+  pose(west.x+.1,west.y,west.z+1.42,-Math.PI/2);
+  pump(1);
+  assert.equal(last("portal-transit").rift,5);
+  assert.equal(frame().rift,5);
+  assert.ok(frame().riftLeft>9.9&&frame().riftLeft<=10,`fresh window: ${frame().riftLeft}`);
+  // Crossing two stacks on top of the first and starts the glow over.
+  pose(east.x-.1,east.y,east.z+1.42,Math.PI/2);
+  pump(1);
+  assert.equal(frame().rift,10);
+  // The fruit pays the stack on top of the base, and says so on the wire.
+  assert.equal(eat().rift,10);
+  assert.equal(pickup().points,20);
+  // The glow is the chain. When the timer runs out the stack goes with it, and
+  // a fruit is worth its base again - the bar's line hitting the bottom is the
+  // moment the passive switches off.
+  host.riftUntil=room.state.elapsed+3;
+  for (let i=0;i<4;i++) { pose(0,-4,0,Math.PI/2); pump(1); }
+  assert.equal(frame().riftLeft,0);
+  assert.equal(frame().rift,0,"a spent chain is no chain");
+  // The fruit chain is not what is under test here, and it would still be lit:
+  // break the link so the number is only the base.
+  host.chain=0; host.chainUntil=-1;
+  eat();
+  assert.equal(pickup().rift,undefined);
+  assert.equal(pickup().points,10,"the base, with nothing stacked on it");
+  // Crossing relights the chain from nothing, because the stack was cleared
+  // rather than dimmed.
+  host.portals.endAt=room.state.elapsed/30+60;
+  pose(west.x+.1,west.y,west.z+1.42,-Math.PI/2);
+  pump(1);
+  assert.equal(frame().rift,5,"the chain starts over, not where it left off");
+  // The stack caps where the kit says, not one step past it.
+  host.rift=54;
+  host.portals.endAt=room.state.elapsed/30+60;
+  pose(west.x+.1,west.y,west.z+1.42,-Math.PI/2);
+  pump(1);
+  assert.equal(frame().rift,55);
+  // And a crash does not cut a lit chain short: home() rebuilds the snake, not
+  // its clock.
+  const life=host.life;
+  Object.assign(host,{y:400,grace:0});
+  pump(2);
+  assert.equal(host.life,life+1);
+  assert.equal(frame().rift,55,"a crash clears the body, not the chain");
+});

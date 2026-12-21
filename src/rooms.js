@@ -291,6 +291,7 @@ export function setupRooms(game) {
       if (m.type === "bomb-blocked") game.bombBlocked();
       if (m.type === "portal-impact") game.portalImpact(m);
       if (m.type === "portal-transit") game.portalTransit(m);
+      if (m.type === "tunnel") game.tunnel(m.slot, m.at);
       if (m.type === "frost-impact") game.frostImpact(m,m.slots.includes(slot));
       if (m.type === "pickup") game.pickup(m, slot);
       if (m.type === "pirate-progress") {
@@ -305,6 +306,9 @@ export function setupRooms(game) {
         game.frame(m.players, slot, m.fruitMoves, m.frost, m.cityTime ?? m.tombTime ?? m.stationTime ?? m.cubeTime);
         game.bombs(m.bombs ?? []);
         game.portals(m.portals ?? []);
+        // Which walls stand sealed and which have been blasted open. Where they
+        // sit is derived from the arena on both sides, so this is all of it.
+        if (m.secrets) game.secrets(m.secrets);
         for (const p of m.players) scores.set(p.slot, p.score);
         const byLength = mode === "deathsnake";
         const lines = [...m.players]
