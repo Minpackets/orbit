@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { blockerAt, createArenaLayout, terrainHit } from "../src/arena-layout.js";
 import { outsideArena } from "../src/arena-shape.js";
 import {
-  TUNNEL, WALL, blastOpensWall, cakeSpot, planWall, rideAt, tunnelCurve,
+  TUNNEL, WALL, blastOpensWall, cakeSpot, createCrackedWall, planWall, rideAt, tunnelCurve,
 } from "../src/cracked-walls.js";
 import {
   BOMB, CAKE, HARVEST_CAKE_BONUS, CAKE_LENGTH, CAKE_RESPAWN_SECONDS, CLASSES,
@@ -263,6 +263,31 @@ test("the empty hole is a slide across the habitat that anyone can ride", t => {
   assert.ok(wall.open, "the hole stays open for the rest of the round");
 });
 
+// What the bug report was: a snake that went into the tube came out of the run in
+// most habitats instead of out of the far wall. A ride leaves the arena for a hundred
+// metres of open air, so every rule about where a body may be has to be off while the
+// tube is steering and on again the moment it lets go. One habitat where that works
+// and seven where it does not is the whole complaint.
+test("the slide carries a snake across every habitat and hands it back alive", t => {
+  for (const map of habitats) {
+    const { race, caster, place, advance, until, wall, facing, inFront, take, fly } =
+      secretRace(t, map);
+    const aimed = facing(wall.entry.normal);
+    take(wall);
+    place(caster, inFront(wall, 12), aimed);
+    assert.ok(until(() => caster.slide, 160, () => fly(caster, aimed)),
+      `${map}: coming at the hole takes the wheel`);
+    const { length } = rideAt(wall, 0);
+    advance(Math.ceil(length / (TUNNEL.speed / 30)) + 30);
+    assert.equal(race.state.phase, "playing", `${map}: a hundred metres of tube is not a crash`);
+    assert.equal(caster.slide, null, `${map}: the ride ends by itself`);
+    const exit = mouthOf(wall.exit);
+    const away = Math.hypot(caster.x - exit.x, caster.y - exit.y, caster.z - exit.z);
+    assert.ok(away < 26, `${map}: out of the far wall, not into it (${away.toFixed(1)}m)`);
+    assert.ok(!outsideArena(map, caster, .1), `${map}: dropped in the open, not in the rock`);
+  }
+});
+
 test("the rival rides the same hole, so the secret is nobody's own", t => {
   const { rival, place, advance, last, until, wall, facing, inFront, take, fly } = secretRace(t);
   const aimed = facing(wall.entry.normal);
@@ -299,4 +324,41 @@ test("a cake bakes again every 1:30 and a new round puts the stone back", t => {
   assert.equal(wall.cakeId, null, "with nothing in the hole");
   assert.equal(race.state.items.find(item => item.kind === CAKE), undefined);
   assert.deepEqual(last(0, "frame").secrets, [0], "and every client is told the wall is shut again");
+});
+
+// The stone's skin and the pipe's ribbing are both painted onto a canvas, which a node
+// run has no business providing, so the wall gets the smallest one it could ask for.
+globalThis.document ??= {
+  createElement: () => ({
+    width: 0, height: 0,
+    getContext: () => ({
+      fillStyle: "", strokeStyle: "", lineWidth: 0, lineJoin: "", lineCap: "",
+      fillRect() {}, strokeRect() {}, beginPath() {}, closePath() {}, fill() {}, stroke() {},
+      moveTo() {}, lineTo() {}, arc() {},
+      createLinearGradient: () => ({ addColorStop() {} }),
+    }),
+  }),
+};
+
+// The other half of the report: the tube spends almost all of its length outside the
+// shell, so a habitat that draws it at rest is a level with a piece of pipe left lying
+// across the sky. Two mouths in rock is all the map is ever meant to show.
+test("a habitat keeps the tube packed away until somebody is riding it", () => {
+  const plan = planWall("city", createArenaLayout("city", 0).blockers);
+  const wall = createCrackedWall("city", { tint: 0x8f8878 });
+  const carriage = wall.root.children.find(child => child.type === "Group");
+  assert.ok(carriage, "the slide carries its glass in its own group");
+
+  wall.place(plan);
+  assert.equal(carriage.visible, false, "standing and shut, the level is nothing but wall");
+  wall.crumble();
+  assert.ok(wall.open, "a blast beside it puts a hole in the stone");
+  assert.equal(carriage.visible, false, "and what shows is two mouths in rock, not a pipe");
+  wall.saddled(true);
+  assert.equal(carriage.visible, true, "a snake inside the slide sees the pipe it is in");
+  wall.saddled(false);
+  assert.equal(carriage.visible, false, "and it goes back out of the level when they are out");
+  wall.saddled(true);
+  wall.sealUp();
+  assert.equal(carriage.visible, false, "a new round takes the tube away with the stone");
 });

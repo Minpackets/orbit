@@ -1944,6 +1944,7 @@ function chase(dt,cubeHalf=cubeScenery ? cubeState(arenaTime()).half : undefined
   // go with it: the tube runs outside the shell, so nothing that keeps a camera from
   // being pressed through a wall applies while the rider is inside one.
   const riding = Boolean(soloWall?.ride) || (race?.joined ? raceRide : false);
+  if (soloWall) soloWall.mesh.saddled(riding);
   cameraOffset.copy(state.direction).multiplyScalar(riding ? -6.4 : -7.5);
   cameraOffset.y += 2.9;
   cameraOffset.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);

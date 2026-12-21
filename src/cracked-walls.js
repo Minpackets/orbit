@@ -295,10 +295,11 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
     return mesh;
   });
 
-  // The slide itself: a glass pipe laid through the rock, running outside the map
-  // and back in, so from anywhere in the habitat you can see where it goes, and
-  // from inside it you can see the whole habitat go past. The shell is clear, and
-  // the ribs are what make it read as glass rather than as a hole in the world.
+  // The slide itself: a glass pipe laid through the rock. Only its two ends are in
+  // the level - the route spends all the rest of its length outside the map - so what
+  // a habitat shows at rest is the hole and the rock around it. The whole tube is
+  // drawn for the second and a half that somebody is actually inside it, which is the
+  // only moment it is a thing rather than a piece of scenery in the sky.
   const glass = new THREE.Mesh(
     new THREE.BufferGeometry(),
     new THREE.MeshPhysicalMaterial({
@@ -320,7 +321,7 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
   ribs.material.userData.ownsMap = true;
   root.add(carriage);
 
-  let wall = null, open = false, tunnelHalf;
+  let wall = null, open = false, riding = false, tunnelHalf;
   const lay = plan => {
     tunnelHalf = plan.half;
     const route = tunnelCurve(plan);
@@ -365,6 +366,14 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
   return {
     root,
     get open() { return open; },
+    // The tube is out of bounds for everything except the two holes, so it is only
+    // ever drawn for whoever is inside it. Standing in a habitat and watching a pipe
+    // run off into the sky is not a secret, it is an unfinished level.
+    saddled(on) {
+      if (on === riding) return;
+      riding = on;
+      carriage.visible = open && riding;
+    },
     place(plan) {
       wall = plan;
       if (seal && !open) putFracture(seal,plan.entry,plan.half);
@@ -383,10 +392,11 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
       if (cavern) shapeEntrance(entrances[1],wall.exit);
       for (const mesh of entrances) mesh.visible = true;
       lay(wall);
-      carriage.visible = true;
+      carriage.visible = open && riding;
     },
     sealUp() {
       open = false;
+      riding = false;
       if (seal) {
         putFracture(seal,wall.entry,wall.half);
         seal.visible = true;

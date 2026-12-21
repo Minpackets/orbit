@@ -3,6 +3,8 @@ import { EFFECTS } from './race-rules.js';
 import { softSprite } from './particles.js';
 
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
+// MAGNET_PULL is 7.5 m; the outermost ring stands where the suction actually lets go.
+const REACH = 7;
 
 // Active power-up showmanship: the magnet wraps the head in wavering,
 // expanding field rings; double harvest orbits it with gold sparkles.
@@ -11,7 +13,11 @@ export function createPowerFx(world) {
   magnet.name = "Magnet effect";
   const rings = [];
   for (let i = 0; i < 3; i++) {
-    const geometry = new THREE.TorusGeometry(1, .016, 4, 64);
+    // Authored at the field's full reach and only ever scaled down from there, which
+    // keeps the wire the same thickness as the ring opens. A unit torus scaled up to
+    // 7 m thickens its own cross-section with it, and the far side of that reads as a
+    // fat pale pipe laid through the level, right where the slide tunnel lives.
+    const geometry = new THREE.TorusGeometry(REACH, .045, 3, 96);
     // Bake a standing wave into each ring: 5-7 lobes around the circle.
     const pos = geometry.attributes.position;
     for (let v = 0; v < pos.count; v++) {
